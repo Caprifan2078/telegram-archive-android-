@@ -14,6 +14,16 @@ public class AnalystDeviceFitTest {
         assertEquals(8,fit.lightweightAlternative(dir,6));
         assertEquals(0,fit.lightweightAlternative(dir,8));
     }
+    @Test public void observedHighRiskWeightsRequireConservativeFreeRamFloor(){
+        File dir=new File("not-installed");
+        AnalystDeviceFit fit=new AnalystDeviceFit(7L*1024*1024*1024,8L*1024*1024*1024,false);
+        for(int i:new int[]{3,4,5,6,9}){
+            File file=AnalystModelCatalog.file(dir,i);
+            assertTrue(fit.required(i,file)>=8L*1024*1024*1024);
+            assertFalse(fit.fits(i,file));
+        }
+        assertTrue(fit.fits(10,AnalystModelCatalog.file(dir,10)));
+    }
     @Test public void highPressureBlocksEvenIfAvailableRamLooksAdequate(){
         File dir=new File("not-installed");
         AnalystDeviceFit fit=new AnalystDeviceFit(8000000000L,12000000000L,true);
