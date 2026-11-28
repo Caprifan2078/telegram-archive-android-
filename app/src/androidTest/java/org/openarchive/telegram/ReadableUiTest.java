@@ -23,6 +23,13 @@ public class ReadableUiTest {
             View found=text(((ViewGroup)node).getChildAt(i),value);if(found!=null)return found;
         }return null;
     }
+    private View description(View node,String value){
+        if(value.contentEquals(node.getContentDescription()==null?"":node.getContentDescription()))return node;
+        if(node instanceof ViewGroup)for(int i=0;i<((ViewGroup)node).getChildCount();i++){
+            View found=description(((ViewGroup)node).getChildAt(i),value);if(found!=null)return found;
+        }
+        return null;
+    }
     private void capture(String name)throws Exception{
         inst.waitForIdleSync();Bitmap b=inst.getUiAutomation().takeScreenshot();assertNotNull(b);
         File dir=new File(inst.getTargetContext().getExternalFilesDir(null),"qa-screens");dir.mkdirs();
@@ -34,12 +41,19 @@ public class ReadableUiTest {
                 Field field=MainActivity.class.getDeclaredField("list");field.setAccessible(true);LinearLayout list=(LinearLayout)field.get(a);list.removeAllViews();
                 Method method=MainActivity.class.getDeclaredMethod("analyticsBarChart",LinearLayout.class,List.class,List.class,long[].class,int.class,int.class);method.setAccessible(true);
                 method.invoke(a,list,Arrays.asList("Янв","Фев","Мар","Апр"),Arrays.asList("Январь 2026","Февраль 2026","Март 2026","Апрель 2026"),new long[]{0,1,10,123456},42,95);
-                assertNotNull(text(list,"123456"));assertNotNull(text(list,"Январь 2026"));
+                assertNotNull("Exact maximum not visible",text(list,"123456"));
+                View january=description(list,"Январь 2026: 0 сообщений");
+                assertNotNull("Full date and count missing from accessible bar",january);
+                assertTrue(january.performClick());
+                assertNotNull("Exact selected date/count not visible",text(list,"Январь 2026 · 0 сообщений"));
+                View april=description(list,"Апрель 2026: 123456 сообщений");
+                assertNotNull(april);assertTrue(april.performClick());
+                assertNotNull("Large exact count must remain readable",text(list,"Апрель 2026 · 123456 сообщений"));
             }catch(ReflectiveOperationException e){throw new AssertionError(e);}});
             capture("statistics-exact-counts");
             scenario.onActivity(a->{try{Method m=MainActivity.class.getDeclaredMethod("showHelp");m.setAccessible(true);m.invoke(a);}catch(Exception e){throw new AssertionError(e);}});
             capture("help-categories");
-            scenario.onActivity(a->{View category=text(a.getWindow().getDecorView(),"Первые шаги");assertNotNull(category);((View)category.getParent()).performClick();});
+            scenario.onActivity(a->{View category=text(a.getWindow().getDecorView(),"Первые шаги");assertNotNull("Help category missing",category);assertTrue(((View)category.getParent()).performClick());assertNotNull("Help topics not visible",text(a.getWindow().getDecorView(),"Быстрый старт: первые три шага"));});
             capture("help-topics");
         }
         try(ActivityScenario<DemoChatActivity> scenario=ActivityScenario.launch(DemoChatActivity.class)){capture("tutorial");}
