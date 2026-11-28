@@ -38,6 +38,25 @@ public class FullChatModelScanTest {
         assertTrue(report.passes>report.blocks);
         assertTrue(seen.stream().anyMatch(s->s.contains("😀конец")));
     }
+    @Test public void explicitEmptyNotesCannotEraseCitedFactsOrWasteMergeCalls()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->{throw new AssertionError("Neutral merge must not call model");},(a,b,c)->{});
+        assertEquals("[#8] факт",s.merge("[#8] факт","- Нет подходящих фактов — НЕТ."));
+        assertEquals("[#9] другой факт",s.merge("НЕТ","[#9] другой факт"));
+        assertEquals("НЕТ",s.merge("НЕТ","Нет подходящих фактов."));
+        assertEquals("[#8] факт",s.merge("[#8] факт","[#8] факт"));
+        assertFalse(FullChatModelScan.Session.noFacts("Нет согласия [#8]"));
+        assertFalse(FullChatModelScan.Session.noFacts("Нет подходящих фактов. Но есть важное событие."));
+        assertEquals(0,report.passes);
+    }
+    @Test public void explicitEmptyChunkIsNotAnUnverifiedClaim()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->"НЕТ",(a,b,c)->{});
+        s.add(1,"А","date","сообщение");s.finish();
+        assertEquals("НЕТ",report.notes);
+        assertEquals(1,report.passes);
+        assertFalse(report.unverified);
+    }
     @Test public void fabricatedReferenceIsNotCarriedIntoSummary()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
         FullChatModelScan.Session session=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#999] [#1]",(a,b,c)->{});
