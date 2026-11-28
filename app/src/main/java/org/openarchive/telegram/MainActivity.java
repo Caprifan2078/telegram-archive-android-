@@ -2695,9 +2695,20 @@ public class MainActivity extends Activity {
         dialog.show();
     }
     private void chooseConversationPdf(){
-        new FontDialog.Builder(this).setTitle("Сохранить переписку в PDF")
-            .setItems(new String[]{"С фото и кадрами видео","Только текст · меньший файл"},(dialog,which)->{
-                pendingPdfKey=activeKey;pendingPdfName=activeName;pendingPdfMedia=which==0;
+        LinearLayout choices=column();
+        choices.setPadding(px(20),px(8),px(20),px(8));
+        TextView explanation=text("Выбери состав PDF. Вложения будут обозначены в тексте. В режиме с медиа добавляются доступные фотографии и кадры видео; сами видео и аудио в PDF не встраиваются.",14,FG);
+        choices.addView(explanation,p(-1,-2));
+        android.widget.RadioGroup modes=new android.widget.RadioGroup(this);
+        modes.setOrientation(LinearLayout.VERTICAL);
+        android.widget.RadioButton withMedia=new android.widget.RadioButton(this);
+        withMedia.setId(View.generateViewId());withMedia.setText("С фото и кадрами видео");withMedia.setTextColor(FG);
+        android.widget.RadioButton textOnly=new android.widget.RadioButton(this);
+        textOnly.setId(View.generateViewId());textOnly.setText("Только текст · меньший файл");textOnly.setTextColor(FG);
+        modes.addView(withMedia);modes.addView(textOnly);modes.check(withMedia.getId());choices.addView(modes,p(-1,-2));
+        new FontDialog.Builder(this).setTitle("Сохранить переписку в PDF").setView(choices)
+            .setPositiveButton("Выбрать файл",(dialog,which)->{
+                pendingPdfKey=activeKey;pendingPdfName=activeName;pendingPdfMedia=modes.getCheckedRadioButtonId()==withMedia.getId();
                 Intent picker=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf");
                 picker.putExtra(Intent.EXTRA_TITLE,"Telegram Archive.pdf");
                 try{startActivityForResult(picker,SAVE_CONVERSATION_PDF_REQUEST);}
@@ -4383,6 +4394,8 @@ public class MainActivity extends Activity {
         HorizontalScrollView viewport=new HorizontalScrollView(this);viewport.setHorizontalScrollBarEnabled(values.length>6);
         LinearLayout columns=row();columns.setGravity(Gravity.BOTTOM);viewport.setFillViewport(true);viewport.addView(columns,new FrameLayout.LayoutParams(-2,-2));
         parent.addView(viewport,p(-1,-2));
+        TextView selectedDetail=text("Нажми столбец, чтобы увидеть точное число сообщений",12,SUB);
+        selectedDetail.setTextIsSelectable(true);selectedDetail.setPadding(px(4),px(5),px(4),px(5));parent.addView(selectedDetail,p(-1,-2));
         int cellWidth=values.length<=4?Math.max(56,Math.min(136,(Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density)-68)/values.length)):62;
         for(int i=0;i<values.length;i++){
             final long count=values[i];final String detail=details.get(i);
@@ -4395,7 +4408,7 @@ public class MainActivity extends Activity {
             track.addView(fill,new FrameLayout.LayoutParams(-1,px(height),Gravity.BOTTOM));
             TextView label=text(labels.get(i),11,SUB);label.setGravity(Gravity.CENTER);label.setMaxLines(2);cell.addView(label,p(-1,34));
             cell.setContentDescription(detail+": "+count+" сообщений");cell.setFocusable(true);
-            cell.setOnClickListener(v->toast(detail+" · "+count+" сообщений"));
+            cell.setOnClickListener(v->{selectedDetail.setText(detail+" · "+count+" сообщений");selectedDetail.announceForAccessibility(selectedDetail.getText());});
         }
     }
     /** Render large amounts compactly; tapping still reveals the exact amount. */
