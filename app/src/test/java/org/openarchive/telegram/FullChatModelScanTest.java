@@ -49,13 +49,13 @@ public class FullChatModelScanTest {
         assertFalse(FullChatModelScan.Session.noFacts("Нет подходящих фактов. Но есть важное событие."));
         assertEquals(0,report.passes);
     }
-    @Test public void explicitEmptyChunkIsNotAnUnverifiedClaim()throws Exception{
+    @Test public void explicitEmptyChunkRetainsUncertaintyWithoutFabricatingFacts()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
         FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->"НЕТ",(a,b,c)->{});
         s.add(1,"А","date","сообщение");s.finish();
         assertEquals("НЕТ",report.notes);
         assertEquals(1,report.passes);
-        assertFalse(report.unverified);
+        assertTrue(report.unverified);
     }
     @Test public void fabricatedReferenceIsNotCarriedIntoSummary()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
