@@ -88,6 +88,8 @@ public class Qa01TwoChatsTest {
                 UiObject2 pdf=device.wait(Until.findObject(By.desc("Сохранить переписку в PDF")),5000);
                 assertNotNull("Dedicated PDF action missing",pdf);pdf.click();device.waitForIdle();
                 assertNotNull("PDF explanation missing",device.wait(Until.findObject(By.textContains("Вложения будут обозначены")),5000));
+                assertNotNull("Media export choice missing",device.wait(Until.findObject(By.textContains("С фото и кадрами видео")),5000));
+                assertNotNull("Text-only export choice missing",device.wait(Until.findObject(By.textContains("Только текст")),5000));
                 UiObject2 cancel=device.wait(Until.findObject(By.res("android:id/button2")),5000);
                 assertNotNull("PDF cancel button missing",cancel);cancel.click();device.waitForIdle();
                 requireMessage("QA01_ONLY_ALPHA");
