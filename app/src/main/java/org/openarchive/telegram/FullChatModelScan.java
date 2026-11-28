@@ -87,7 +87,7 @@ final class FullChatModelScan {
             String next=generator.generate(prompt);check();
             if(next==null||next.trim().isEmpty())throw new java.io.IOException("Empty inference");
             report.passes++;
-            if(small&&noFacts(next))return "НЕТ";
+            if(small&&noFacts(next)){report.unverified=true;return "НЕТ";}
             Set<Long> allowed=ids(data),claimed=ids(next);
             if((claimed.isEmpty()&&!allowed.isEmpty())||!allowed.containsAll(claimed))report.unverified=true;
             Matcher m=Pattern.compile("\\[#(\\d{1,18})\\]").matcher(next);StringBuffer clean=new StringBuffer();
