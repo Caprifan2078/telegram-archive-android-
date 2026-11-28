@@ -100,7 +100,9 @@ public final class LocalLlmRuntime {
             int tokens=contextTokens(prompt,budget);
             try(Engine engine=open(path,tokens)){return infer(engine,prompt,budget,cancel,name.equals("analyst-qwen2515.litertlm"));}
         }
-        boolean compactLegacy=name.equals("analyst-qwen06.litertlm");
+        boolean compactLegacy=name.equals("analyst-qwen06.litertlm")||name.equals("analyst-qwen17.litertlm");
+        // Qwen 1.7B returned reasoning about a literal closing think marker when
+        // the runtime injected a disabled-thinking template. Honor its own template.
         int budget=compactLegacy?Math.max(768,outputLimit):outputLimit;
         try(Engine engine=open(path,compactLegacy?4096:contextTokens(prompt,budget))){return infer(engine,prompt,budget,cancel,compactLegacy);}
     }
@@ -114,12 +116,16 @@ public final class LocalLlmRuntime {
         if(name.equals("analyst-qwen06q4.litertlm")||name.equals("analyst-qwen06.litertlm")){
             // Observed old source facts reappearing in later unrelated chunks.
             // A separate engine per prompt prevents shared native conversation state.
-            int tokens=name.equals("analyst-qwen06q4.litertlm")?1280:2048;
+            int tokens=name.equals("analyst-qwen06q4.litertlm")?1280:4096;
+            int budget=name.equals("analyst-qwen06q4.litertlm")?384:768;
             return FullChatModelScan.read(db,question,true,cancel,prompt->{
                 try(Engine engine=open(path,tokens)){
-                    return infer(engine,AnalystShortPrompt.prepare(prompt),384,cancel,true);
+                    return infer(engine,AnalystShortPrompt.prepare(prompt),budget,cancel,true);
                 }
             },progress);
+        }
+        if(name.equals("analyst-qwen17.litertlm")){
+            return FullChatModelScan.read(db,question,true,cancel,prompt->single(path,prompt,768,cancel),progress);
         }
         if(memorySensitive(name)){
             // Smaller prompts AND KV allocation; do not claim this cures weight memory.

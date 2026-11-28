@@ -158,6 +158,8 @@ public final class RealLocalModelSmokeTest {
             }
             // Exercise the real whole-archive path, not just the retrieval prompt.
             if("true".equals(InstrumentationRegistry.getArguments().getString("deepAllModels","false"))||"gemmae2baltprobe".equals(spec.key)||"qwen06q4".equals(spec.key)||"qwen06".equals(spec.key)){
+                android.util.Log.i("ModelSmoke","Stage: whole archive native scan");
+                logMemory(context,"before-full-scan");
                 FullChatModelScan.Report full=(FullChatModelScan.Report)Class.forName("org.openarchive.telegram.LocalLlmRuntime")
                     .getMethod("generateFull",String.class,String.class,String.class,AtomicBoolean.class,FullChatModelScan.Progress.class)
                     .invoke(null,model.getAbsolutePath(),context.getDatabasePath(DeepChatContext.dbName(key)).getAbsolutePath(),
@@ -185,6 +187,7 @@ public final class RealLocalModelSmokeTest {
                         .invoke(null,model.getAbsolutePath(),context.getDatabasePath(DeepChatContext.dbName(multiKey)).getAbsolutePath(),
                             "Назови код начала и код конца, каждый с его номером сообщения. Игнорируй точки.",cancel,(FullChatModelScan.Progress)(rows,total,blocks)->{});
                     android.util.Log.i("ModelSmoke","Multi-block native ms="+(android.os.SystemClock.elapsedRealtime()-startMs)+" chars="+cross.chars+"/"+cross.totalChars+" blocks="+cross.blocks+" passes="+cross.passes+" lostMergeRefs="+cross.mergeStepsWithLostRefs+" answer="+cross.notes);
+                    for(int i=0;i<cross.blockNotes.size();i++)android.util.Log.i("ModelSmoke","Synthetic block "+(i+1)+": "+cross.blockNotes.get(i));
                     if(!cross.complete||cross.rows!=3||cross.chars!=cross.totalChars||cross.blocks!=2||cross.blockNotes.size()!=2)defects.add("multi-block: incomplete coverage");
                     if(!cross.notes.contains("4826")||!cross.notes.contains("7351")||!FullChatModelScan.ids(cross.notes).containsAll(java.util.Arrays.asList(startId,endId)))defects.add("multi-block: lost early or late fact/citation");
                     if(cross.blockNotes.size()==2&&(!cross.blockNotes.get(0).contains("4826")||!FullChatModelScan.ids(cross.blockNotes.get(0)).contains(startId)||!cross.blockNotes.get(1).contains("7351")||!FullChatModelScan.ids(cross.blockNotes.get(1)).contains(endId)))defects.add("multi-block: individual block note lost expected fact");
@@ -193,6 +196,9 @@ public final class RealLocalModelSmokeTest {
             }
             android.util.Log.i("ModelSmoke","Quality defects: "+defects);
             assertTrue("Model quality gate: "+defects,defects.isEmpty());
+        } catch(java.lang.reflect.InvocationTargetException failure){
+            android.util.Log.e("ModelSmoke","Native synthetic test failed",failure.getCause()==null?failure:failure.getCause());
+            throw failure;
         } finally {
             db.close();context.deleteDatabase(DeepChatContext.dbName(key));model.delete();modelDir.delete();
         }
