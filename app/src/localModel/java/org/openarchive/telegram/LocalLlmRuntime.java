@@ -92,8 +92,13 @@ public final class LocalLlmRuntime {
             if(prompt.length()>1500)throw new IllegalArgumentException("Candidate requires short prompt");
             try(Engine engine=open(path,1280)){return infer(engine,prompt,256,cancel,true);}
         }
-        if(name.equals("analyst-qwen2515.litertlm")){
-            try(Engine engine=open(path,contextTokens(prompt,256))){return infer(engine,prompt,256,cancel,true);}
+        if(memorySensitive(name)&&!name.equals("analyst-qwen17.litertlm")){
+            // Native LMK now occurs during the first generation, not just the full scan.
+            // Use the same bounded KV tier as deep scan whenever the entire prompt fits.
+            // Never truncate evidence to fit a smaller cache.
+            int budget=Math.min(outputLimit,256);
+            int tokens=contextTokens(prompt,budget);
+            try(Engine engine=open(path,tokens)){return infer(engine,prompt,budget,cancel,name.equals("analyst-qwen2515.litertlm"));}
         }
         boolean compactLegacy=name.equals("analyst-qwen06.litertlm");
         int budget=compactLegacy?Math.max(768,outputLimit):outputLimit;
