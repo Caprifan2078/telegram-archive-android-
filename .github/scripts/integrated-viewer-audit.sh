@@ -62,7 +62,7 @@ if [[ "${1:-}" == visual_audit || "${1:-}" == menu_tour || "${1:-}" == navigatio
     if [[ "$result" == 0 ]]; then result=4; fi
   fi
 fi
-grep -E 'AnalystPerf:' app/build/ui-audit/logcat.txt | tail -n 20 || true
+grep -E 'AnalystPerf:|TG_ARCHIVE_BENCH' app/build/ui-audit/logcat.txt | tail -n 40 || true
 if [[ "$result" != 0 ]]; then
   grep -E 'PatternSyntaxException|ExceptionInInitializerError|Caused by:|AssertionError' app/build/ui-audit/logcat.txt | tail -n 60 || true
   exit "$result"
