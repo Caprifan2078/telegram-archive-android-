@@ -200,6 +200,31 @@ public final class LocalLlmRuntime {
             return FullChatModelScan.read(db,question,cancel,prompt->infer(engine,prompt,512,cancel,false),progress);
         }
     }
+    /** QA-only comparison: one native engine, independent conversations.
+     * Production deliberately retains per-prompt isolation until this passes. */
+    public static FullChatModelScan.Report generateFullReuseProbe(String path,String dbPath,String question,
+            AtomicBoolean cancel,FullChatModelScan.Progress progress)throws Exception{
+        requireGemmaProbe(path);
+        if(cancel.get())throw new InterruptedException();
+        try(Engine engine=open(path,4096)){
+            return FullChatModelScan.read(new java.io.File(dbPath),question,false,true,cancel,
+                prompt->infer(engine,prompt,512,cancel,false),progress);
+        }
+    }
+    private static void requireGemmaProbe(String path){
+        if(!new java.io.File(path).getName().equals("analyst-gemmae2baltprobe.litertlm"))
+            throw new IllegalArgumentException("Only pinned Gemma QA probe");
+    }
+    public static String[] generateIndependentReuseProbe(String path,String[] prompts,AtomicBoolean cancel)throws InterruptedException{
+        requireGemmaProbe(path);
+        if(prompts==null||prompts.length!=3)throw new IllegalArgumentException("Three independent probes required");
+        if(cancel.get())throw new InterruptedException();
+        String[] answers=new String[prompts.length];
+        try(Engine engine=open(path,4096)){
+            for(int i=0;i<prompts.length;i++)answers[i]=infer(engine,prompts[i],512,cancel,false);
+        }
+        return answers;
+    }
     /** Independent native calls; never synthesize a missing answer or load two engines. */
     public static String[] generateParts(String path,String[] prompts,AtomicBoolean cancel)throws InterruptedException{
         if(prompts==null||prompts.length<1||prompts.length>3)throw new IllegalArgumentException("Question plan size");

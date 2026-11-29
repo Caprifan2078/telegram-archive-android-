@@ -15,6 +15,7 @@ if [[ "$model" == qwen25unc15 || ( "$model" == *probe && "$model" != gemmae2balt
 fi
 if [[ "${DEEP_ALL_MODELS:-false}" == true ]]; then extra+=("-Pandroid.testInstrumentationRunnerArguments.deepAllModels=true"); fi
 if [[ "${EXTENDED_QUALITY:-false}" == true ]]; then extra+=("-Pandroid.testInstrumentationRunnerArguments.extendedQuality=true"); fi
+if [[ "${REUSE_GEMMA_ENGINE:-false}" == true ]]; then extra+=("-Pandroid.testInstrumentationRunnerArguments.reuseGemmaEngine=true"); fi
 if [[ "${ADVANCED_QUALITY:-false}" == true ]]; then extra+=("-Pandroid.testInstrumentationRunnerArguments.advancedQuality=true"); fi
 if [[ "${VISION_QUALITY:-false}" == true ]]; then extra+=("-Pandroid.testInstrumentationRunnerArguments.visionQuality=true"); fi
 if [[ "${QA_VERIFIED_HANDOFF:-false}" == true ]]; then

@@ -24,7 +24,7 @@ public final class AnalystBackgroundService extends Service {
         volatile long finishedAt;
         volatile AnalystWorkPhase phase=AnalystWorkPhase.STARTING;
         volatile int percent=-1;
-        volatile boolean done,success;
+        volatile boolean done,success,thermalStop;
         volatile java.util.List<DeepChatContext.Source> sources=Collections.emptyList();
         volatile Map<Long,DualAnalystContext.Link> links=Collections.emptyMap();
         volatile java.util.List<String> blockNotes=Collections.emptyList();
@@ -38,6 +38,20 @@ public final class AnalystBackgroundService extends Service {
     private volatile Job activeJob;
     private volatile boolean destroyed;
     private PowerManager.WakeLock wake;
+    // Keep the API29-only listener type out of fields on older Android versions.
+    private Runnable removeThermalListener;
+    private void stopForHeat(Job j){
+        if(j!=null&&!j.done){j.thermalStop=true;j.cancel.set(true);}
+    }
+    @android.annotation.TargetApi(29)
+    private void watchThermal(PowerManager manager,Job active){
+        PowerManager.OnThermalStatusChangedListener listener=level->{
+            if(level>=PowerManager.THERMAL_STATUS_SEVERE)stopForHeat(active);
+        };
+        manager.addThermalStatusListener(getMainExecutor(),listener);
+        removeThermalListener=()->manager.removeThermalStatusListener(listener);
+        if(manager.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE)stopForHeat(active);
+    }
     private long lastUpdate;
     static Job current(){return job;}
     static boolean running(){Job j=job;return j!=null&&!j.done;}
@@ -78,7 +92,13 @@ public final class AnalystBackgroundService extends Service {
             if(Build.VERSION.SDK_INT>=29)startForeground(NOTIFICATION,notification(active),ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
             else startForeground(NOTIFICATION,notification(active));
             PowerManager pm=getSystemService(PowerManager.class);
-            if(pm!=null){wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"telegramarchive:analyst");wake.acquire(6*60*60*1000L);}
+            if(pm!=null){
+                if(Build.VERSION.SDK_INT>=29&&(ANSWER.equals(active.kind)||FULL.equals(active.kind))){
+                    try{watchThermal(pm,active);}catch(RuntimeException ignored){/* existing boundary checks remain */}
+                }
+                wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"telegramarchive:analyst");
+                wake.acquire(6*60*60*1000L);
+            }
         }catch(RuntimeException e){android.util.Log.w("AnalystJob","foreground failed: "+e.getClass().getSimpleName());active.status="Android не разрешил фоновую работу";active.phase=AnalystWorkPhase.STOPPED;active.finishedAt=SystemClock.elapsedRealtime();active.done=true;stopSelf();return START_NOT_STICKY;}
         worker=new Thread(()->execute(active),"analyst-background");worker.start();
         return START_NOT_STICKY;
@@ -114,7 +134,7 @@ public final class AnalystBackgroundService extends Service {
         if(j.cancel.get())throw new InterruptedException();
         if(Build.VERSION.SDK_INT>=29&&(ANSWER.equals(j.kind)||FULL.equals(j.kind))){
             PowerManager p=getSystemService(PowerManager.class);
-            if(p!=null&&p.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE){j.cancel.set(true);throw new InterruptedException();}
+            if(p!=null&&p.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE){stopForHeat(j);throw new InterruptedException();}
         }
     }
     private void execute(Job j){
@@ -147,7 +167,7 @@ public final class AnalystBackgroundService extends Service {
                     FullChatModelScan.Report report=(FullChatModelScan.Report)runtime.getMethod("generateFull",String.class,String.class,String.class,AtomicBoolean.class,FullChatModelScan.Progress.class)
                         .invoke(null,model.getAbsolutePath(),db.getAbsolutePath(),j.question,j.cancel,new FullChatModelScan.Progress(){
                             public void update(long rows,long total,long blocks){
-                                if(Build.VERSION.SDK_INT>=29){PowerManager p=getSystemService(PowerManager.class);if(p!=null&&p.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE)j.cancel.set(true);}
+                                if(Build.VERSION.SDK_INT>=29){PowerManager p=getSystemService(PowerManager.class);if(p!=null&&p.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE)stopForHeat(j);}
                             }
                             public void detail(long chars,long total,long blocks,long passes){
                                 updateProgress(j,chars,total,blocks);
@@ -196,7 +216,7 @@ public final class AnalystBackgroundService extends Service {
             android.util.Log.i("AnalystJob","success kind="+j.kind+" sources="+j.sources.size());
         }catch(Exception|LinkageError error){
             android.util.Log.w("AnalystJob","task failed kind="+j.kind+" type="+error.getClass().getSimpleName());
-            j.status=j.cancel.get()?"Операция отменена или остановлена":"Не удалось завершить задачу. Проверь память, модель или архив.";
+            j.status=j.thermalStop?"Анализ остановлен: телефон перегрелся. Дай устройству остыть.":j.cancel.get()?"Операция отменена или остановлена":"Не удалось завершить задачу. Проверь память, модель или архив.";
             if(FULL.equals(j.kind)&&!j.blockNotes.isEmpty()&&j.answer.isEmpty()){
                 j.answer="Итог не сформирован. Завершено блоков: "+j.completedBlocks+". Доступные конспекты сохранены до закрытия процесса приложения.";
             }
@@ -217,6 +237,7 @@ public final class AnalystBackgroundService extends Service {
     @Override public void onTimeout(int startId,int fgsType){Job j=activeJob;if(j!=null)j.cancel.set(true);stopForeground(STOP_FOREGROUND_REMOVE);stopSelf(startId);}
     @Override public void onDestroy(){
         destroyed=true;
+        if(removeThermalListener!=null){try{removeThermalListener.run();}catch(RuntimeException ignored){}removeThermalListener=null;}
         Job j=activeJob;if(j!=null&&!j.done)j.cancel.set(true);
         if(j!=null&&j.done)MODEL_BUSY.set(false);
         if(wake!=null&&wake.isHeld())wake.release();
