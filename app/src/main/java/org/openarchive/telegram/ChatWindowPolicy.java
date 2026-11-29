@@ -8,6 +8,21 @@ final class ChatWindowPolicy {
         long overflow=(long)visible-cap(mode);
         return overflow<=0?0:(int)Math.min(pageSize,overflow);
     }
+    /** Start loading before the viewport reaches the final visible page. */
+    static boolean shouldAppend(int offset,int loaded,int total,int scrollY,int viewport,int contentHeight,int direction){
+        if(offset<0||loaded<=0||total<=0||viewport<=0||contentHeight<=0||direction<=0)return false;
+        if((long)offset+loaded>=total)return false;
+        long remaining=(long)contentHeight-scrollY-viewport;
+        return remaining<=Math.max(1L,viewport*3L/2);
+    }
+    /** Never evict a row that is still on screen, even if the cap is exceeded. */
+    static int safeTrim(int desired,int completelyAboveViewport){
+        return Math.max(0,Math.min(desired,completelyAboveViewport));
+    }
+    static int scrubPosition(float fraction,int count){
+        if(count<=1||Float.isNaN(fraction))return 0;
+        return Math.round(Math.max(0f,Math.min(1f,fraction))*(count-1));
+    }
     static int afterEvictionOffset(int previousOffset,int trimmed){
         if(previousOffset<0||trimmed<0||previousOffset>Integer.MAX_VALUE-trimmed)
             throw new IllegalArgumentException("invalid offset");
