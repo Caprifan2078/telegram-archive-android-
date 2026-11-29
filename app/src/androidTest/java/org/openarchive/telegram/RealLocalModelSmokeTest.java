@@ -212,6 +212,10 @@ public final class RealLocalModelSmokeTest {
                     if(!cross.complete||cross.rows!=3||cross.chars!=cross.totalChars||cross.blocks!=2||cross.blockNotes.size()!=2)defects.add("multi-block: incomplete coverage");
                     if(!cross.notes.contains("4826")||!cross.notes.contains("7351")||!FullChatModelScan.ids(cross.notes).containsAll(java.util.Arrays.asList(startId,endId)))defects.add("multi-block: lost early or late fact/citation");
                     if(cross.blockNotes.size()==2&&(!cross.blockNotes.get(0).contains("4826")||!FullChatModelScan.ids(cross.blockNotes.get(0)).contains(startId)||!cross.blockNotes.get(1).contains("7351")||!FullChatModelScan.ids(cross.blockNotes.get(1)).contains(endId)))defects.add("multi-block: individual block note lost expected fact");
+                    if("true".equals(InstrumentationRegistry.getArguments().getString("advancedQuality","false"))&&"gemmae2baltprobe".equals(spec.key)){
+                        android.util.Log.i("ModelSmoke","Merge fallbacks="+cross.mergeFallbacks+" lost-reference steps="+cross.mergeStepsWithLostRefs);
+                        if(cross.mergeStepsWithLostRefs>cross.mergeFallbacks)defects.add("multi-block: unrecovered citation loss");
+                    }
                     assertEquals("Native multi-block scan must not modify archive",3,multi.totalMessages());
                 }finally{multi.close();context.deleteDatabase(DeepChatContext.dbName(multiKey));}
             }
