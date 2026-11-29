@@ -11,4 +11,9 @@ public class AnalystFinalAnswerTest {
         assertEquals("abc#2 и [#1]",AnalystFinalAnswer.clean("abc#2 и [#1]"));
         assertEquals("Ответ [#2]",AnalystFinalAnswer.clean("<think>#999</think>Ответ #2"));
     }
+    @Test public void escapedNumericCitationsPreserveExactIds(){
+        assertEquals("Цитата [#51]",AnalystFinalAnswer.clean("Цитата [\\#51]"));
+        assertEquals("[#999]",AnalystFinalAnswer.clean("[\\#999]"));
+        assertEquals("[\\#word]",AnalystFinalAnswer.clean("[\\#word]"));
+    }
 }
