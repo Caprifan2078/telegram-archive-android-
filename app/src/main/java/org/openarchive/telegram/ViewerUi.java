@@ -55,6 +55,8 @@ final class ViewerUi {
             android.app.ActivityManager manager=(android.app.ActivityManager)c.getSystemService(Context.ACTIVITY_SERVICE);
             if(manager!=null)mode=PerformanceAdvisor.mode(manager.getMemoryClass(),manager.isLowRamDevice());
         }
+        android.os.PowerManager power=(android.os.PowerManager)c.getSystemService(Context.POWER_SERVICE);
+        if(power!=null&&power.isPowerSaveMode())return 0;
         return PremiumMotion.duration(normal,prefs.getBoolean("appearance_less_motion",false),
             android.animation.ValueAnimator.areAnimatorsEnabled(),mode);
     }
