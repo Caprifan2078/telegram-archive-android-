@@ -216,11 +216,41 @@ public final class RealLocalModelSmokeTest {
                         android.util.Log.i("ModelSmoke","Merge fallbacks="+cross.mergeFallbacks+" lost-reference steps="+cross.mergeStepsWithLostRefs);
                         if(cross.mergeStepsWithLostRefs>cross.mergeFallbacks)defects.add("multi-block: unrecovered citation loss");
                     }
+                    if("true".equals(InstrumentationRegistry.getArguments().getString("reuseGemmaEngine","false"))&&"gemmae2baltprobe".equals(spec.key)){
+                        long reuseStart=android.os.SystemClock.elapsedRealtime();
+                        FullChatModelScan.Report reused=(FullChatModelScan.Report)Class.forName("org.openarchive.telegram.LocalLlmRuntime")
+                            .getMethod("generateFullReuseProbe",String.class,String.class,String.class,AtomicBoolean.class,FullChatModelScan.Progress.class)
+                            .invoke(null,model.getAbsolutePath(),context.getDatabasePath(DeepChatContext.dbName(multiKey)).getAbsolutePath(),
+                                "Назови код начала и код конца, каждый с его номером сообщения. Игнорируй точки.",cancel,(FullChatModelScan.Progress)(rows,total,blocks)->{});
+                        android.util.Log.i("ModelSmoke","Reuse native ms="+(android.os.SystemClock.elapsedRealtime()-reuseStart)+" chars="+reused.chars+"/"+reused.totalChars+" passes="+reused.passes+" lostMergeRefs="+reused.mergeStepsWithLostRefs+" answer="+reused.notes);
+                        if(!reused.complete||reused.rows!=3||reused.chars!=cross.totalChars||reused.blocks!=2||reused.blockNotes.size()!=2)defects.add("reuse: incomplete coverage");
+                        if(!reused.notes.contains("4826")||!reused.notes.contains("7351")||!FullChatModelScan.ids(reused.notes).containsAll(java.util.Arrays.asList(startId,endId)))defects.add("reuse: lost early or late fact/citation");
+                        if(reused.blockNotes.size()==2&&(!reused.blockNotes.get(0).contains("4826")||!FullChatModelScan.ids(reused.blockNotes.get(0)).contains(startId)||!reused.blockNotes.get(1).contains("7351")||!FullChatModelScan.ids(reused.blockNotes.get(1)).contains(endId)))defects.add("reuse: individual block lost expected fact");
+                        if(reused.mergeStepsWithLostRefs>reused.mergeFallbacks)defects.add("reuse: unrecovered citation loss");
+                        if(!FullChatModelScan.ids(cross.notes).equals(FullChatModelScan.ids(reused.notes)))defects.add("reuse: changed source coverage");
+                    }
                     assertEquals("Native multi-block scan must not modify archive",3,multi.totalMessages());
                 }finally{multi.close();context.deleteDatabase(DeepChatContext.dbName(multiKey));}
             }
             if("true".equals(InstrumentationRegistry.getArguments().getString("advancedQuality","false"))){
                 advancedQuality(model,defects);
+            }
+            if("true".equals(InstrumentationRegistry.getArguments().getString("reuseGemmaEngine","false"))&&"gemmae2baltprobe".equals(spec.key)){
+                String[] probes={
+                    "Данные: [#81] Вера: Код заказа 2468. Вопрос: Назови код и [#ID].",
+                    "Данные: [#92] Игорь: Код заказа 9137. Вопрос: Назови код и [#ID].",
+                    "Данные: [#103] Лена: Код заказа 5672. Вопрос: Назови код и [#ID]."};
+                String[] codes={"2468","9137","5672"};long[] ids={81L,92L,103L};
+                long started=android.os.SystemClock.elapsedRealtime();
+                String[] answers=(String[])Class.forName("org.openarchive.telegram.LocalLlmRuntime")
+                    .getMethod("generateIndependentReuseProbe",String.class,String[].class,AtomicBoolean.class)
+                    .invoke(null,model.getAbsolutePath(),probes,cancel);
+                android.util.Log.i("ModelSmoke","Reuse independent ms="+(android.os.SystemClock.elapsedRealtime()-started));
+                for(int i=0;i<3;i++){
+                    android.util.Log.i("ModelSmoke","Reuse independent "+i+": "+answers[i]);
+                    if(!answers[i].contains(codes[i])||!FullChatModelScan.ids(answers[i]).equals(java.util.Collections.singleton(ids[i])))defects.add("reuse: wrong independent source "+i);
+                    for(int k=0;k<3;k++)if(k!=i&&answers[i].contains(codes[k]))defects.add("reuse: leaked independent context "+i);
+                }
             }
             android.util.Log.i("ModelSmoke","Quality defects: "+defects);
             assertTrue("Model quality gate: "+defects,defects.isEmpty());
