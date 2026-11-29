@@ -20,6 +20,9 @@ public final class AnalystBackgroundService extends Service {
         final int model;
         final AtomicBoolean cancel=new AtomicBoolean();
         volatile String status="Запуск…",answer="";
+        final long startedAt=SystemClock.elapsedRealtime();
+        volatile long finishedAt;
+        volatile AnalystWorkPhase phase=AnalystWorkPhase.STARTING;
         volatile int percent=-1;
         volatile boolean done,success;
         volatile java.util.List<DeepChatContext.Source> sources=Collections.emptyList();
@@ -58,7 +61,7 @@ public final class AnalystBackgroundService extends Service {
             ComponentName started=ctx.startForegroundService(service);
             if(started==null)throw new IllegalStateException("Foreground service unavailable");
             return true;
-        }catch(RuntimeException error){android.util.Log.w("AnalystJob","start failed: "+error.getClass().getSimpleName());next.status="Не удалось запустить фоновую задачу";next.done=true;MODEL_BUSY.set(false);return false;}
+        }catch(RuntimeException error){android.util.Log.w("AnalystJob","start failed: "+error.getClass().getSimpleName());next.status="Не удалось запустить фоновую задачу";next.phase=AnalystWorkPhase.STOPPED;next.finishedAt=SystemClock.elapsedRealtime();next.done=true;MODEL_BUSY.set(false);return false;}
     }
     static void cancel(){Job j=job;if(j!=null&&!j.done)j.cancel.set(true);}
     @Override public IBinder onBind(Intent intent){return null;}
@@ -76,7 +79,7 @@ public final class AnalystBackgroundService extends Service {
             else startForeground(NOTIFICATION,notification(active));
             PowerManager pm=getSystemService(PowerManager.class);
             if(pm!=null){wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"telegramarchive:analyst");wake.acquire(6*60*60*1000L);}
-        }catch(RuntimeException e){android.util.Log.w("AnalystJob","foreground failed: "+e.getClass().getSimpleName());active.status="Android не разрешил фоновую работу";active.done=true;stopSelf();return START_NOT_STICKY;}
+        }catch(RuntimeException e){android.util.Log.w("AnalystJob","foreground failed: "+e.getClass().getSimpleName());active.status="Android не разрешил фоновую работу";active.phase=AnalystWorkPhase.STOPPED;active.finishedAt=SystemClock.elapsedRealtime();active.done=true;stopSelf();return START_NOT_STICKY;}
         worker=new Thread(()->execute(active),"analyst-background");worker.start();
         return START_NOT_STICKY;
     }
@@ -93,8 +96,8 @@ public final class AnalystBackgroundService extends Service {
         if(!j.done)n.setProgress(100,Math.max(0,j.percent),j.percent<0);
         return n.build();
     }
-    private void update(Job j,String text,int percent){
-        j.status=text;j.percent=percent;
+    private void update(Job j,AnalystWorkPhase phase,String text,int percent){
+        j.phase=phase;j.status=text;j.percent=percent;
         long now=SystemClock.elapsedRealtime();if(now-lastUpdate<800)return;lastUpdate=now;
         ui.post(()->{if(!j.done&&job==j)notifyIfAllowed(j);});
     }
@@ -105,7 +108,7 @@ public final class AnalystBackgroundService extends Service {
         try{getSystemService(NotificationManager.class).notify(NOTIFICATION,notification(j));}catch(RuntimeException ignored){}
     }
     private void updateProgress(Job j,long chars,long total,long blocks){
-        update(j,"Прочитано "+AnalystTextScope.number(chars)+" из "+AnalystTextScope.number(total)+" знаков · блоков "+blocks,total==0?-1:(int)Math.min(99,100d*chars/total));
+        update(j,AnalystWorkPhase.SCANNING,"Прочитано "+AnalystTextScope.number(chars)+" из "+AnalystTextScope.number(total)+" знаков · блоков "+blocks,total==0?-1:(int)Math.min(99,100d*chars/total));
     }
     private void check(Job j)throws InterruptedException{
         if(j.cancel.get())throw new InterruptedException();
@@ -120,14 +123,14 @@ public final class AnalystBackgroundService extends Service {
             File model=AnalystModelCatalog.file(getNoBackupFilesDir(),j.model);
             if(DOWNLOAD.equals(j.kind)){
                 AnalystModelCatalog.Model spec=AnalystModelCatalog.MODELS[j.model];
-                update(j,"Загрузка модели",0);
-                AnalystModelDownload.fetch(spec,model,j.cancel,n->update(j,"Загрузка модели",(int)(100*n/spec.size)));
+                update(j,AnalystWorkPhase.DOWNLOADING,"Загрузка модели",0);
+                AnalystModelDownload.fetch(spec,model,j.cancel,n->update(j,AnalystWorkPhase.DOWNLOADING,"Загрузка модели",(int)(100*n/spec.size)));
                 j.answer="Модель скачана и проверена.";
             }else{
                 File db=getDatabasePath(DeepChatContext.dbName(j.archive));
                 if(!db.isFile())throw new IOException("Missing archive");
                 if(!SEARCH.equals(j.kind)){
-                    update(j,"Проверка модели",-1);
+                    update(j,AnalystWorkPhase.VERIFYING,"Проверка модели",-1);
                     if(!AnalystModelCatalog.installed(model,j.model))throw new IOException("Missing model");
                     ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
                     getSystemService(ActivityManager.class).getMemoryInfo(info);
@@ -139,6 +142,7 @@ public final class AnalystBackgroundService extends Service {
                     }
                 }
                 if(FULL.equals(j.kind)){
+                    update(j,AnalystWorkPhase.SCANNING,"Начинаю чтение всего чата",-1);
                     Class<?> runtime=Class.forName("org.openarchive.telegram.LocalLlmRuntime");
                     FullChatModelScan.Report report=(FullChatModelScan.Report)runtime.getMethod("generateFull",String.class,String.class,String.class,AtomicBoolean.class,FullChatModelScan.Progress.class)
                         .invoke(null,model.getAbsolutePath(),db.getAbsolutePath(),j.question,j.cancel,new FullChatModelScan.Progress(){
@@ -160,7 +164,7 @@ public final class AnalystBackgroundService extends Service {
                     if(report.mergeStepsWithLostRefs>0)j.answer+="\nСжатие теряло ссылки на "+report.mergeStepsWithLostRefs+" этапах; исходные конспекты восстановлены на "+report.mergeFallbacks+" из них. Проверь выводы по оригиналам.";
                     j.sources=report.sources;
                 }else{
-                    update(j,"Поиск сообщений",-1);
+                    update(j,AnalystWorkPhase.RETRIEVING,"Поиск сообщений",-1);
                     DeepChatContext first=DeepChatContext.read(db,j.question,j.cancel);
                     DualAnalystContext dual=null;
                     if(j.compare!=null){
@@ -175,7 +179,7 @@ public final class AnalystBackgroundService extends Service {
                     else if(!context.hasTopicEvidence||context.sources.isEmpty())j.answer="Недостаточно подходящих сообщений. ИИ не запускался.";
                     else{
                         String prompt=AnalystModelCatalog.shortContext(j.model)?context.compactPrompt(j.question,dual!=null):dual==null?context.prompt(j.question):dual.prompt(j.question);
-                        update(j,"Локальная нейросеть отвечает",-1);
+                        update(j,AnalystWorkPhase.INFERENCE,"Локальная нейросеть отвечает",-1);
                         String response=(String)Class.forName("org.openarchive.telegram.LocalLlmRuntime").getMethod("generate",String.class,String.class,AtomicBoolean.class)
                             .invoke(null,model.getAbsolutePath(),prompt,j.cancel);
                         check(j);
@@ -198,6 +202,8 @@ public final class AnalystBackgroundService extends Service {
             }
         }
         finally{
+            j.phase=j.success?AnalystWorkPhase.COMPLETE:AnalystWorkPhase.STOPPED;
+            j.finishedAt=SystemClock.elapsedRealtime();
             j.done=true;
             if(destroyed)MODEL_BUSY.set(false);
             ui.post(()->{
