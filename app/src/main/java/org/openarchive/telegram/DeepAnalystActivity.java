@@ -21,12 +21,25 @@ public final class DeepAnalystActivity extends Activity {
     private AnalystBackgroundService.Job displayedJob;
     private TextView backgroundStatus;
     private ProgressBar backgroundProgress;
+    private LinearLayout stageRow;
+    private AnalystStageIndicator stageIndicator;
+    private TextView stageCaption;
+    private boolean activityVisible;
     private Uri visionUri;
     private boolean visionVideo;
     private long visionMessage=-1;
     private Button visionAction;
     private Button backgroundAction;
-    private final Runnable backgroundPoll=new Runnable(){public void run(){if(!stopped.get()){renderBackground();backgroundUi.postDelayed(this,800);}}};
+    private final Runnable backgroundPoll=new Runnable(){public void run(){
+        if(stopped.get()||!activityVisible)return;
+        renderBackground();
+        AnalystBackgroundService.Job j=AnalystBackgroundService.current();
+        if(AnalystWorkPhase.pollAgain(j!=null,j==null||j.done))backgroundUi.postDelayed(this,800);
+    }};
+    private void restartBackgroundPoll(){
+        backgroundUi.removeCallbacks(backgroundPoll);
+        if(activityVisible&&!stopped.get())backgroundUi.post(backgroundPoll);
+    }
     private String archive,compareArchive;
     private boolean relationships;
     private File model;
@@ -126,6 +139,11 @@ public final class DeepAnalystActivity extends Activity {
         });
         backgroundAction=button("Работать в фоне  ›");panel.addView(backgroundAction);
         backgroundStatus=text("",12);backgroundStatus.setVisibility(android.view.View.GONE);panel.addView(backgroundStatus);
+        stageRow=new LinearLayout(this);stageRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        stageRow.setPadding(dp(8),dp(3),dp(8),dp(3));stageRow.setBackground(ViewerUi.surface(this,palette.surface,ViewerUi.CONTROL,palette.light,false));
+        stageIndicator=new AnalystStageIndicator(this,palette);stageRow.addView(stageIndicator,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        stageCaption=text("",13);stageCaption.setTextColor(palette.text);
+        stageRow.addView(stageCaption,new LinearLayout.LayoutParams(0,-2,1f));stageRow.setVisibility(android.view.View.GONE);panel.addView(stageRow);
         backgroundProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         backgroundProgress.setMax(100);backgroundProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(palette.accent));
         backgroundProgress.setVisibility(android.view.View.GONE);panel.addView(backgroundProgress,new LinearLayout.LayoutParams(-1,dp(6)));
@@ -361,7 +379,7 @@ public final class DeepAnalystActivity extends Activity {
         }
         // A foreground service does not require notification permission on API 33+.
         // Do not interrupt the user with a permission activity after launching a job.
-        renderBackground();
+        renderBackground();restartBackgroundPoll();
     }
     private void backgroundMenu(){
         if(AnalystBackgroundService.running()){
@@ -382,8 +400,16 @@ public final class DeepAnalystActivity extends Activity {
     }
     private void renderBackground(){
         AnalystBackgroundService.Job j=AnalystBackgroundService.current();
-        if(j==null)return;
+        if(j==null){stageRow.setVisibility(android.view.View.GONE);return;}
         boolean running=!j.done;
+        boolean relevant=j.matches(archive,compareArchive)||AnalystBackgroundService.DOWNLOAD.equals(j.kind);
+        stageRow.setVisibility(relevant?android.view.View.VISIBLE:android.view.View.GONE);
+        if(relevant){
+            long end=running?android.os.SystemClock.elapsedRealtime():j.finishedAt;
+            String caption=j.phase.label+" · "+AnalystWorkPhase.elapsed(j.startedAt,end);
+            if(!android.text.TextUtils.equals(stageCaption.getText(),caption))stageCaption.setText(caption);
+            stageIndicator.showPhase(j.phase);
+        }
         backgroundStatus.setVisibility(android.view.View.VISIBLE);
         String label=j.status+(j.percent>=0&&running?" · "+j.percent+"%":"");
         if(!android.text.TextUtils.equals(backgroundStatus.getText(),label))backgroundStatus.setText(label);
@@ -786,7 +812,7 @@ public final class DeepAnalystActivity extends Activity {
             finally{MODEL_BUSY.set(false);}
         });
     }
-    @Override protected void onResume(){super.onResume();if(backgroundAction!=null){backgroundUi.removeCallbacks(backgroundPoll);displayedJob=null;backgroundUi.post(backgroundPoll);}}
-    @Override protected void onPause(){backgroundUi.removeCallbacks(backgroundPoll);super.onPause();}
+    @Override protected void onResume(){super.onResume();activityVisible=true;if(backgroundAction!=null)restartBackgroundPoll();}
+    @Override protected void onPause(){activityVisible=false;backgroundUi.removeCallbacks(backgroundPoll);super.onPause();}
     @Override protected void onDestroy(){stopped.set(true);backgroundUi.removeCallbacks(backgroundPoll);taskCancel.set(true);worker.shutdownNow();super.onDestroy();}
 }
