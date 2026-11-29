@@ -99,6 +99,25 @@ public class FullChatModelScanTest {
         assertEquals(0,report.mergeStepsWithLostRefs);
         assertFalse(report.unverified);
     }
+    @Test public void gemmaModePreservesShortCitedNotesWithoutAnotherNativeCall()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",false,true,new java.util.concurrent.atomic.AtomicBoolean(),p->{throw new AssertionError("Short cited facts must not be regenerated");},(a,b,c)->{});
+        String first="[#41] Вера: согласилась",second="[#42] Игорь: подтвердил";
+        assertEquals(first+"\n"+second,s.merge(first,second));
+        assertEquals(first,s.merge(first,"НЕТ"));
+        assertEquals(second,s.merge("Нет подходящих фактов.",second));
+        assertEquals(0,report.passes);
+        assertEquals(0,report.mergeStepsWithLostRefs);
+    }
+    @Test public void gemmaModeStillReportsLossForOversizedMerge()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",false,true,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] факт",(a,b,c)->{});
+        String first="[#1] "+"а".repeat(400),second="[#2] "+"б".repeat(400);
+        assertEquals("[#1] факт",s.merge(first,second));
+        assertEquals(1,report.passes);
+        assertEquals(1,report.mergeStepsWithLostRefs);
+        assertTrue(report.unverified);
+    }
     @Test public void missingReferenceInMergeIsReportedEvenWithValidRemainingCitation()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
         FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Что произошло?",false,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] Анна", (a,b,c)->{});

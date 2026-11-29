@@ -63,14 +63,17 @@ final class FullChatModelScan {
     }
     static final class Session {
         final Report report;final String question;final AtomicBoolean cancel;final Generator generator;final Progress progress;
-        final boolean small;final int microLimit,partLimit,noteLimit;
+        final boolean small,preserveCitedNotes;final int microLimit,partLimit,noteLimit;
         final StringBuilder micro=new StringBuilder();
         final Reducer all;
         Reducer current;
         int logicalChars, pendingChars;
         long logicalRows;
         Session(Report report,String question,boolean small,AtomicBoolean cancel,Generator generator,Progress progress){
-            this.report=report;this.small=small;this.cancel=cancel;this.generator=generator;this.progress=progress;
+            this(report,question,small,false,cancel,generator,progress);
+        }
+        Session(Report report,String question,boolean small,boolean preserveCitedNotes,AtomicBoolean cancel,Generator generator,Progress progress){
+            this.report=report;this.small=small;this.preserveCitedNotes=preserveCitedNotes;this.cancel=cancel;this.generator=generator;this.progress=progress;
             this.question=safe(DeepChatContext.clip(question==null?"":question,small?140:220));
             microLimit=small?480:BLOCK;partLimit=small?280:PART;noteLimit=small?280:720;
             all=new Reducer(this);current=new Reducer(this);
@@ -119,11 +122,11 @@ final class FullChatModelScan {
         }
         String merge(String first,String second)throws Exception{
             check();
-            if(small){
+            if(small||preserveCitedNotes){
                 if(noFacts(first))return noFacts(second)?"НЕТ":second;
                 if(noFacts(second))return first;
                 if(first.equals(second))return first;
-                // Do not ask a weak model to rewrite two already-cited notes
+                // Do not ask a model to rewrite two already-cited notes
                 // when their complete text fits. Preserve both verbatim and in order.
                 String joined=first+"\n"+second;
                 if(joined.length()<=noteLimit&&!ids(first).isEmpty()&&!ids(second).isEmpty())return joined;
@@ -194,10 +197,13 @@ final class FullChatModelScan {
         return read(file,question,false,cancel,generator,progress);
     }
     static Report read(File file,String question,boolean small,AtomicBoolean cancel,Generator generator,Progress progress)throws Exception{
+        return read(file,question,small,false,cancel,generator,progress);
+    }
+    static Report read(File file,String question,boolean small,boolean preserveCitedNotes,AtomicBoolean cancel,Generator generator,Progress progress)throws Exception{
         Report r=new Report();
         try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY)){
             long[] scope=countScope(db);r.total=scope[0];r.totalChars=scope[1];
-            Session session=new Session(r,question,small,cancel,generator,progress);
+            Session session=new Session(r,question,small,preserveCitedNotes,cancel,generator,progress);
             try(Cursor rows=db.rawQuery("SELECT id,author,date_text,body,CASE WHEN instr(body,char(0))>0 THEN CAST(body AS BLOB) ELSE NULL END FROM messages ORDER BY id",null)){
                 while(!cancel.get()&&rows.moveToNext()){
                     session.add(rows.getLong(0),rows.getString(1),rows.getString(2),rows.isNull(4)?rows.getString(3):decodeBody(rows.getBlob(4)));r.rows++;
