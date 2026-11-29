@@ -25,5 +25,11 @@ final class AnalystChatTemplate {
         long total=(long)prompt.getBytes(java.nio.charset.StandardCharsets.UTF_8).length+outputLimit;
         return total<=1024?1280:total<=1792?2048:4096;
     }
+    // Official Qwen3 soft switch; retain every character of the original prompt.
+    // This is a generation preference, not a security boundary.
+    static String finalOnly(String prompt){
+        if(prompt==null)throw new IllegalArgumentException("Missing prompt");
+        return prompt+"\n/no_think";
+    }
     private AnalystChatTemplate(){}
 }
