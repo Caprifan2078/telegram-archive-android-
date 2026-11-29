@@ -27,4 +27,8 @@ public class AnalystChatTemplateTest {
         assertFalse(template.contains("<think>"));
         assertFalse(template.contains("</think>"));
     }
+    @Test public void qwenFinalOnlyPreservesTheWholePrompt(){
+        String original="[#19] Русский текст 😀\nЧто произошло?";
+        assertEquals(original+"\n/no_think",AnalystChatTemplate.finalOnly(original));
+    }
 }
