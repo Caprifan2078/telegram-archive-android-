@@ -434,11 +434,36 @@ public final class DeepAnalystActivity extends Activity {
             Button blocks=button("Выводы по блокам · "+j.blockNotes.size());results.addView(blocks);
             blocks.setOnClickListener(v->showBlockNotes(j,0));
         }
-        for(DeepChatContext.Source src:j.sources){
-            Button source=button(src.author+" · "+src.date+"\n"+src.body);source.setAllCaps(false);results.addView(source);
-            source.setOnClickListener(v->{DualAnalystContext.Link link=j.links.get(src.id);setResult(RESULT_OK,new Intent().putExtra("archive",link==null?archive:link.archive).putExtra("message",link==null?src.id:link.messageId));finish();});
+        if(!j.sources.isEmpty()){
+            java.util.Set<Long> cited=FullChatModelScan.ids(j.answer);
+            java.util.List<DeepChatContext.Source> ordered=AnalystSourcePages.order(j.sources,cited,src->src.id);
+            long available=ordered.stream().filter(src->cited.contains(src.id)).count();
+            results.addView(text("Источники · "+available+" с номерами в ответе из "+ordered.size()+" доступных",13));
+            results.addView(text("Номер в ответе не гарантирует истинность вывода. Открой оригинал для проверки.",12));
+            int preview=Math.min(AnalystSourcePages.PREVIEW_SIZE,ordered.size());
+            for(int i=0;i<preview;i++)addBackgroundSource(results,j,ordered.get(i),cited);
+            if(ordered.size()>preview){
+                Button all=button("Все источники · "+ordered.size()+"  ›");results.addView(all);
+                all.setOnClickListener(v->showBackgroundSources(j,ordered,cited,0));
+            }
         }
         revealResults();
+    }
+    private void addBackgroundSource(LinearLayout parent,AnalystBackgroundService.Job j,DeepChatContext.Source src,java.util.Set<Long> cited){
+        Button source=button("[#"+src.id+"] "+(cited.contains(src.id)?"В ответе · ":"")+src.author+" · "+src.date+"\n"+src.body);
+        source.setAllCaps(false);source.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);parent.addView(source);
+        source.setOnClickListener(v->{DualAnalystContext.Link link=j.links.get(src.id);setResult(RESULT_OK,new Intent().putExtra("archive",link==null?archive:link.archive).putExtra("message",link==null?src.id:link.messageId));finish();});
+    }
+    private void showBackgroundSources(AnalystBackgroundService.Job j,java.util.List<DeepChatContext.Source> sources,java.util.Set<Long> cited,int requested){
+        if(sources.isEmpty()||isFinishing()||isDestroyed())return;
+        int start=AnalystSourcePages.start(requested,sources.size()),end=AnalystSourcePages.end(start,sources.size());
+        ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));scroll.addView(body);
+        for(int i=start;i<end;i++)addBackgroundSource(body,j,sources.get(i),cited);
+        FontDialog.Builder dialog=new FontDialog.Builder(this);
+        dialog.setTitle("Источники "+(start+1)+"–"+end+" из "+sources.size()).setView(scroll).setPositiveButton("Закрыть",null);
+        if(start>0)dialog.setNegativeButton("Назад",(d,n)->showBackgroundSources(j,sources,cited,start-AnalystSourcePages.PAGE_SIZE));
+        if(end<sources.size())dialog.setNeutralButton("Далее",(d,n)->showBackgroundSources(j,sources,cited,end));
+        dialog.show();
     }
     private void showBlockNotes(AnalystBackgroundService.Job j,int start){
         ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));scroll.addView(body);
@@ -611,7 +636,7 @@ public final class DeepAnalystActivity extends Activity {
     }
     private void revealResults(){
         // The result lives directly under the question, above setup controls.
-        pageScroll.post(()->{if(!stopped.get()&&!busy&&results.getChildCount()>0){
+        pageScroll.post(()->{if(!stopped.get()&&activityVisible&&!busy&&results.getChildCount()>0){
             int duration=ViewerUi.motionDuration(this,160);
             results.animate().cancel();results.setAlpha(duration>0?.85f:1f);
             if(duration>0){
@@ -813,6 +838,6 @@ public final class DeepAnalystActivity extends Activity {
         });
     }
     @Override protected void onResume(){super.onResume();activityVisible=true;if(backgroundAction!=null)restartBackgroundPoll();}
-    @Override protected void onPause(){activityVisible=false;backgroundUi.removeCallbacks(backgroundPoll);super.onPause();}
+    @Override protected void onPause(){activityVisible=false;backgroundUi.removeCallbacks(backgroundPoll);if(results!=null){results.animate().cancel();results.setAlpha(1f);}if(stageIndicator!=null)stageIndicator.stopPulse();super.onPause();}
     @Override protected void onDestroy(){stopped.set(true);backgroundUi.removeCallbacks(backgroundPoll);taskCancel.set(true);worker.shutdownNow();super.onDestroy();}
 }
