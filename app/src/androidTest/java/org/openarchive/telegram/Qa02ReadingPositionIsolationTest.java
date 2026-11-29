@@ -75,6 +75,8 @@ public class Qa02ReadingPositionIsolationTest {
                 visible("Мои переписки");
                 click("QA02 Альфа");
                 visible("QA02_ALPHA_ONLY");
+                // Even a one-message chat without a scroll event must persist its own ID.
+                assertTrue("Visible short chat has no initial reading anchor",pref.getLong("read_id_"+a,-1)>0);
                 device.pressBack();device.waitForIdle();
                 visible("Мои переписки");
                 long firstId=pref.getLong("read_id_"+a,-1);

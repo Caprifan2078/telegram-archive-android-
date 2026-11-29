@@ -176,6 +176,9 @@ public class MainActivity extends Activity {
     private boolean deep=false,onlyMedia=false,importing=false,searchReturnsToAnalytics=false;
     private int chatOffset=0,searchOffset=0,mediaOffset=0,favOffset=0,total=0,loadToken=0;
     private int searchReturnScroll=-1,pendingSearchScroll=-1;
+    private long helpSearchAnchorId=-1;
+    private int helpSearchAnchorTop=0;
+    private String helpSearchAnchorArchive="";
     private String renderedReadingArchive="";
     private int analyticsReturnScroll=-1,pendingAnalyticsScroll=-1;
     private long highlightId=-1;private long lastVisibleMessage=-1;private int lastVisibleTop=0;private final Map<Long,View> renderedMessageViews=new HashMap<>();private long pendingRestoreId=-1;private int pendingRestoreTop=0;private boolean restoringBackup=false;private boolean fullBackupMode=true;private char[] backupPassword=null;private String selectedBackupName="";
@@ -1207,12 +1210,26 @@ public class MainActivity extends Activity {
     private void showHelp(){
         if(!"help".equals(screen)){
             rememberChatPositionForReturn();
-            if(!home&&"search".equals(screen)&&scroll!=null)pendingSearchScroll=scroll.getScrollY();
+            if(!home&&"search".equals(screen)&&scroll!=null){
+                pendingSearchScroll=scroll.getScrollY();
+                captureHelpSearchAnchor();
+            }
             helpReturnHome=home;
             helpReturnScreen=screen;
         }
         helpCategory=-1;helpShelf=-1;helpChapter=-1;
         screen="help";renderHelpPage();
+    }
+    private void captureHelpSearchAnchor(){
+        helpSearchAnchorId=-1;helpSearchAnchorArchive="";
+        if(list==null||scroll==null)return;
+        int y=scroll.getScrollY(),bottom=y+scroll.getHeight();
+        for(int i=0;i<list.getChildCount();i++){
+            View child=list.getChildAt(i);Object tag=child.getTag();
+            if(!(tag instanceof Long)||child.getHeight()<=0||child.getBottom()<=y||child.getTop()>=bottom)continue;
+            helpSearchAnchorId=(Long)tag;helpSearchAnchorTop=child.getTop()-y;
+            helpSearchAnchorArchive=activeKey;return;
+        }
     }
     private boolean helpStepBack(){
         if(helpChapter!=-1){helpChapter=-1;renderHelpPage();return true;}
@@ -2450,7 +2467,7 @@ public class MainActivity extends Activity {
         for(int i=0;i<list.getChildCount();i++){
             if(list.getChildAt(i).getBottom()>y){child=i;break;}
         }
-        int approx=chatOffset+Math.min(autoLoaded-1,Math.max(0,child/2));
+        int approx=chatOffset+Math.min(Math.max(0,autoLoaded-1),Math.max(0,child/2));
         SharedPreferences.Editor editor=getPreferences(MODE_PRIVATE).edit();
         editor.putInt("read_offset_"+activeKey,approx);
         editor.putLong("read_id_"+activeKey,visibleId);
@@ -2458,7 +2475,7 @@ public class MainActivity extends Activity {
         editor.apply();
     }
     private void rememberChatPositionForReturn(){
-        if(home||!"chat".equals(screen)||list==null)return;
+        if(home||!"chat".equals(screen)||list==null||!activeKey.equals(renderedReadingArchive))return;
         // During a fast screen switch the list can still contain the old
         // screen's views. Do not overwrite an existing anchor without rows.
         for(int i=0;i<list.getChildCount();i++){
@@ -3164,7 +3181,7 @@ public class MainActivity extends Activity {
         if(searchInput!=null)q=searchInput.getText().toString().trim();
         if(authorInput!=null&&deep)byAuthor=authorInput.getText().toString().trim();
         if(mediaOnly!=null&&deep)onlyMedia=mediaOnly.isChecked();
-        searchOffset=0;searchLoaded=PAGE;searchReturnScroll=-1;pendingSearchScroll=-1;hideKeyboard();showPage();
+        searchOffset=0;searchLoaded=PAGE;searchReturnScroll=-1;pendingSearchScroll=-1;helpSearchAnchorId=-1;helpSearchAnchorArchive="";hideKeyboard();showPage();
     }
     private void hideKeyboard(){try{((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(base.getWindowToken(),0);}catch(Exception ignored){}}
     private void identityDialog(){
@@ -3770,6 +3787,7 @@ public class MainActivity extends Activity {
                     if(!sameScreenRequest(source,archive,token))return;
                     total=count;setOffset(pos);list.removeAllViews();
                     renderedReadingArchive="chat".equals(tab)?archive:"";
+                    renderedMessageViews.clear();
                     if("chat".equals(tab)){
                         android.graphics.drawable.Drawable custom=PersonalImages.wallpaper(this,getPreferences(MODE_PRIVATE),activeKey,BG);
                         list.setBackground(custom!=null?custom:new ChatWallpaper(wallpaperIndex,wallpaperOpacity/100f,themeIndex==2));
@@ -3806,11 +3824,34 @@ public class MainActivity extends Activity {
                     }else animateEntrance();
                     if("search".equals(tab)&&pendingSearchScroll>=0){
                         final int restoreY=pendingSearchScroll;pendingSearchScroll=-1;
+                        final View anchor=archive.equals(helpSearchAnchorArchive)?renderedMessageViews.get(helpSearchAnchorId):null;
+                        final int anchorTop=helpSearchAnchorTop;
+                        helpSearchAnchorId=-1;helpSearchAnchorArchive="";
                         // Wait until the newly rendered results have their final measured height.
                         list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
                             @Override public boolean onPreDraw(){
                                 if(list.getViewTreeObserver().isAlive())list.getViewTreeObserver().removeOnPreDrawListener(this);
-                                if(token==loadToken&&"search".equals(screen))scroll.scrollTo(0,restoreY);
+                                if(token==loadToken&&"search".equals(screen)&&!home){
+                                    int targetY=restoreY;
+                                    if(anchor!=null&&anchor.getParent()==list&&anchor.getHeight()>0){
+                                        int maxTop=Math.max(0,scroll.getHeight()-anchor.getHeight());
+                                        int safeTop=Math.max(0,Math.min(anchorTop,maxTop));
+                                        targetY=Math.max(0,anchor.getTop()-safeTop);
+                                    }
+                                    scroll.scrollTo(0,targetY);
+                                }
+                                return true;
+                            }
+                        });
+                    }
+                    // Short chats may never emit a scroll event. Initialize their anchor after layout.
+                    if("chat".equals(tab)&&messages!=null&&!messages.isEmpty()
+                            &&getPreferences(MODE_PRIVATE).getLong("read_id_"+archive,-1)<=0){
+                        list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
+                            @Override public boolean onPreDraw(){
+                                if(list.getViewTreeObserver().isAlive())list.getViewTreeObserver().removeOnPreDrawListener(this);
+                                if(token==loadToken&&!home&&"chat".equals(screen)&&archive.equals(activeKey)
+                                        &&getPreferences(MODE_PRIVATE).getLong("read_id_"+archive,-1)<=0)saveReadingProgress();
                                 return true;
                             }
                         });
