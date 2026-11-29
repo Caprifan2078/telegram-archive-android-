@@ -144,6 +144,12 @@ public final class LocalLlmRuntime {
             int tokens=AnalystChatTemplate.qwen25Context(prompt,budget);
             try(Engine engine=open(path,tokens)){return infer(engine,prompt,budget,cancel,name.equals("analyst-qwen2515.litertlm"));}
         }
+        if(name.equals("analyst-gemma4community.litertlm")){
+            String grounded=prompt+"\nОтветь именно на вопрос. Используй только факты из данных; для каждого факта укажи его исходный [#ID].";
+            try(Engine engine=open(path,contextTokens(grounded,outputLimit))){
+                return infer(engine,grounded,outputLimit,cancel,false);
+            }
+        }
         boolean compactLegacy=name.equals("analyst-qwen06.litertlm")||name.equals("analyst-qwen17.litertlm");
         // Qwen 1.7B returned reasoning about a literal closing think marker when
         // the runtime injected a disabled-thinking template. Honor its own template.
