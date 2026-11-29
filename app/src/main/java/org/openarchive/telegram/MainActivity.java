@@ -174,7 +174,7 @@ public class MainActivity extends Activity {
     private Button backPage,nextPage,quickButton,deepButton,folderButton,backButton,headerActions;
     private String screen="chat",mediaKind="visual",q="",byAuthor="",mine="",returnScreen="";
     private boolean deep=false,onlyMedia=false,importing=false,searchReturnsToAnalytics=false;
-    private int chatOffset=0,searchOffset=0,mediaOffset=0,favOffset=0,total=0,loadToken=0;
+    private int chatOffset=0,searchOffset=0,mediaOffset=0,favOffset=0,total=0;private volatile int loadToken=0;
     private int searchReturnScroll=-1,pendingSearchScroll=-1;
     private long helpSearchAnchorId=-1;
     private int helpSearchAnchorTop=0;
@@ -2392,7 +2392,7 @@ public class MainActivity extends Activity {
         if(loadingMore||home||(!screen.equals("chat")&&!screen.equals("search")))return;
         boolean searching=screen.equals("search");
         int loaded=searching?searchLoaded:autoLoaded;
-        if(loaded>=total)return;
+        if((long)getOffset()+loaded>=total)return;
         loadingMore=true;
         final int token=loadToken,offset=getOffset()+loaded;
         final long afterId=lastLoadedMessageId;
@@ -2400,18 +2400,19 @@ public class MainActivity extends Activity {
         final String term=q,who=byAuthor;final boolean mode=deep,withMedia=onlyMedia;
         worker.execute(()->{
             try{
+                if(token!=loadToken)return;
                 List<MessageDb.Item> part=afterId>0?sourceDb.pageAfter(afterId,PAGE,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false):sourceDb.page(offset,PAGE,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false);
                 Map<Long,List<MessageDb.Attachment>> files=sourceDb.attachmentsForMessages(part);
                 Map<Long,MessageDb.ReplyInfo> replies=sourceDb.replyPreviews(part);
                 runOnUiThread(()->{
                     if(token!=loadToken)return;
                     loadingMore=false;
-                    if(home||part.isEmpty())return;
+                    if(home||db!=sourceDb||part.isEmpty())return;
                     if(searching)searchLoaded+=part.size();else autoLoaded+=part.size();
                     lastLoadedMessageId=part.get(part.size()-1).id;
-                    int y=scroll.getScrollY();
                     renderMessages(part,files,replies,searching,true);
-                    scroll.post(()->{if(!searching&&token==loadToken)pruneChatWindow();else scroll.scrollTo(0,y);});
+                    // Appending below the viewport must never restore a stale scroll Y.
+                    scroll.post(()->{if(!searching&&token==loadToken&&"chat".equals(screen))pruneChatWindow();});
                     pageLabel.setText((getOffset()+1)+"–"+Math.min(total,getOffset()+(searching?searchLoaded:autoLoaded))+" / "+total);
                 });
             }catch(Exception error){runOnUiThread(()->{
@@ -2425,14 +2426,20 @@ public class MainActivity extends Activity {
     private void pruneChatWindow(){
         int mode=effectivePerformanceMode();
         if(home||!"chat".equals(screen)||mode==0||list==null)return;
-        int toRemove=ChatWindowPolicy.trim(mode,autoLoaded,PAGE);
+        int above=0;int viewportTop=scroll.getScrollY();
+        for(int i=0;i<list.getChildCount();i++){View child=list.getChildAt(i);if(child.getBottom()>viewportTop)break;if(child.getTag() instanceof Long)above++;}
+        int toRemove=ChatWindowPolicy.safeTrim(ChatWindowPolicy.trim(mode,autoLoaded,PAGE),above);
         if(toRemove==0)return;
-        int removed=0,removedHeight=0;
+        int removed=0;
         final int priorY=scroll.getScrollY();
+        View anchor=null;
+        for(int i=0;i<list.getChildCount();i++){View row=list.getChildAt(i);if(row.getTag() instanceof Long&&row.getBottom()>priorY){anchor=row;break;}}
+        if(anchor==null)return;
+        final View keep=anchor;final int relativeTop=keep.getTop()-priorY;final int token=loadToken;
         while(list.getChildCount()>0&&removed<toRemove){
             View child=list.getChildAt(0);Object tag=child.getTag();
             if(tag instanceof Long){renderedMessageViews.remove((Long)tag);removed++;}
-            removedHeight+=child.getHeight();list.removeViewAt(0);
+            list.removeViewAt(0);
         }
         if(removed==0)return;
         chatOffset=ChatWindowPolicy.afterEvictionOffset(chatOffset,removed);autoLoaded-=removed;
@@ -2442,8 +2449,13 @@ public class MainActivity extends Activity {
         previous.setOnClickListener(v->{chatOffset=Math.max(0,chatOffset-PAGE);autoLoaded=PAGE;
             lastLoadedMessageId=-1;showPage();});
         list.addView(previous,0,p(-1,-2));
-        int change=removedHeight-Math.max(px(44),previous.getHeight());
-        scroll.scrollTo(0,Math.max(0,priorY-change));
+        list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
+            @Override public boolean onPreDraw(){
+                if(list.getViewTreeObserver().isAlive())list.getViewTreeObserver().removeOnPreDrawListener(this);
+                if(token==loadToken&&"chat".equals(screen)&&keep.getParent()==list)scroll.scrollTo(0,Math.max(0,keep.getTop()-relativeTop));
+                return true;
+            }
+        });
         verticalTimeline.setPosition(chatOffset,total);
     }
     private void saveReadingProgress(){
@@ -2904,7 +2916,7 @@ public class MainActivity extends Activity {
         searchArea=column();toolArea.addView(searchArea,p(-1,-2));
         status=text("",11,SUB);status.setPadding(px(8),px(3),px(8),px(4));status.setMaxLines(3);base.addView(status,p(-1,-2));
         scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);
-        scroll.setOnScrollChangeListener((View.OnScrollChangeListener)(v,x,y,ox,oy)->{if(!home&&(screen.equals("chat")||screen.equals("search"))&&!loadingMore&&list.getHeight()>0&&y>oy&&y+scroll.getHeight()>list.getHeight()-px(300)&&((screen.equals("chat")?autoLoaded:searchLoaded)<total)){appendMessages();}if(!home&&"chat".equals(screen)){scheduleFloatingCheck();scheduleReadingSave();}});
+        scroll.setOnScrollChangeListener((View.OnScrollChangeListener)(v,x,y,ox,oy)->{if(!home&&(screen.equals("chat")||screen.equals("search"))&&!loadingMore&&ChatWindowPolicy.shouldAppend(getOffset(),screen.equals("chat")?autoLoaded:searchLoaded,total,y,scroll.getHeight(),list.getHeight(),y-oy)){appendMessages();}if(!home&&"chat".equals(screen)){scheduleFloatingCheck();scheduleReadingSave();}});
         FrameLayout scrollHost=new FrameLayout(this);
         base.addView(scrollHost,new LinearLayout.LayoutParams(-1,0,1));
         scrollHost.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
@@ -3746,9 +3758,11 @@ public class MainActivity extends Activity {
             mediaFastScroller.setVisibility(View.GONE);
             mediaAdapter.reset();
         }
+        loadingMore="chat".equals(tab)||"search".equals(tab);
         backPage.setEnabled(false);nextPage.setEnabled(false);status.setVisibility(View.VISIBLE);status.setText("Загружаю…");
         worker.execute(()->{
             try{
+                if(token!=loadToken)return;
                 if("analytics".equals(tab)){
                     // Run SQLite scan off the UI thread. The load token drops stale results
                     // after switching chats/tabs, without ever writing to the database.
@@ -3789,6 +3803,8 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->{
                     if(!sameScreenRequest(source,archive,token))return;
                     total=count;setOffset(pos);list.removeAllViews();
+                    if("chat".equals(tab))autoLoaded=messages.size();
+                    if("search".equals(tab))searchLoaded=messages.size();
                     renderedReadingArchive="chat".equals(tab)?archive:"";
                     renderedMessageViews.clear();
                     if("chat".equals(tab)){
@@ -3872,6 +3888,7 @@ public class MainActivity extends Activity {
                     if("chat".equals(tab))verticalTimeline.setPosition(pos,count);
                     pageLabel.setText(count==0?"Нет данных":(pos+1)+"–"+(pos+shown)+" / "+count);
                     backPage.setEnabled(pos>0);nextPage.setEnabled(pos+shown<count);
+                    loadingMore=false;
                     if(gallery&&filterBar.getChildCount()>1)
                         filterBar.getChildAt(1).setVisibility(count==0?View.GONE:View.VISIBLE);
                     if(count>0&&"chat".equals(tab)){
@@ -3893,7 +3910,7 @@ public class MainActivity extends Activity {
                             "search".equals(tab)?(search.isEmpty()?"Введите слово или фразу":("Сообщений: "+count+"  ·  Точных вхождений «"+clip(search,28)+"»: "+stats.literalOccurrences+(deepMode?"":"  ·  Быстрый поиск учитывает начала слов"))):
                             "favorites".equals(tab)?"Твои избранные сообщения": "История · удерживай сообщение для действий");
                 });
-            }catch(Exception e){runOnUiThread(()->{if(sameScreenRequest(source,archive,token))status.setText("Не удалось прочитать базу: "+e.getMessage());});}
+            }catch(Exception e){runOnUiThread(()->{if(sameScreenRequest(source,archive,token)){loadingMore=false;status.setText("Не удалось прочитать базу: "+e.getMessage());}});}
         });
     }
     /** Analytics is a read-only, anonymous-by-default view of the current chat DB. */
@@ -7639,6 +7656,8 @@ public class MainActivity extends Activity {
         if(folder==null)return;
         DocumentFolder source=folder;int token=loadToken;
         mediaWorker.execute(()->{
+            // Skip obsolete decode jobs before touching disk/codecs, not just on delivery.
+            if(token!=loadToken)return;
             Bitmap bitmap=decodeThumbnail(source,path,kind);
             if(bitmap==null)return;
             Bitmap loaded=bitmap;
@@ -8126,21 +8145,30 @@ public class MainActivity extends Activity {
         });
     }
     private final class VerticalTimeline extends View {
-       private final Paint brush=new Paint(3);private int position,count;
+       private final Paint brush=new Paint(3);private int position,count;private int dragPosition=-1;
        VerticalTimeline(){super(MainActivity.this);}
-       void setPosition(int p,int c){position=p;count=c;invalidate();}
+       void setPosition(int p,int c){position=p;count=c;dragPosition=-1;invalidate();}
        @Override protected void onDraw(Canvas c){
          super.onDraw(c);float x=getWidth()-px(5),top=px(13),bottom=getHeight()-px(13);
          brush.setColor(themeIndex==2?0x554b7897:0x88536f88);
          brush.setStrokeWidth(px(2));c.drawLine(x,top,x,bottom,brush);
-         float ratio=count<=1?0:(float)position/(count-1);
+         float ratio=count<=1?0:(float)(dragPosition>=0?dragPosition:position)/(count-1);
          brush.setColor(ACCENT);c.drawCircle(x,top+(bottom-top)*ratio,px(3),brush);
        }
        @Override public boolean onTouchEvent(MotionEvent e){
          if(!screen.equals("chat"))return false;
-         if(e.getActionMasked()==MotionEvent.ACTION_UP){
-           float frac=Math.max(0,Math.min(1,(e.getY()-px(13))/Math.max(1,getHeight()-px(26))));
-           chatOffset=Math.round(frac*Math.max(0,count-1));showPage();performClick();return true;
+         int action=e.getActionMasked();
+         if(action==MotionEvent.ACTION_CANCEL){dragPosition=-1;invalidate();return true;}
+         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP){
+           float frac=(e.getY()-px(13))/Math.max(1,getHeight()-px(26));
+           dragPosition=ChatWindowPolicy.scrubPosition(frac,count);invalidate();
+           if(action==MotionEvent.ACTION_UP){
+             chatOffset=dragPosition;position=dragPosition;dragPosition=-1;
+             // A distant seek loads one page, not every previously accumulated row.
+             autoLoaded=PAGE;lastLoadedMessageId=-1;pendingRestoreId=-1;highlightId=-1;
+             showPage();performClick();
+           }
+           return true;
          }
          return true;
        }

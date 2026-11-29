@@ -1,0 +1,82 @@
+package org.openarchive.telegram;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.sqlite.SQLiteDatabase;
+import android.view.MotionEvent;
+import android.view.View;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import java.util.UUID;
+import java.util.Map;
+import static org.junit.Assert.*;
+
+@RunWith(AndroidJUnit4.class)
+public class SmoothChatSeekRegressionTest {
+    private static Object field(MainActivity a,String name)throws Exception{
+        java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);return f.get(a);
+    }
+    private static void set(MainActivity a,String name,Object value)throws Exception{
+        java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);f.set(a,value);
+    }
+    @Test public void distantTimelineSeekDoesNotRebuildAccumulatedWindow()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="smooth_"+UUID.randomUUID().toString().replace("-","");
+        SharedPreferences prefs=ViewerUi.appearance(ctx);
+        String registry=prefs.getString("archive_registry",null),active=prefs.getString("active_archive",null);
+        MessageDb db=new MessageDb(ctx,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();sql.beginTransaction();
+            try{for(int i=1;i<=1000;i++)db.stage(sql,"QA","2026-01-01 10:15","SMOOTH_"+i,null,"");sql.setTransactionSuccessful();}
+            finally{sql.endTransaction();}
+            db.publishStaged(sql);db.close();
+            prefs.edit().putString("archive_registry",new JSONArray().put(new JSONObject().put("key",key).put("name","Smooth QA").put("tree","")).toString()).putString("active_archive",key).commit();
+            UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                UiObject2 chat=device.wait(Until.findObject(By.textContains("Smooth QA")),15000);assertNotNull(chat);chat.click();
+                assertNotNull(device.wait(Until.findObject(By.text("SMOOTH_1")),15000));
+                scenario.onActivity(a->{try{
+                    // Simulate a previously accumulated history window. The actual scrubber
+                    // receives touch events and must issue a single bounded page request.
+                    set(a,"autoLoaded",400);
+                    View bar=(View)field(a,"verticalTimeline");
+                    assertTrue(bar.isShown());assertTrue(bar.getHeight()>0);
+                    int[] xy=new int[2];bar.getLocationOnScreen(xy);
+                    long t=android.os.SystemClock.uptimeMillis();
+                    int before=(int)field(a,"loadToken");
+                    MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,bar.getWidth()/2f,bar.getHeight()*.1f,0);
+                    MotionEvent move=MotionEvent.obtain(t,t+10,MotionEvent.ACTION_MOVE,bar.getWidth()/2f,bar.getHeight()*.92f,0);
+                    MotionEvent up=MotionEvent.obtain(t,t+20,MotionEvent.ACTION_UP,bar.getWidth()/2f,bar.getHeight()*.92f,0);
+                    try{bar.dispatchTouchEvent(down);bar.dispatchTouchEvent(move);assertEquals(before,field(a,"loadToken"));bar.dispatchTouchEvent(up);}
+                    finally{down.recycle();move.recycle();up.recycle();}
+                    assertEquals(40,field(a,"autoLoaded"));
+                }catch(Exception e){throw new AssertionError(e);}});
+                device.waitForIdle();
+                long deadline=android.os.SystemClock.elapsedRealtime()+15000;
+                final boolean[] ready={false};
+                while(!ready[0]&&android.os.SystemClock.elapsedRealtime()<deadline){
+                    scenario.onActivity(a->{try{
+                        int offset=(int)field(a,"chatOffset");
+                        Map<?,?> rows=(Map<?,?>)field(a,"renderedMessageViews");
+                        if(offset>850&&rows.containsKey((long)offset+1)&&!(boolean)field(a,"loadingMore")){
+                            assertTrue("Seek rebuilt too many rows",rows.size()<=40);
+                            assertTrue("Seek should retain target",rows.size()>0);ready[0]=true;
+                        }
+                    }catch(Exception e){throw new AssertionError(e);}});
+                    if(!ready[0])android.os.SystemClock.sleep(100);
+                }
+                assertTrue("Distant page did not load",ready[0]);
+            }
+        }finally{
+            db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));
+            SharedPreferences.Editor e=prefs.edit();if(registry==null)e.remove("archive_registry");else e.putString("archive_registry",registry);if(active==null)e.remove("active_archive");else e.putString("active_archive",active);
+            e.remove("read_id_"+key).remove("read_top_"+key).remove("read_offset_"+key).commit();
+        }
+    }
+}
