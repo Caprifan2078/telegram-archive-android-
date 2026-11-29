@@ -192,6 +192,8 @@ public final class LocalLlmRuntime {
                 }
             },progress);
         }
+        if(name.equals("analyst-gemmae2baltprobe.litertlm"))
+            return FullChatModelScan.read(db,question,false,true,cancel,prompt->single(path,prompt,512,cancel),progress);
         if(!AnalystModelCatalog.canReuseEngine(path))
             return FullChatModelScan.read(db,question,cancel,prompt->single(path,prompt,512,cancel),progress);
         try(Engine engine=open(path,4096)){
