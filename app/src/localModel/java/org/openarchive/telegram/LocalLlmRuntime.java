@@ -38,9 +38,12 @@ public final class LocalLlmRuntime {
     }
     private static String infer(Engine engine,String prompt,int outputLimit,AtomicBoolean cancel,boolean preserveThinking)throws InterruptedException{return infer(engine,prompt,outputLimit,cancel,preserveThinking,null);}
     private static String infer(Engine engine,String prompt,int outputLimit,AtomicBoolean cancel,boolean preserveThinking,byte[] image)throws InterruptedException{
+        return infer(engine,prompt,outputLimit,cancel,preserveThinking,image,null);
+    }
+    private static String infer(Engine engine,String prompt,int outputLimit,AtomicBoolean cancel,boolean preserveThinking,byte[] image,String template)throws InterruptedException{
         if(cancel.get())throw new InterruptedException();
         ConversationConfig config=new ConversationConfig(null,Collections.emptyList(),Collections.emptyList(),
-            new SamplerConfig(20,0.85,0.2,0),false,null,Collections.emptyMap(),null,false,outputLimit,preserveThinking?null:new ThinkingConfig(false,-1),false,false,null);
+            new SamplerConfig(20,0.85,0.2,0),false,null,Collections.emptyMap(),null,false,outputLimit,preserveThinking?null:new ThinkingConfig(false,-1),false,false,template);
         try(Conversation conversation=engine.createConversation(config)){
             // The upstream API explicitly supports cancellation of an ongoing
             // conversation. Join the watcher before closing native resources.
@@ -92,6 +95,12 @@ public final class LocalLlmRuntime {
             if(prompt.length()>1500)throw new IllegalArgumentException("Candidate requires short prompt");
             try(Engine engine=open(path,1280)){return infer(engine,prompt,256,cancel,true);}
         }
+        if(name.equals("analyst-qwen2515.litertlm")){
+            int budget=Math.min(outputLimit,256);
+            try(Engine engine=open(path,contextTokens(prompt,budget))){
+                return infer(engine,AnalystChatTemplate.text(prompt),budget,cancel,true,null,AnalystChatTemplate.QWEN25);
+            }
+        }
         if(memorySensitive(name)&&!name.equals("analyst-qwen17.litertlm")){
             // Native LMK now occurs during the first generation, not just the full scan.
             // Use the same bounded KV tier as deep scan whenever the entire prompt fits.
@@ -126,6 +135,9 @@ public final class LocalLlmRuntime {
         }
         if(name.equals("analyst-qwen17.litertlm")){
             return FullChatModelScan.read(db,question,true,cancel,prompt->single(path,prompt,768,cancel),progress);
+        }
+        if(name.equals("analyst-qwen2515.litertlm")){
+            return FullChatModelScan.read(db,question,true,cancel,prompt->single(path,prompt,256,cancel),progress);
         }
         if(memorySensitive(name)){
             // Smaller prompts AND KV allocation; do not claim this cures weight memory.
