@@ -511,6 +511,40 @@ class MessageDb extends SQLiteOpenHelper {
         ContentValues v=new ContentValues();v.put("message_id",messageId);v.put("path",path);v.put("kind",kind);
         d.insertOrThrow("staged_attachments",null,v);
     }
+    /** One set of prepared insert statements per HTML-part transaction.
+     * Bind every field on every row, including SQL NULL, and close before commit.
+     * Retain the existing staging and duplicate-Telegram-ID semantics. */
+    static final class StageWriter implements AutoCloseable {
+        private final android.database.sqlite.SQLiteStatement message,attachment,telegram,ambiguous,reply;
+        StageWriter(SQLiteDatabase db){
+            message=db.compileStatement("INSERT INTO staged_messages(author,date_text,body,media,media_type,body_fold,author_fold) VALUES(?,?,?,?,?,?,?)");
+            attachment=db.compileStatement("INSERT INTO staged_attachments(message_id,path,kind) VALUES(?,?,?)");
+            telegram=db.compileStatement("INSERT OR IGNORE INTO staged_telegram_ids(message_id,telegram_id) VALUES(?,?)");
+            ambiguous=db.compileStatement("UPDATE staged_telegram_ids SET message_id=-ABS(message_id) WHERE telegram_id=?");
+            reply=db.compileStatement("INSERT OR REPLACE INTO staged_reply_ids(message_id,target_telegram_id) VALUES(?,?)");
+        }
+        private static void text(android.database.sqlite.SQLiteStatement st,int i,String value){
+            if(value==null)st.bindNull(i);else st.bindString(i,value);
+        }
+        long stage(String author,String date,String body,String media,String kind){
+            text(message,1,author);text(message,2,date);text(message,3,body);
+            text(message,4,media);text(message,5,kind);text(message,6,fold(body));text(message,7,fold(author));
+            return message.executeInsert();
+        }
+        void attachment(long messageId,String path,String kind){
+            attachment.bindLong(1,messageId);text(attachment,2,path);text(attachment,3,kind);attachment.executeInsert();
+        }
+        void telegramId(long messageId,long telegramId){
+            telegram.bindLong(1,messageId);telegram.bindLong(2,telegramId);
+            if(telegram.executeInsert()==-1L){ambiguous.bindLong(1,telegramId);ambiguous.executeUpdateDelete();}
+        }
+        void reply(long messageId,long target){
+            reply.bindLong(1,messageId);reply.bindLong(2,target);reply.executeInsert();
+        }
+        @Override public void close(){
+            try{message.close();}finally{try{attachment.close();}finally{try{telegram.close();}finally{try{ambiguous.close();}finally{reply.close();}}}}
+        }
+    }
     /** Fail closed before modifying published rows; the caller can import into a new archive. */
     private void assertSafeReimport(SQLiteDatabase d){
         String[] checks={
