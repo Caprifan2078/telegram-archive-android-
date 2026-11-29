@@ -82,9 +82,18 @@ public class FullChatModelScanTest {
         assertTrue(report.unverified);
         assertFalse(FullChatModelScan.ids(report.notes).contains(999L));
     }
+    @Test public void shortCitedNotesAreCombinedVerbatimWithoutAnotherNativeCall()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->{throw new AssertionError("Do not regenerate notes that fit");},(a,b,c)->{});
+        String first="[#1] Анна: начало",second="[#2] Борис: конец";
+        assertEquals(first+"\n"+second,s.merge(first,second));
+        assertEquals(0,report.passes);
+        assertEquals(0,report.mergeStepsWithLostRefs);
+        assertFalse(report.unverified);
+    }
     @Test public void missingReferenceInMergeIsReportedEvenWithValidRemainingCitation()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
-        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Что произошло?",true,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] Анна", (a,b,c)->{});
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Что произошло?",false,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] Анна", (a,b,c)->{});
         String merged=s.merge("[#1] Анна","[#2] Борис");
         assertEquals(new LinkedHashSet<>(Arrays.asList(1L,2L)),FullChatModelScan.ids(merged));
         assertTrue(merged.contains("[#2] Борис"));
@@ -113,7 +122,7 @@ public class FullChatModelScanTest {
     @Test public void clippingModelOutputCannotHideDroppedReference()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
         FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] "+String.join("",Collections.nCopies(350,"я"))+" [#2]",(a,b,c)->{});
-        s.merge("[#1] начало","[#2] конец");
+        s.merge("[#1] "+String.join("",Collections.nCopies(150,"а")),"[#2] "+String.join("",Collections.nCopies(150,"б")));
         assertEquals(1,report.mergeStepsWithLostRefs);
         assertTrue(report.unverified);
     }
