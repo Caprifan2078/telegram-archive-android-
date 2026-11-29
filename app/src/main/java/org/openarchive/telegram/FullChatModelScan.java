@@ -85,12 +85,12 @@ final class FullChatModelScan {
                 "\nВопрос: "+question+"\nОтвечай по тексту сообщения, а не времени его отправки. Один факт и его [#ID] на строку. Если фактов нет, ответь только НЕТ. До "+noteLimit+" знаков.";
             if(small&&prompt.length()>1300)throw new java.io.IOException("Short model prompt exceeds budget");
             String next=generator.generate(prompt);check();report.passes++;
-            // The legacy Qwen engine sometimes produces only reasoning markers,
-            // leaving no final answer. Retry the same complete evidence once.
-            // No text is skipped and a repeated empty answer remains a hard error.
+            // A deterministic repeat of the identical prompt often returns
+            // another empty answer. Keep the complete evidence and question,
+            // but explicitly ask for a final answer rather than reasoning.
             if(small&&(next==null||next.trim().isEmpty())){
                 report.unverified=true;
-                next=generator.generate(prompt);check();report.passes++;
+                next=generator.generate(recoveryPrompt(prompt));check();report.passes++;
             }
             if(next==null||next.trim().isEmpty())throw new java.io.IOException("Empty inference after bounded retry");
             if(small&&noFacts(next)){report.unverified=true;return "НЕТ";}
@@ -102,6 +102,12 @@ final class FullChatModelScan {
             String result=clean.toString().trim();
             if(result.length()>noteLimit){report.unverified=true;result=DeepChatContext.clip(result,noteLimit);}
             return result;
+        }
+        static String recoveryPrompt(String original){
+            String cue="\nДай сразу итоговый ответ с [#ID], без рассуждений. Если фактов нет: НЕТ.";
+            // Same input, bounded extra instruction. The limit leaves room for
+            // the model-specific short-context adapter and never drops evidence.
+            return original.length()+cue.length()<=1300?original+cue:original;
         }
         // Only explicit, reference-free empty answers are neutral. Never treat an
         // arbitrary uncited answer as empty or invent facts from source text.
