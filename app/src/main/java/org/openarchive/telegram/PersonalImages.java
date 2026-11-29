@@ -37,8 +37,12 @@ final class PersonalImages {
     static String digest(String value){
         try{
             byte[] result=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-            StringBuilder b=new StringBuilder();for(byte x:result)b.append(String.format(java.util.Locale.ROOT,"%02x",x));
-            return b.toString();
+            // Avatar keys are calculated while rendering messages. Avoid 32
+            // Formatter instances per SHA-256; preserve the exact old keys.
+            final char[] alphabet="0123456789abcdef".toCharArray();
+            char[] hex=new char[result.length*2];
+            for(int i=0;i<result.length;i++){int n=result[i]&255;hex[2*i]=alphabet[n>>>4];hex[2*i+1]=alphabet[n&15];}
+            return new String(hex);
         }catch(Exception e){throw new IllegalStateException(e);}
     }
     static String save(Context ctx,Uri source,String filename)throws IOException{

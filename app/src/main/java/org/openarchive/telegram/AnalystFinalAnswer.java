@@ -14,6 +14,10 @@ final class AnalystFinalAnswer {
             start=s.indexOf("<think>");
         }
         if(s.startsWith("</think>"))s=s.substring(8).trim();
+        // Native Gemma sometimes Markdown-escapes a literal citation hash.
+        // Canonicalize only a complete numeric citation; the existing
+        // provenance validator must still reject IDs absent from the prompt.
+        s=s.replaceAll("\\[\\\\#([0-9]{1,18})\\]", "[#$1]");
         // Canonicalize explicit bare source references emitted by small models.
         // Never turn ordinary numbers or times into citations; unknown IDs remain unknown.
         return s.replaceAll("(?<![\\p{L}\\p{N}\\[＃])#([0-9]{1,18})(?![\\p{L}\\p{N}\\]])", "[#$1]");

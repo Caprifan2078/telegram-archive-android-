@@ -1383,8 +1383,11 @@ public class MainActivity extends Activity {
         boolean changed=!state.equals(lastAnimatedScreen)||!archive.equals(lastAnimatedArchive);
         lastAnimatedScreen=state;lastAnimatedArchive=archive;
         if(!changed||motionDuration(210)==0){list.setAlpha(1f);list.setTranslationY(0);return;}
-        list.setAlpha(.95f);list.setTranslationY(px(5));
-        list.animate().alpha(1f).translationY(0).setDuration(motionDuration(180))
+        // Chat/search geometry is also used for persisted reading anchors.
+        // Fade those screens without moving hit targets or visible rows.
+        boolean fixedGeometry=!home&&("chat".equals(screen)||"search".equals(screen));
+        list.setAlpha(fixedGeometry?.97f:.95f);list.setTranslationY(fixedGeometry?0:px(4));
+        list.animate().alpha(1f).translationY(0).setDuration(motionDuration(fixedGeometry?130:160))
             .setInterpolator(new DecelerateInterpolator()).start();
     }
     /** Direct route renderers bypass showPage(), so clear both gallery overlays together. */
@@ -4728,15 +4731,17 @@ public class MainActivity extends Activity {
 
     private String clip(String s,int max){if(s==null)return "";return s.length()>max?s.substring(0,max)+"…":s;}
     private String day(String s){if(s==null)return "";if(s.length()<10)return s;return s.substring(0,10);}
+    private static final java.util.regex.Pattern CLOCK_PATTERN=java.util.regex.Pattern.compile("\\b([0-2]?\\d:[0-5]\\d)(?::[0-5]\\d)?\\b");
+    private static final java.time.format.DateTimeFormatter CHAT_DATE_FORMAT=java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy",Locale.forLanguageTag("ru-RU"));
     private String clock(String s){if(s==null)return "";
-        java.util.regex.Matcher m=java.util.regex.Pattern.compile("\\b([0-2]?\\d:[0-5]\\d)(?::[0-5]\\d)?\\b").matcher(s);
+        java.util.regex.Matcher m=CLOCK_PATTERN.matcher(s);
         return m.find()?m.group(1):clip(s,22);
     }
     private void dateSeparator(String date){
         String label=date.isEmpty()?"Дата неизвестна":date;
         try{
             ChatTrends.Moment parsed=ChatTrends.parse(date);
-            if(parsed!=null)label=parsed.day.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy",Locale.forLanguageTag("ru-RU")));
+            if(parsed!=null)label=parsed.day.format(CHAT_DATE_FORMAT);
         }catch(Exception ignored){} // Unrecognized export dates remain visible verbatim.
         TextView d=text(label,11,SUB);d.setGravity(Gravity.CENTER);
         d.setPadding(px(12),px(7),px(12),px(7));d.setBackground(ViewerUi.surface(this,PANEL,14,themeIndex==2,false));
