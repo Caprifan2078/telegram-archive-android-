@@ -13,7 +13,7 @@ final class AnalystStageIndicator extends View {
     private final float[] xs=new float[6],ys=new float[6];
     private AnalystWorkPhase phase;
     private ValueAnimator pulse;
-    private float fraction=1f;
+    private float fraction=1f,cx,cy,span;
     AnalystStageIndicator(Context context,ViewerPalette palette){
         super(context);this.palette=palette;
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -25,23 +25,28 @@ final class AnalystStageIndicator extends View {
         if(value!=null&&duration>0&&isShown()&&isAttachedToWindow()&&getWindowVisibility()==VISIBLE){
             fraction=0;
             pulse=ValueAnimator.ofFloat(0f,1f);pulse.setDuration(duration);
-            pulse.addUpdateListener(a->{fraction=(float)a.getAnimatedValue();invalidate();});
+            pulse.addUpdateListener(a->{fraction=(float)a.getAnimatedValue();postInvalidateOnAnimation();});
+            pulse.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator a){if(pulse==a){pulse=null;fraction=1f;invalidate();}}});
             pulse.start();
         }
         invalidate();
     }
-    private void stopPulse(){if(pulse!=null){pulse.cancel();pulse=null;}fraction=1f;}
+    void stopPulse(){ValueAnimator old=pulse;pulse=null;if(old!=null)old.cancel();fraction=1f;invalidate();}
+    @Override public void onVisibilityAggregated(boolean visible){super.onVisibilityAggregated(visible);if(!visible)stopPulse();}
     @Override protected void onDetachedFromWindow(){stopPulse();super.onDetachedFromWindow();}
     @Override protected void onWindowVisibilityChanged(int visibility){
         super.onWindowVisibilityChanged(visibility);if(visibility!=VISIBLE){stopPulse();invalidate();}
     }
-    @Override protected void onDraw(Canvas c){
-        super.onDraw(c);
-        float cx=getWidth()/2f,cy=getHeight()/2f,span=Math.min(cx,cy)*.68f;
+    @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
+        super.onSizeChanged(w,h,oldw,oldh);
+        cx=w/2f;cy=h/2f;span=Math.min(cx,cy)*.68f;
         for(int i=0;i<6;i++){
             double angle=Math.PI/3*i-Math.PI/2;
             xs[i]=cx+(float)Math.cos(angle)*span;ys[i]=cy+(float)Math.sin(angle)*span;
         }
+    }
+    @Override protected void onDraw(Canvas c){
+        super.onDraw(c);
         paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1f,getResources().getDisplayMetrics().density));
         paint.setColor(ViewerUi.mix(palette.muted,palette.surface,45));
         for(int i=0;i<6;i++){int next=(i+1)%6;c.drawLine(xs[i],ys[i],xs[next],ys[next],paint);c.drawLine(cx,cy,xs[i],ys[i],paint);}
