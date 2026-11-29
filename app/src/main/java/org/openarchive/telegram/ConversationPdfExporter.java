@@ -21,6 +21,7 @@ final class ConversationPdfExporter {
     private final TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint graphics=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final String title;
+    private String displayTitle;
     private final ArrayList<Bitmap> pageBitmaps=new ArrayList<>();
     private PdfDocument.Page page;
     private int pageCount,y,previews,missing;
@@ -51,8 +52,8 @@ final class ConversationPdfExporter {
         page=document.startPage(new PdfDocument.PageInfo.Builder(WIDTH,HEIGHT,++pageCount).create());
         Canvas c=page.getCanvas();c.drawColor(Color.WHITE);
         graphics.setColor(BLUE);c.drawRoundRect(MARGIN,25,MARGIN+5,59,2,2,graphics);
-        String display=android.text.TextUtils.ellipsize(title,configured(16,INK,true),WIDTH-2*MARGIN-19,android.text.TextUtils.TruncateAt.END).toString();
-        plain(c,display,MARGIN+15,42,16,INK,true);
+        if(displayTitle==null)displayTitle=android.text.TextUtils.ellipsize(title,configured(16,INK,true),WIDTH-2*MARGIN-19,android.text.TextUtils.TruncateAt.END).toString();
+        plain(c,displayTitle,MARGIN+15,42,16,INK,true);
         plain(c,"Хронология сообщений • офлайн",MARGIN+15,58,9,MUTED,false);
         graphics.setColor(0xffdbe6ed);c.drawLine(MARGIN,69,WIDTH-MARGIN,69,graphics);
         y=TOP;
@@ -88,7 +89,7 @@ final class ConversationPdfExporter {
                 // Rebuild only the visible lines: clipping a full layout can duplicate
                 // off-page glyphs in PDF text extraction.
                 CharSequence visible=layout.getText().subSequence(layout.getLineStart(first),layout.getLineEnd(line-1));
-                StaticLayout vl=StaticLayout.Builder.obtain(visible,0,visible.length(),tp,width)
+                StaticLayout vl=first==0&&line==layout.getLineCount()?layout:StaticLayout.Builder.obtain(visible,0,visible.length(),tp,width)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).setLineSpacing(2,1f).build();
                 Canvas c=page.getCanvas();c.save();c.clipRect(MARGIN+inset,y+4,WIDTH-MARGIN-inset,y+4+h);
                 c.translate(MARGIN+inset,y+4);vl.draw(c);c.restore();y+=h+8;
