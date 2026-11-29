@@ -117,6 +117,10 @@ final class FullChatModelScan {
                 if(noFacts(first))return noFacts(second)?"НЕТ":second;
                 if(noFacts(second))return first;
                 if(first.equals(second))return first;
+                // Do not ask a weak model to rewrite two already-cited notes
+                // when their complete text fits. Preserve both verbatim and in order.
+                String joined=first+"\n"+second;
+                if(joined.length()<=noteLimit&&!ids(first).isEmpty()&&!ids(second).isEmpty())return joined;
             }
             String input=first+"\n---\n"+second;
             String result=call("Объедини два конспекта по порядку. Сохрани важные факты из обоих.",input);
