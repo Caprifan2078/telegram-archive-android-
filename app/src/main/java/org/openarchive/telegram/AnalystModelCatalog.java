@@ -52,7 +52,7 @@ final class AnalystModelCatalog {
             "https://huggingface.co/litert-community/Qwen3-0.6B-int4/resolve/6aa2daf8aba4aa456797fb8040b36a3948bcfda7/qwen3_0.6b_nothink_q4_block32_ekv1280.litertlm",347251840L,"2df6821ec12702dafd33915e7a1a1adc7c4b053f3672fd9555dfaf3a114c4139"),
         new Model("qwen2515","Qwen2.5 1.5B Instruct","Резерв · сбой памяти при 8 ГБ",
             "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/19edb84c69a0212f29a6ef17ba0d6f278b6a1614/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",1597931520L,"faa60663b333290c1496c499828b21d3e3254a788cacd8cce917ce0f761a2dc9"),
-        new Model("gemmae2baltprobe","Gemma 4 E2B Abliterated (csabag76)","Для глубокого анализа · 3 строгих сценария пройдены; требует больше памяти",
+        new Model("gemmae2baltprobe","Gemma 4 E2B Abliterated (csabag76)","Рекомендуется · проверена на Android 11/15; локальный анализ с источниками",
             "https://huggingface.co/csabag76/gemma-4-E2B-it-abliterated-litert-lm/resolve/6e6d6e68ab2ff9873e01d69d6c3421658fb4c840/gemma-4-E2B-it-abliterated.litertlm",2588147712L,"0ebc29dcd1533a46a84b0078656ffa7010eaa07282fd2b0b6586556373409fd9")
     };
     static final int CUSTOM=MODELS.length;
@@ -93,10 +93,10 @@ final class AnalystModelCatalog {
     static String group(int index){
         if(index==CUSTOM)return "Локальный файл";
         if(MODELS[index].reserve())return "Резервные кандидаты";
-        if(index==10)return "Модифицированная · 3 строгих сценария пройдены";
+        if(index==10)return "Модифицированная · проверена на Android 11/15";
         if(index==0||index==8)return "Экспериментальные Qwen · не прошли строгую проверку";
         if(MODELS[index].modified())return "Сторонние модификации";
-        return index==0||index==3?"Компактные":"Основные альтернативы";
+        return index==0||index==3?"Компактные":"Экспериментальные альтернативы";
     }
     static String key(int index){return index>=0&&index<CUSTOM?MODELS[index].key:CUSTOM_KEY;}
     static int initialSelection(String storedKey,int legacyIndex,boolean customExists){

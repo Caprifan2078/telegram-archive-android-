@@ -17,6 +17,10 @@ if [[ "${DEEP_ALL_MODELS:-false}" == true ]]; then extra+=("-Pandroid.testInstru
 if [[ "${EXTENDED_QUALITY:-false}" == true ]]; then extra+=("-Pandroid.testInstrumentationRunnerArguments.extendedQuality=true"); fi
 if [[ "${ADVANCED_QUALITY:-false}" == true ]]; then extra+=("-Pandroid.testInstrumentationRunnerArguments.advancedQuality=true"); fi
 if [[ "${VISION_QUALITY:-false}" == true ]]; then extra+=("-Pandroid.testInstrumentationRunnerArguments.visionQuality=true"); fi
+if [[ "${QA_VERIFIED_HANDOFF:-false}" == true ]]; then
+  [[ "${QA_VERSION_CODE:-}" =~ ^[0-9]+$ ]] || exit 3
+  extra+=("-PqaVerifiedHandoff=true" "-PqaVersionCode=$QA_VERSION_CODE")
+fi
 gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.RealLocalModelSmokeTest -Pandroid.testInstrumentationRunnerArguments.analystModel="$model" "${extra[@]}" || result=$?
 adb logcat -d -t 10000 > app/build/ui-audit/real-model-logcat.txt || true
 grep -E "ModelSmoke:" app/build/ui-audit/real-model-logcat.txt | tail -n 60 || true
