@@ -60,6 +60,27 @@ public final class RealLocalModelSmokeTest {
                     "https://huggingface.co/"+repo+"/resolve/"+revision+"/"+filename,size,sha);
                 android.util.Log.i("ModelSmoke","Candidate revision="+revision+" sha256="+sha+" file="+filename+" bytes="+size);
             }
+            // QA-only candidates; production download catalog is unchanged.
+            String candidateRepo=null,candidateFile=null;
+            switch(requested){
+                case "lfm350int4probe": candidateRepo="litert-community/LFM2.5-350M";candidateFile="LFM2.5-350M_int4.litertlm";break;
+                case "lfm12int4probe": candidateRepo="litert-community/LFM2.5-1.2B-Instruct";candidateFile="LFM2.5-1.2B-Instruct_int4.litertlm";break;
+                case "lfm12int8probe": candidateRepo="litert-community/LFM2.5-1.2B-Instruct";candidateFile="LFM2.5-1.2B-Instruct_int8.litertlm";break;
+                case "qwen205probe": candidateRepo="litert-community/Qwen2-0.5B-Instruct";candidateFile="Qwen2_0.5B_Instruct.litertlm";break;
+                case "smol360probe": candidateRepo="litert-community/SmolLM2-360M-Instruct";candidateFile="SmolLM2_360M_instruct.litertlm";break;
+                default: break;
+            }
+            if(candidateRepo!=null){
+                android.os.Bundle args=InstrumentationRegistry.getArguments();
+                String revision=args.getString("probeRevision",""),sha=args.getString("probeSha","");
+                long size=Long.parseLong(args.getString("probeSize","0"));
+                assertTrue(revision.matches("[a-f0-9]{40}"));assertTrue(sha.matches("[a-f0-9]{64}"));
+                assertEquals(candidateFile,args.getString("probeFile",""));
+                assertTrue(size>0&&size<=2000000000L);
+                chosen=new AnalystModelCatalog.Model(requested,candidateRepo,"QA only",
+                    "https://huggingface.co/"+candidateRepo+"/resolve/"+revision+"/"+candidateFile,size,sha);
+                android.util.Log.i("ModelSmoke","Candidate revision="+revision+" sha256="+sha+" file="+candidateFile+" bytes="+size);
+            }
             assertNotNull("Unknown pinned model: "+requested,chosen);
             final AnalystModelCatalog.Model spec=chosen;
             android.util.Log.i("ModelSmoke","Model "+spec.key+" bytes="+spec.size);
