@@ -15,5 +15,15 @@ final class AnalystChatTemplate {
         return prompt.replace("<|im_start|>","＜|im_start|＞").replace("<|im_end|>","＜|im_end|＞")
             .replace("<|endoftext|>","＜|endoftext|＞");
     }
+    // Qwen3-1.7B uses the same role delimiters; diagnostic override deliberately
+    // does not inject a synthetic thinking block. Only the pinned model uses it.
+    static final String QWEN17_TEXT = QWEN25;
+    // UTF-8 byte count is conservative for Cyrillic and emoji. Reserve extra
+    // space for role delimiters and template overhead; never truncate the prompt.
+    static int qwen25Context(String prompt,int outputLimit){
+        if(prompt==null||outputLimit<1)throw new IllegalArgumentException("Invalid inference budget");
+        long total=(long)prompt.getBytes(java.nio.charset.StandardCharsets.UTF_8).length+outputLimit;
+        return total<=1024?1280:total<=1792?2048:4096;
+    }
     private AnalystChatTemplate(){}
 }
