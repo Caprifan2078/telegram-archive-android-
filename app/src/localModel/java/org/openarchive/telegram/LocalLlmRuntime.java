@@ -27,7 +27,9 @@ public final class LocalLlmRuntime {
     private static Engine open(String path,int contextTokens,boolean vision){
         verifySamplerAbi();
         Engine.Companion.setNativeMinLogSeverity(LogSeverity.ERROR);
-        Engine engine=new Engine(new EngineConfig(path,new Backend.CPU(2,null),vision?new Backend.CPU(2,null):null,null,contextTokens,vision?1:null,":nocache",null));
+        String modelName=new java.io.File(path).getName();
+        int threads=memorySensitive(modelName)&&!modelName.equals("analyst-qwen17.litertlm")?1:2;
+        Engine engine=new Engine(new EngineConfig(path,new Backend.CPU(threads,null),vision?new Backend.CPU(2,null):null,null,contextTokens,vision?1:null,":nocache",null));
         try{
             engine.initialize();
             return engine;
@@ -115,7 +117,7 @@ public final class LocalLlmRuntime {
             // Use the same bounded KV tier as deep scan whenever the entire prompt fits.
             // Never truncate evidence to fit a smaller cache.
             int budget=Math.min(outputLimit,256);
-            int tokens=contextTokens(prompt,budget);
+            int tokens=AnalystChatTemplate.qwen25Context(prompt,budget);
             try(Engine engine=open(path,tokens)){return infer(engine,prompt,budget,cancel,name.equals("analyst-qwen2515.litertlm"));}
         }
         boolean compactLegacy=name.equals("analyst-qwen06.litertlm")||name.equals("analyst-qwen17.litertlm");
@@ -138,12 +140,16 @@ public final class LocalLlmRuntime {
             int budget=name.equals("analyst-qwen06q4.litertlm")?384:768;
             return FullChatModelScan.read(db,question,true,cancel,prompt->{
                 try(Engine engine=open(path,tokens)){
-                    return infer(engine,AnalystShortPrompt.prepare(prompt),budget,cancel,true);
+                    String prepared=AnalystShortPrompt.prepare(prompt);
+                    // Qwen3 supports a soft no-thinking switch. Scope it to
+                    // full-scan Qwen06; leave the nonthinking INT4 export intact.
+                    if(name.equals("analyst-qwen06.litertlm"))prepared=AnalystChatTemplate.finalOnly(prepared);
+                    return infer(engine,prepared,budget,cancel,true);
                 }
             },progress);
         }
         if(name.equals("analyst-qwen17.litertlm")){
-            return FullChatModelScan.read(db,question,true,cancel,prompt->single(path,prompt,768,cancel),progress);
+            return FullChatModelScan.read(db,question,true,cancel,prompt->single(path,AnalystChatTemplate.finalOnly(prompt),768,cancel),progress);
         }
         if(name.equals("analyst-qwen2515.litertlm")){
             return FullChatModelScan.read(db,question,true,cancel,prompt->single(path,prompt,256,cancel),progress);
@@ -151,7 +157,7 @@ public final class LocalLlmRuntime {
         if(memorySensitive(name)){
             // Smaller prompts AND KV allocation; do not claim this cures weight memory.
             return FullChatModelScan.read(db,question,true,cancel,prompt->{
-                try(Engine engine=open(path,2048)){
+                try(Engine engine=open(path,AnalystChatTemplate.qwen25Context(prompt,256))){
                     return infer(engine,prompt,256,cancel,name.equals("analyst-qwen2515.litertlm"));
                 }
             },progress);
