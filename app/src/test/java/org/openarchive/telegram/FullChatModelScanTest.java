@@ -57,16 +57,24 @@ public class FullChatModelScanTest {
         assertEquals(1,report.passes);
         assertTrue(report.unverified);
     }
-    @Test public void emptyNativeAnswerRetriesIdenticalEvidenceOnlyOnce()throws Exception{
+    @Test public void emptyNativeAnswerRetriesCompleteEvidenceWithFinalAnswerCueOnlyOnce()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
         List<String> prompts=new ArrayList<>();
         FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->{
             prompts.add(p);return prompts.size()==1?"":"[#1] факт";
         },(a,b,c)->{});
         s.add(1,"А","date","сообщение");s.finish();
-        assertEquals(2,report.passes);assertEquals(prompts.get(0),prompts.get(1));
+        assertEquals(2,report.passes);assertTrue(prompts.get(1).startsWith(prompts.get(0)));assertTrue(prompts.get(1).contains("без рассуждений"));
         assertEquals("[#1] факт",report.notes);assertTrue(report.unverified);
         assertEquals("сообщение".length(),report.chars);
+    }
+    @Test public void recoveryNeverTruncatesLongEvidence(){
+        String longPrompt=String.join("",Collections.nCopies(1300,"я"));
+        assertEquals(longPrompt,FullChatModelScan.Session.recoveryPrompt(longPrompt));
+        String shortPrompt="[#7] Текст сообщения 😀";
+        String retry=FullChatModelScan.Session.recoveryPrompt(shortPrompt);
+        assertTrue(retry.startsWith(shortPrompt));
+        assertTrue(retry.length()<=1300);
     }
     @Test public void repeatedEmptyNativeAnswerRemainsFailure()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
