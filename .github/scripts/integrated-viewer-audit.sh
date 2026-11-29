@@ -49,9 +49,15 @@ adb logcat -d -t 5000 > app/build/ui-audit/logcat.txt || true
 adb shell dumpsys window windows > app/build/ui-audit/windows.txt || true
 adb shell dumpsys activity activities > app/build/ui-audit/activities.txt || true
 if [[ "${1:-}" == visual_audit || "${1:-}" == menu_tour || "${1:-}" == navigation || "${1:-}" == premium_ui || "${1:-}" == chat_polish || "${1:-}" == section_clarity || "${1:-}" == final_password_ui ]]; then
-  adb pull /sdcard/Download/ app/build/ui-audit/ || true
-  adb pull /sdcard/Pictures/TelegramViewerVisualAudit/ app/build/ui-audit/ || true
-  if [[ "${1:-}" != menu_tour ]] && ! find app/build/ui-audit -name "05-chat*.png" -print -quit | grep -q .; then
+  # MediaStore publication and ADB reconnection can lag behind instrumentation.
+  # Retry collecting real captures; never manufacture screenshots or waive the gate.
+  for attempt in 1 2 3 4 5; do
+    adb pull /sdcard/Download/ app/build/ui-audit/ || true
+    adb pull /sdcard/Pictures/TelegramViewerVisualAudit/ app/build/ui-audit/ || true
+    if [[ "${1:-}" == menu_tour ]] || find app/build/ui-audit -name "05-chat*.png" -size +12000c -print -quit | grep -q .; then break; fi
+    sleep 3
+  done
+  if [[ "${1:-}" != menu_tour ]] && ! find app/build/ui-audit -name "05-chat*.png" -size +12000c -print -quit | grep -q .; then
     echo "Missing synthetic chat screenshots from visual audit" >&2
     if [[ "$result" == 0 ]]; then result=4; fi
   fi
