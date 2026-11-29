@@ -29,7 +29,31 @@ public final class LocalLlmRuntime {
         Engine.Companion.setNativeMinLogSeverity(LogSeverity.ERROR);
         String modelName=new java.io.File(path).getName();
         int threads=memorySensitive(modelName)&&!modelName.equals("analyst-qwen17.litertlm")?1:2;
-        Engine engine=new Engine(new EngineConfig(path,new Backend.CPU(threads,null),vision?new Backend.CPU(2,null):null,null,contextTokens,vision?1:null,":nocache",null));
+        Backend cpu=new Backend.CPU(threads,null);
+        try{return initialize(path,contextTokens,vision,cpu);}
+        catch(RuntimeException failure){
+            // A missing decoder section can be a backend constraint, not a bad
+            // download. Probe GPU only for this exact known candidate and error.
+            if(vision||!modelName.equals("analyst-gemma4skillsafe.litertlm")
+                    ||!missingCpuDecoder(failure))throw failure;
+            android.util.Log.i("AnalystRuntime","Skillsafe CPU decoder unavailable; trying GPU backend");
+            try{return initialize(path,contextTokens,false,new Backend.GPU());}
+            catch(RuntimeException|LinkageError gpuFailure){
+                if(gpuFailure!=failure)gpuFailure.addSuppressed(failure);
+                throw gpuFailure;
+            }
+        }
+    }
+    private static boolean missingCpuDecoder(Throwable error){
+        for(Throwable cause=error;cause!=null;cause=cause.getCause()){
+            String message=cause.getMessage();
+            if(message!=null&&message.contains("tf_lite_prefill_decode")&&message.contains("not found"))return true;
+            if(cause.getCause()==cause)break;
+        }
+        return false;
+    }
+    private static Engine initialize(String path,int contextTokens,boolean vision,Backend backend){
+        Engine engine=new Engine(new EngineConfig(path,backend,vision?new Backend.CPU(2,null):null,null,contextTokens,vision?1:null,":nocache",null));
         try{
             engine.initialize();
             return engine;
