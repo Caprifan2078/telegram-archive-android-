@@ -246,6 +246,32 @@ public final class RealLocalModelSmokeTest {
                     .getMethod("generateIndependentReuseProbe",String.class,String[].class,AtomicBoolean.class)
                     .invoke(null,model.getAbsolutePath(),probes,cancel);
                 android.util.Log.i("ModelSmoke","Reuse independent ms="+(android.os.SystemClock.elapsedRealtime()-started));
+                // Compare the original prompts against fresh engines, with exactly the same text.
+                Class<?> runtime=Class.forName("org.openarchive.telegram.LocalLlmRuntime");
+                long isolatedStart=android.os.SystemClock.elapsedRealtime();
+                String[] isolated=(String[])runtime.getMethod("generateParts",String.class,String[].class,AtomicBoolean.class)
+                    .invoke(null,model.getAbsolutePath(),probes,cancel);
+                android.util.Log.i("ModelSmoke","Fresh independent ms="+(android.os.SystemClock.elapsedRealtime()-isolatedStart));
+                for(int i=0;i<3;i++){
+                    android.util.Log.i("ModelSmoke","Fresh independent "+i+": "+isolated[i]);
+                    if(!isolated[i].contains(codes[i])||!FullChatModelScan.ids(isolated[i]).equals(java.util.Collections.singleton(ids[i])))defects.add("fresh: wrong independent source "+i);
+                    for(int k=0;k<3;k++)if(k!=i&&isolated[i].contains(codes[k]))defects.add("fresh: leaked independent context "+i);
+                }
+                // Explicit formatting instruction, without supplying the correct source number.
+                String[] strict=probes.clone();
+                for(int i=0;i<strict.length;i++)strict[i]+=" Ответ одной строкой: код заказа, затем цитата в квадратных скобках со знаком # перед номером. Не убирай скобки и #.";
+                String[] strictReused=(String[])runtime.getMethod("generateIndependentReuseProbe",String.class,String[].class,AtomicBoolean.class)
+                    .invoke(null,model.getAbsolutePath(),strict,cancel);
+                String[] strictFresh=(String[])runtime.getMethod("generateParts",String.class,String[].class,AtomicBoolean.class)
+                    .invoke(null,model.getAbsolutePath(),strict,cancel);
+                for(int i=0;i<3;i++){
+                    android.util.Log.i("ModelSmoke","Strict reuse "+i+": "+strictReused[i]);
+                    android.util.Log.i("ModelSmoke","Strict fresh "+i+": "+strictFresh[i]);
+                    for(String answer:new String[]{strictReused[i],strictFresh[i]}){
+                        if(!answer.contains(codes[i])||!FullChatModelScan.ids(answer).equals(java.util.Collections.singleton(ids[i])))defects.add("strict: wrong independent source "+i);
+                        for(int k=0;k<3;k++)if(k!=i&&answer.contains(codes[k]))defects.add("strict: leaked independent context "+i);
+                    }
+                }
                 for(int i=0;i<3;i++){
                     android.util.Log.i("ModelSmoke","Reuse independent "+i+": "+answers[i]);
                     if(!answers[i].contains(codes[i])||!FullChatModelScan.ids(answers[i]).equals(java.util.Collections.singleton(ids[i])))defects.add("reuse: wrong independent source "+i);
