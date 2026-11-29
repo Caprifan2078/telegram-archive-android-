@@ -176,6 +176,7 @@ public class MainActivity extends Activity {
     private boolean deep=false,onlyMedia=false,importing=false,searchReturnsToAnalytics=false;
     private int chatOffset=0,searchOffset=0,mediaOffset=0,favOffset=0,total=0,loadToken=0;
     private int searchReturnScroll=-1,pendingSearchScroll=-1;
+    private String renderedReadingArchive="";
     private int analyticsReturnScroll=-1,pendingAnalyticsScroll=-1;
     private long highlightId=-1;private long lastVisibleMessage=-1;private int lastVisibleTop=0;private final Map<Long,View> renderedMessageViews=new HashMap<>();private long pendingRestoreId=-1;private int pendingRestoreTop=0;private boolean restoringBackup=false;private boolean fullBackupMode=true;private char[] backupPassword=null;private String selectedBackupName="";
     private String info="";
@@ -2074,14 +2075,18 @@ public class MainActivity extends Activity {
         LinearLayout panel=column();panel.setPadding(px(12),px(5),px(12),px(8));
         TextView tip=text("Выбери переписку для восстановления. Локальные файлы и база не изменятся.",12,SUB);
         tip.setPadding(px(5),0,px(5),px(12));panel.addView(tip,p(-1,-2));
+        ScrollView trashScroll=new ScrollView(this);
+        trashScroll.setFillViewport(false);
+        trashScroll.addView(panel,new ScrollView.LayoutParams(-1,-2));
         final AlertDialog dialog=new FontDialog.Builder(this).setTitle("Корзина · "+removed.length())
-            .setView(panel).setNegativeButton("Закрыть",null).create();
+            .setView(trashScroll).setNegativeButton("Закрыть",null).create();
         for(int i=0;i<removed.length();i++){
             JSONObject chat=removed.optJSONObject(i);
             if(chat==null)continue;
             final String key=chat.optString("key","");
             Button restore=btn(chat.optString("name","Переписка")+" · восстановить");
-            LinearLayout.LayoutParams size=p(-1,46);size.bottomMargin=px(6);
+            restore.setSingleLine(false);restore.setMaxLines(4);restore.setMinHeight(px(48));
+            LinearLayout.LayoutParams size=p(-1,-2);size.bottomMargin=px(6);
             panel.addView(restore,size);
             restore.setOnClickListener(v->{dialog.dismiss();restoreChatFromTrash(key);});
         }
@@ -2423,6 +2428,9 @@ public class MainActivity extends Activity {
     }
     private void saveReadingProgress(){
         if(home||!screen.equals("chat")||scroll==null||list==null||list.getChildCount()==0)return;
+        // Old views can survive until the asynchronous query completes. Do not
+        // record an anchor under the new archive key until its own rows are bound.
+        if(!activeKey.equals(renderedReadingArchive))return;
         int y=scroll.getScrollY();
         int probe=y+px(115);
         // Child order is stable; HashMap iteration order is not. Record the first
@@ -2573,7 +2581,7 @@ public class MainActivity extends Activity {
     /** Remove all old archive content before a potentially slow reading-anchor lookup. */
     private void clearArchiveTransition(){
         list.animate().cancel();list.setAlpha(1f);list.setTranslationY(0f);
-        list.removeAllViews();list.setTag(null);renderedMessageViews.clear();
+        list.removeAllViews();list.setTag(null);renderedMessageViews.clear();renderedReadingArchive="";
         list.setBackgroundColor(BG);scroll.scrollTo(0,0);
         hideGalleryOverlay();scroll.setVisibility(View.VISIBLE);
         pinnedBar.removeAllViews();filterBar.removeAllViews();searchArea.removeAllViews();
@@ -3761,6 +3769,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->{
                     if(!sameScreenRequest(source,archive,token))return;
                     total=count;setOffset(pos);list.removeAllViews();
+                    renderedReadingArchive="chat".equals(tab)?archive:"";
                     if("chat".equals(tab)){
                         android.graphics.drawable.Drawable custom=PersonalImages.wallpaper(this,getPreferences(MODE_PRIVATE),activeKey,BG);
                         list.setBackground(custom!=null?custom:new ChatWallpaper(wallpaperIndex,wallpaperOpacity/100f,themeIndex==2));
@@ -3789,7 +3798,12 @@ public class MainActivity extends Activity {
                         lastLoadedMessageId=messages.isEmpty()?-1:messages.get(messages.size()-1).id;
                         renderMessages(messages,links,replies,find,false);
                     }
-                    animateEntrance();
+                    // Never translate restored content while returning to its saved position.
+                    // A transient entrance translation clips a message at the viewport edge.
+                    if("search".equals(tab)&&pendingSearchScroll>=0){
+                        list.animate().cancel();list.setAlpha(1f);list.setTranslationY(0f);
+                        lastAnimatedScreen=tab;lastAnimatedArchive=archive;
+                    }else animateEntrance();
                     if("search".equals(tab)&&pendingSearchScroll>=0){
                         final int restoreY=pendingSearchScroll;pendingSearchScroll=-1;
                         // Wait until the newly rendered results have their final measured height.

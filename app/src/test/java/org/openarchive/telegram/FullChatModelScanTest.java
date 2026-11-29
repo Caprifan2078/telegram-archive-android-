@@ -57,6 +57,24 @@ public class FullChatModelScanTest {
         assertEquals(1,report.passes);
         assertTrue(report.unverified);
     }
+    @Test public void emptyNativeAnswerRetriesIdenticalEvidenceOnlyOnce()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        List<String> prompts=new ArrayList<>();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->{
+            prompts.add(p);return prompts.size()==1?"":"[#1] факт";
+        },(a,b,c)->{});
+        s.add(1,"А","date","сообщение");s.finish();
+        assertEquals(2,report.passes);assertEquals(prompts.get(0),prompts.get(1));
+        assertEquals("[#1] факт",report.notes);assertTrue(report.unverified);
+        assertEquals("сообщение".length(),report.chars);
+    }
+    @Test public void repeatedEmptyNativeAnswerRemainsFailure()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->" ",(a,b,c)->{});
+        s.add(1,"А","date","сообщение");
+        try{s.finish();fail("Empty native inference must fail");}catch(java.io.IOException expected){}
+        assertEquals(2,report.passes);assertEquals(0,report.chars);assertFalse(report.complete);
+    }
     @Test public void fabricatedReferenceIsNotCarriedIntoSummary()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
         FullChatModelScan.Session session=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#999] [#1]",(a,b,c)->{});
