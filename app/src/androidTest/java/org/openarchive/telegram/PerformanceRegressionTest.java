@@ -129,4 +129,55 @@ public class PerformanceRegressionTest {
             db.close();ctx.deleteDatabase("telegram_"+key+".db");ArchiveFileImport.deleteTree(folder);
         }
     }
+
+    @Test public void preparedImportMatchesLegacyRowsAndMeasuresStagingCost()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="prepared_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(ctx,key);
+        final int n=10000;
+        try{
+            SQLiteDatabase d=db.getWritableDatabase();
+            long[] times=new long[2];
+            for(int mode=0;mode<2;mode++){
+                db.clearStage(d);
+                long start=now();d.beginTransaction();
+                try{
+                    if(mode==0){
+                        for(int i=1;i<=n;i++){
+                            long row=db.stage(d,"Автор "+i%3,"2026-11-30 10:15","Текст "+i,i%2==0?"photos/"+i+".jpg":null,i%2==0?"image":"");
+                            db.stageTelegramId(d,row,i==3?2:i);
+                            if(i%2==0)db.stageAttachment(d,row,"photos/"+i+".jpg","image");
+                            if(i>1)db.stageReply(d,row,i-1);
+                        }
+                    }else{
+                        try(MessageDb.StageWriter writer=new MessageDb.StageWriter(d)){
+                            for(int i=1;i<=n;i++){
+                                long row=writer.stage("Автор "+i%3,"2026-11-30 10:15","Текст "+i,i%2==0?"photos/"+i+".jpg":null,i%2==0?"image":"");
+                                writer.telegramId(row,i==3?2:i);
+                                if(i%2==0)writer.attachment(row,"photos/"+i+".jpg","image");
+                                if(i>1)writer.reply(row,i-1);
+                            }
+                        }
+                    }
+                    d.setTransactionSuccessful();
+                }finally{d.endTransaction();}
+                times[mode]=now()-start;
+                for(String table:new String[]{"staged_messages","staged_attachments","staged_telegram_ids","staged_reply_ids"}){
+                    if(mode==0)d.execSQL("CREATE TABLE old_"+table+" AS SELECT * FROM "+table);
+                    else{
+                        try(android.database.Cursor missing=d.rawQuery("SELECT * FROM "+table+" EXCEPT SELECT * FROM old_"+table+" LIMIT 1",null)){
+                            assertFalse("Prepared staging added or changed row in "+table,missing.moveToFirst());
+                        }
+                        try(android.database.Cursor missing=d.rawQuery("SELECT * FROM old_"+table+" EXCEPT SELECT * FROM "+table+" LIMIT 1",null)){
+                            assertFalse("Prepared staging dropped row in "+table,missing.moveToFirst());
+                        }
+                    }
+                }
+            }
+            db.publishStaged(d);
+            assertEquals(n,db.totalMessages());
+            try(android.database.Cursor c=d.rawQuery("SELECT COUNT(*) FROM attachments WHERE kind='image'",null)){assertTrue(c.moveToFirst());assertEquals(5000,c.getInt(0));}
+            Log.i("TG_ARCHIVE_BENCH","fixture=prepared_vs_legacy_10000; legacy_stage_ms="+ms(times[0])+"; prepared_stage_ms="+ms(times[1]));
+        }finally{db.close();ctx.deleteDatabase("telegram_"+key+".db");}
+    }
 }
