@@ -151,6 +151,9 @@ public class MainActivity extends Activity {
         @Override protected int sizeOf(String key,Bitmap b){return b.getByteCount();}
     };
     private final LruCache<String,String> durations=new LruCache<>(250);
+    // UI-thread only. One in-flight decode per archive generation/path.
+    private final Map<String,java.util.ArrayList<java.lang.ref.WeakReference<ImageView>>> pendingThumbnails=new HashMap<>();
+    private int thumbnailGeneration=-1;
     private MessageDb db;private DocumentFolder folder;private SavedStore savedStore;private boolean loadingMore=false;private int autoLoaded=PAGE;private int searchLoaded=PAGE;private boolean home=true;private boolean autoFloating=false;private LinearLayout bottomPager;
     private JSONArray archives=new JSONArray();private String activeKey="default",activeName="Архив";private long pinnedFocus=-1;
     private LinearLayout pinnedBar;
@@ -1131,8 +1134,9 @@ public class MainActivity extends Activity {
     }
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
-        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)thumbs.evictAll();
-        else if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)thumbs.trimToSize(thumbs.maxSize()/2);
+        // UI_HIDDEN (20) is not the same as running critically low (15).
+        if(level==android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)thumbs.trimToSize(thumbs.maxSize()/2);
+        else if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)thumbs.evictAll();
     }
     // Explicit navigation stack: category -> shelf -> one chapter. No giant accordion.
     private boolean helpReturnHome=true;
@@ -7564,6 +7568,7 @@ public class MainActivity extends Activity {
         String cached=durations.get(cacheKey);
         if(cached!=null){target.setText(prefix+cached);return;}
         mediaWorker.execute(()->{
+            if(token!=loadToken)return;
             String time=null;
             try{Uri uri=current.resolve(path);if(uri!=null){MediaMetadataRetriever reader=new MediaMetadataRetriever();
                 try{reader.setDataSource(this,uri);String raw=reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
@@ -7650,25 +7655,39 @@ public class MainActivity extends Activity {
 
     private void loadThumbnail(String path,String kind,ImageView image){
         String cacheKey=activeKey+"|"+path;
-        image.setTag(cacheKey);
+        image.animate().cancel();image.setAlpha(1f);image.setTag(cacheKey);
         Bitmap cached=thumbs.get(cacheKey);
         if(cached!=null&&!cached.isRecycled()){image.setImageBitmap(cached);fitInlinePhoto(image);return;}
         if(folder==null)return;
         DocumentFolder source=folder;int token=loadToken;
+        if(thumbnailGeneration!=token){pendingThumbnails.clear();thumbnailGeneration=token;}
+        java.util.ArrayList<java.lang.ref.WeakReference<ImageView>> waiting=pendingThumbnails.get(cacheKey);
+        if(waiting!=null){waiting.add(new java.lang.ref.WeakReference<>(image));return;}
+        final java.util.ArrayList<java.lang.ref.WeakReference<ImageView>> targets=new java.util.ArrayList<>();
+        targets.add(new java.lang.ref.WeakReference<>(image));pendingThumbnails.put(cacheKey,targets);
         mediaWorker.execute(()->{
-            // Skip obsolete decode jobs before touching disk/codecs, not just on delivery.
             if(token!=loadToken)return;
             Bitmap bitmap=decodeThumbnail(source,path,kind);
-            if(bitmap==null)return;
-            Bitmap loaded=bitmap;
             runOnUiThread(()->{
-                if(!isFinishing()&&token==loadToken){
-                    Bitmap existing=thumbs.get(cacheKey);
-                    Bitmap result=existing!=null&&!existing.isRecycled()?existing:loaded;
-                    if(result==loaded)thumbs.put(cacheKey,loaded);
-                    else loaded.recycle();
-                    if(cacheKey.equals(image.getTag())){image.setImageBitmap(result);fitInlinePhoto(image);}
-                }else loaded.recycle();
+                if(isFinishing()||isDestroyed()||token!=loadToken||source!=folder){
+                    if(bitmap!=null)bitmap.recycle();return;
+                }
+                if(pendingThumbnails.get(cacheKey)==targets)pendingThumbnails.remove(cacheKey);
+                if(bitmap==null)return;
+                Bitmap existing=thumbs.get(cacheKey);
+                Bitmap result=existing!=null&&!existing.isRecycled()?existing:bitmap;
+                if(result==bitmap)thumbs.put(cacheKey,bitmap);else bitmap.recycle();
+                for(java.lang.ref.WeakReference<ImageView> ref:targets){
+                    ImageView target=ref.get();
+                    if(target==null||!cacheKey.equals(target.getTag()))continue;
+                    boolean animate=target.getDrawable()==null&&target.isAttachedToWindow()
+                        &&target.getGlobalVisibleRect(new android.graphics.Rect());
+                    target.animate().cancel();target.setImageBitmap(result);fitInlinePhoto(target);
+                    int duration=animate?motionDuration(140):0;
+                    target.setAlpha(duration>0?.72f:1f);
+                    if(duration>0)target.animate().alpha(1f).setDuration(duration)
+                        .setInterpolator(new DecelerateInterpolator()).start();
+                }
             });
         });
     }
@@ -7680,7 +7699,10 @@ public class MainActivity extends Activity {
         if(iw<=0||ih<=0)return;
         float scale=Math.min((float)limit[0]/iw,(float)limit[1]/ih);
         FrameLayout box=(FrameLayout)image.getParent();ViewGroup.LayoutParams lp=box.getLayoutParams();
-        if(lp==null)return;lp.width=Math.max(1,Math.round(iw*scale));lp.height=Math.max(1,Math.round(ih*scale));box.setLayoutParams(lp);
+        if(lp==null)return;
+        int width=Math.max(1,Math.round(iw*scale)),height=Math.max(1,Math.round(ih*scale));
+        if(lp.width==width&&lp.height==height)return;
+        lp.width=width;lp.height=height;box.setLayoutParams(lp);
     }
     private int darken(int color){return Color.rgb(Math.round(Color.red(color)*.8f),Math.round(Color.green(color)*.8f),Math.round(Color.blue(color)*.8f));}
     private String colorKey(String name){return "sender_"+activeKey+"_"+MessageDb.normalizedAuthor(name);}
@@ -8258,5 +8280,6 @@ public class MainActivity extends Activity {
         if(scheduledPrefetch!=null)handler.removeCallbacks(scheduledPrefetch);
         handler.removeCallbacks(deferredReadingSave);
         handler.removeCallbacks(deferredFloatingCheck);
+        pendingThumbnails.clear();
         stopPlayback();final MessageDb closing=db;if(closing!=null)worker.execute(closing::close);worker.shutdown();mediaWorker.shutdown();super.onDestroy();}
 }

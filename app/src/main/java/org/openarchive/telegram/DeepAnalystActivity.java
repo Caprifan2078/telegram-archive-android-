@@ -20,6 +20,7 @@ public final class DeepAnalystActivity extends Activity {
     private final android.os.Handler backgroundUi=new android.os.Handler(android.os.Looper.getMainLooper());
     private AnalystBackgroundService.Job displayedJob;
     private TextView backgroundStatus;
+    private ProgressBar backgroundProgress;
     private Uri visionUri;
     private boolean visionVideo;
     private long visionMessage=-1;
@@ -125,6 +126,9 @@ public final class DeepAnalystActivity extends Activity {
         });
         backgroundAction=button("Работать в фоне  ›");panel.addView(backgroundAction);
         backgroundStatus=text("",12);backgroundStatus.setVisibility(android.view.View.GONE);panel.addView(backgroundStatus);
+        backgroundProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        backgroundProgress.setMax(100);backgroundProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(palette.accent));
+        backgroundProgress.setVisibility(android.view.View.GONE);panel.addView(backgroundProgress,new LinearLayout.LayoutParams(-1,dp(6)));
         backgroundAction.setOnClickListener(v->backgroundMenu());
         stop=button("Отменить операцию");panel.addView(stop);
         results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);results.setPadding(dp(10),dp(8),dp(10),dp(8));results.setBackground(ViewerUi.surface(this,palette.surface,ViewerUi.CARD,palette.light,false));
@@ -143,7 +147,7 @@ public final class DeepAnalystActivity extends Activity {
         scan=button("Полный разбор поведения · без ИИ");advancedPanel.addView(scan);
         full=button("Весь чат нейросетью · по блокам");
         // Background work remains reachable above the longer whole-chat action.
-        panel.addView(full, panel.indexOfChild(backgroundStatus)+1);
+        panel.addView(full, panel.indexOfChild(backgroundProgress)+1);
         full.setVisibility(compareArchive==null?android.view.View.VISIBLE:android.view.View.GONE);
         if(visionUri==null)advancedPanel.addView(visionAction);
         advanced.setOnClickListener(v->{advancedOpen=!advancedOpen;
@@ -381,8 +385,14 @@ public final class DeepAnalystActivity extends Activity {
         if(j==null)return;
         boolean running=!j.done;
         backgroundStatus.setVisibility(android.view.View.VISIBLE);
-        backgroundStatus.setText(j.status+(j.percent>=0&&!j.done?" · "+j.percent+"%":""));
-        backgroundAction.setText(running?"Фоновая задача  ›":"Работать в фоне  ›");
+        String label=j.status+(j.percent>=0&&running?" · "+j.percent+"%":"");
+        if(!android.text.TextUtils.equals(backgroundStatus.getText(),label))backgroundStatus.setText(label);
+        String action=running?"Фоновая задача  ›":"Работать в фоне  ›";
+        if(!android.text.TextUtils.equals(backgroundAction.getText(),action))backgroundAction.setText(action);
+        boolean known=running&&j.percent>=0;
+        backgroundProgress.setVisibility(known?android.view.View.VISIBLE:android.view.View.GONE);
+        if(known&&backgroundProgress.getProgress()!=j.percent)
+            backgroundProgress.setProgress(Math.min(100,j.percent),ViewerUi.motionDuration(this,160)>0);
         if(running){
             if(!busy){modelSelector.setEnabled(false);download.setEnabled(false);install.setEnabled(false);remove.setEnabled(false);ask.setEnabled(false);evidenceOnly.setEnabled(false);scan.setEnabled(false);full.setEnabled(false);modelCheck.setEnabled(false);}
             return;
@@ -576,7 +586,12 @@ public final class DeepAnalystActivity extends Activity {
     private void revealResults(){
         // The result lives directly under the question, above setup controls.
         pageScroll.post(()->{if(!stopped.get()&&!busy&&results.getChildCount()>0){
-            pageScroll.smoothScrollTo(0,Math.max(0,results.getTop()-dp(8)));
+            int duration=ViewerUi.motionDuration(this,160);
+            results.animate().cancel();results.setAlpha(duration>0?.85f:1f);
+            if(duration>0){
+                results.animate().alpha(1f).setDuration(duration).start();
+                pageScroll.smoothScrollTo(0,Math.max(0,results.getTop()-dp(8)));
+            }else pageScroll.scrollTo(0,Math.max(0,results.getTop()-dp(8)));
         }});
     }
     private void scanRelationships(){
