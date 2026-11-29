@@ -97,8 +97,17 @@ public final class LocalLlmRuntime {
         }
         if(name.equals("analyst-qwen2515.litertlm")){
             int budget=Math.min(outputLimit,256);
-            try(Engine engine=open(path,contextTokens(prompt,budget))){
-                return infer(engine,AnalystChatTemplate.text(prompt),budget,cancel,true,null,AnalystChatTemplate.QWEN25);
+            String completePrompt=AnalystChatTemplate.text(prompt);
+            try(Engine engine=open(path,AnalystChatTemplate.qwen25Context(completePrompt,budget))){
+                return infer(engine,completePrompt,budget,cancel,true,null,AnalystChatTemplate.QWEN25);
+            }
+        }
+        if(name.equals("analyst-qwen17.litertlm")){
+            // The pinned model returned the same greeting for unrelated prompts.
+            // Explicit text-only role template tests whether the embedded template
+            // discarded the actual question. No fabricated answer or fallback.
+            try(Engine engine=open(path,4096)){
+                return infer(engine,AnalystChatTemplate.text(prompt),Math.max(768,outputLimit),cancel,true,null,AnalystChatTemplate.QWEN17_TEXT);
             }
         }
         if(memorySensitive(name)&&!name.equals("analyst-qwen17.litertlm")){
