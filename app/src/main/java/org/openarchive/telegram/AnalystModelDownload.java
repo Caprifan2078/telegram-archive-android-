@@ -38,42 +38,95 @@ final class AnalystModelDownload {
         for(byte b:digest.digest())hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
         return expectedSha.equals(hex.toString());
     }
+    interface ConnectionOpener {HttpURLConnection open(URI uri)throws IOException;}
+    private static final class ProtocolFailure extends IOException {
+        ProtocolFailure(String message){super(message);}
+    }
     static void fetch(AnalystModelCatalog.Model spec,File model,AtomicBoolean cancel,LongConsumer progress)throws Exception{
+        fetch(spec,model,cancel,progress,u->(HttpURLConnection)u.toURL().openConnection());
+    }
+    /** Keep a partial file within this download operation. Retry at most three
+     * times, from the original pinned URL, including on expired CDN redirects.
+     * Never publish anything until the complete file passes size and SHA-256. */
+    static void fetch(AnalystModelCatalog.Model spec,File model,AtomicBoolean cancel,LongConsumer progress,ConnectionOpener opener)throws Exception{
         final long size=spec.size;
-        File dir=model.getParentFile();if(dir==null||dir.getUsableSpace()<size+128L*1024*1024)throw new IOException("Not enough storage");
+        File dir=model.getParentFile();
+        if(size<=0||size>Long.MAX_VALUE-128L*1024*1024||dir==null||dir.getUsableSpace()<size+128L*1024*1024)
+            throw new IOException("Not enough storage");
         File tmp=File.createTempFile("analyst-download-",".tmp",dir);
+        try{
+            for(int attempt=0;tmp.length()<size;attempt++){
+                if(cancel.get())throw new IOException("Cancelled");
+                try{
+                    transfer(spec,tmp,cancel,progress,opener);
+                }catch(ProtocolFailure invalid){
+                    throw invalid;
+                }catch(IOException transientFailure){
+                    if(cancel.get()||attempt>=3)throw transientFailure;
+                    // Do not retry a permanently incomplete download indefinitely.
+                    // A new request starts at the exact number of bytes written.
+                    if(tmp.length()>size)throw new IOException("Size overflow",transientFailure);
+                }
+            }
+            if(cancel.get()||!matches(tmp,size,spec.sha,cancel))throw new IOException("Integrity check failed");
+            try(RandomAccessFile saved=new RandomAccessFile(tmp,"rw")){saved.getFD().sync();}
+            if(cancel.get())throw new IOException("Cancelled");
+            java.nio.file.Files.move(tmp.toPath(),model.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            progress.accept(size);
+        }finally{if(tmp.exists())tmp.delete();}
+    }
+    static boolean validRange(String header,long offset,long size){
+        return offset>0&&offset<size&&("bytes "+offset+"-"+(size-1)+"/"+size).equals(header);
+    }
+    private static void transfer(AnalystModelCatalog.Model spec,File tmp,AtomicBoolean cancel,LongConsumer progress,ConnectionOpener opener)throws IOException{
+        final long size=spec.size;
+        long offset=tmp.length();
         HttpURLConnection conn=null;
         try{
-            URI url=URI.create(spec.url);
+            URI url=URI.create(spec.url);int code;
             for(int redirects=0;;redirects++){
                 if(cancel.get())throw new IOException("Cancelled");
-                if(redirects>10)throw new IOException("Too many redirects");
-                if(!allowed(url))throw new IOException("Blocked redirect host: "+url.getHost());
-                conn=(HttpURLConnection)url.toURL().openConnection();
-                conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(20000);conn.setReadTimeout(20000);
+                if(redirects>10)throw new ProtocolFailure("Too many redirects");
+                if(!allowed(url))throw new ProtocolFailure("Blocked redirect host");
+                conn=opener.open(url);
+                conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(20000);conn.setReadTimeout(30000);
                 conn.setRequestMethod("GET");conn.setRequestProperty("Accept-Encoding","identity");
-                int code=conn.getResponseCode();
+                if(offset>0)conn.setRequestProperty("Range","bytes="+offset+"-");
+                code=conn.getResponseCode();
                 if(code>=300&&code<400){
                     String target=conn.getHeaderField("Location");conn.disconnect();conn=null;
-                    if(target==null)throw new IOException("Missing redirect");url=url.resolve(target);continue;
+                    if(target==null)throw new ProtocolFailure("Missing redirect");
+                    url=url.resolve(target);continue;
                 }
-                if(code!=200)throw new IOException("HTTP "+code);break;
+                break;
             }
-            long expected=conn.getContentLengthLong();if(expected>=0&&expected!=size)throw new IOException("Wrong size");
-            MessageDigest sha=MessageDigest.getInstance("SHA-256");
-            try(InputStream in=new BufferedInputStream(conn.getInputStream());FileOutputStream out=new FileOutputStream(tmp)){
-                byte[] buffer=new byte[262144];long total=0,last=0;int n;
-                while(!cancel.get()&&(n=in.read(buffer))!=-1){
-                    total+=n;if(total>size)throw new IOException("Size overflow");
-                    sha.update(buffer,0,n);out.write(buffer,0,n);
+            if(code==206){
+                if(!validRange(conn.getHeaderField("Content-Range"),offset,size))throw new ProtocolFailure("Unexpected Content-Range");
+            }else if(code==200){
+                // Servers may ignore Range. Restart rather than append a full copy.
+                offset=0;
+            }else if(code==408||code==429||code==500||code==502||code==503||code==504){
+                throw new IOException("HTTP "+code);
+            }else throw new ProtocolFailure("HTTP "+code);
+            String encoding=conn.getHeaderField("Content-Encoding");
+            if(encoding!=null&&!encoding.equalsIgnoreCase("identity"))throw new ProtocolFailure("Unexpected content encoding");
+            long expected=conn.getContentLengthLong();
+            if(expected>=0&&expected!=size-offset)throw new ProtocolFailure("Wrong size");
+            try(RandomAccessFile out=new RandomAccessFile(tmp,"rw");InputStream in=new BufferedInputStream(conn.getInputStream())){
+                out.setLength(offset);out.seek(offset);
+                byte[] buffer=new byte[262144];long total=offset,last=offset;
+                progress.accept(total);
+                // Stop at the verified expected length. A server that stalls
+                // after the last byte cannot force another read to wait for EOF.
+                while(total<size){
+                    if(cancel.get())throw new IOException("Cancelled");
+                    int n=in.read(buffer,0,(int)Math.min(buffer.length,size-total));
+                    if(n<0)throw new EOFException("Incomplete");
+                    if(n==0)throw new IOException("No download progress");
+                    out.write(buffer,0,n);total+=n;
                     if(total-last>=2L*1024*1024){progress.accept(total);last=total;}
                 }
-                if(cancel.get()||total!=size)throw new IOException("Incomplete");
-                out.getFD().sync();
             }
-            StringBuilder hex=new StringBuilder();for(byte b:sha.digest())hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-            if(!spec.sha.equals(hex.toString())||cancel.get())throw new IOException("Integrity check failed");
-            java.nio.file.Files.move(tmp.toPath(),model.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        }finally{if(conn!=null)conn.disconnect();if(tmp.exists())tmp.delete();}
+        }finally{if(conn!=null)conn.disconnect();}
     }
 }
