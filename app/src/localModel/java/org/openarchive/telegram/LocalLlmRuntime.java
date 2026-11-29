@@ -200,6 +200,18 @@ public final class LocalLlmRuntime {
             return FullChatModelScan.read(db,question,cancel,prompt->infer(engine,prompt,512,cancel,false),progress);
         }
     }
+    /** Diagnostic only. Do not route production requests here until independent
+     * conversations and whole-archive quality pass on the exact pinned model. */
+    public static FullChatModelScan.Report generateFullReuseProbe(String path,String dbPath,String question,
+            AtomicBoolean cancel,FullChatModelScan.Progress progress)throws Exception{
+        if(!new java.io.File(path).getName().equals("analyst-gemmae2baltprobe.litertlm"))
+            throw new IllegalArgumentException("Only pinned Gemma reuse probe");
+        if(cancel.get())throw new InterruptedException();
+        try(Engine engine=open(path,4096)){
+            return FullChatModelScan.read(new java.io.File(dbPath),question,false,true,cancel,
+                prompt->infer(engine,prompt,512,cancel,false),progress);
+        }
+    }
     /** Independent native calls; never synthesize a missing answer or load two engines. */
     public static String[] generateParts(String path,String[] prompts,AtomicBoolean cancel)throws InterruptedException{
         if(prompts==null||prompts.length<1||prompts.length>3)throw new IllegalArgumentException("Question plan size");
