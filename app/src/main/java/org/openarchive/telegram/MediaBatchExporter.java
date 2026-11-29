@@ -17,6 +17,7 @@ final class MediaBatchExporter {
                          Uri safTree,AtomicBoolean cancel,Progress update){
         Report result=new Report();
         final int total=items.size();
+        final byte[] buffer=new byte[128*1024];
         for(Entry item:items){
             if(cancel.get()||Thread.currentThread().isInterrupted())break;
             try {
@@ -24,7 +25,7 @@ final class MediaBatchExporter {
                 if(file==null)throw new IOException("Файл отсутствует");
                 MediaSavePolicy.Spec spec=MediaSavePolicy.plan(item.path,item.kind,downloads);
                 if(Build.VERSION.SDK_INT>=29){
-                    result.bytes+=MediaSaver.saveToLibrary(ctx,file,spec).bytes;
+                    result.bytes+=MediaSaver.saveToLibrary(ctx,file,spec,buffer,cancel).bytes;
                 }else{
                     if(safTree==null)throw new IOException("Выбери папку сохранения");
                     Uri folder=DocumentsContract.buildDocumentUriUsingTree(safTree,DocumentsContract.getTreeDocumentId(safTree));
@@ -32,14 +33,15 @@ final class MediaBatchExporter {
                     if(destination==null)throw new IOException("Нельзя создать файл");
                     boolean done=false;
                     try{
-                        long size=MediaSaver.copy(ctx,file,destination);
+                        long size=MediaSaver.copy(ctx,file,destination,buffer,cancel);
                         if(size==0)throw new IOException("Пустой файл");
                         result.bytes+=size;done=true;
                     }catch(MediaSaver.SameSourceException alias){done=true;throw alias;}
                     finally{if(!done)MediaSaver.discardIncompleteDocument(ctx,destination);}
                 }
                 result.saved++;
-            }catch(Exception e){result.failed++;}
+            }catch(java.io.InterruptedIOException interrupted){if(cancel.get()||Thread.currentThread().isInterrupted())break;result.failed++;}
+            catch(Exception e){result.failed++;}
             if(update!=null)update.update(result.saved+result.failed,total,result.failed);
         }
         return result;

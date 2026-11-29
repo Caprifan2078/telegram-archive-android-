@@ -43,6 +43,9 @@ final class MediaSaver {
         }
     }
     static Result saveToLibrary(Context context, Uri source, MediaSavePolicy.Spec spec) throws IOException {
+        return saveToLibrary(context,source,spec,new byte[128*1024],null);
+    }
+    static Result saveToLibrary(Context context, Uri source, MediaSavePolicy.Spec spec,byte[] buffer,java.util.concurrent.atomic.AtomicBoolean cancel) throws IOException {
         if(Build.VERSION.SDK_INT<29)throw new IOException("На Android 8–9 выберите папку через системное окно");
         ContentResolver resolver=context.getContentResolver();
         Uri collection;
@@ -70,7 +73,7 @@ final class MediaSaver {
         if(destination==null)throw new IOException("Android не смог создать файл в медиатеке");
         boolean finished=false;
         try {
-            long bytes=copy(context,source,destination);
+            long bytes=copy(context,source,destination,buffer,cancel);
             if(bytes==0)throw new IOException("Исходный файл пуст");
             ContentValues publish=new ContentValues();publish.put(MediaStore.MediaColumns.IS_PENDING,0);
             if(resolver.update(destination,publish,null,null)!=1)throw new IOException("Android не подтвердил сохранение файла");
@@ -84,21 +87,33 @@ final class MediaSaver {
         }
     }
     static long copy(Context context,Uri source,Uri destination) throws IOException {
+        return copy(context,source,destination,new byte[128*1024],null);
+    }
+    static long copy(Context context,Uri source,Uri destination,byte[] buffer,java.util.concurrent.atomic.AtomicBoolean cancel) throws IOException {
+        if(buffer==null||buffer.length==0)throw new IllegalArgumentException("Empty copy buffer");
+        checkCancelled(cancel);
         requireDistinct(context,source,destination);
         ContentResolver resolver=context.getContentResolver();
         try(InputStream input=resolver.openInputStream(source)) {
             if(input==null)throw new IOException("Нет доступа к исходному файлу");
             try(OutputStream output=resolver.openOutputStream(destination,"w")){
                 if(output==null)throw new IOException("Нет доступа к файлу назначения");
-                byte[] buffer=new byte[128*1024];long count=0;
-                for(int n;(n=input.read(buffer))!=-1;){
-                    if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException("Сохранение отменено");
+                long count=0;
+                for(;;){
+                    checkCancelled(cancel);
+                    int n=input.read(buffer);
+                    if(n==-1)break;
+                    checkCancelled(cancel);
                     if(n==0)continue;
                     output.write(buffer,0,n);count+=n;
                 }
-                output.flush();return count;
+                checkCancelled(cancel);output.flush();return count;
             }
         }
+    }
+    private static void checkCancelled(java.util.concurrent.atomic.AtomicBoolean cancel)throws java.io.InterruptedIOException{
+        if(Thread.currentThread().isInterrupted()||(cancel!=null&&cancel.get()))
+            throw new java.io.InterruptedIOException("Сохранение отменено");
     }
     static void discardIncompleteDocument(Context context, Uri uri){
         if(uri!=null)try{DocumentsContract.deleteDocument(context.getContentResolver(),uri);}catch(Exception ignored){}

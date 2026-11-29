@@ -77,8 +77,8 @@ public final class DeepAnalystActivity extends Activity {
         prefs.edit().putString("selected_key",AnalystModelCatalog.key(selectedModel)).apply();
         model=AnalystModelCatalog.file(getNoBackupFilesDir(),selectedModel);
         pageScroll=new ScrollView(this);pageScroll.setFillViewport(true);pageScroll.setFocusableInTouchMode(true);panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(16),dp(16),dp(16),dp(24));panel.setBackgroundColor(palette.background);pageScroll.addView(panel);setContentView(pageScroll);
-        TextView title=text(relationships?"Взаимоотношения":compareArchive==null?"Глубокий анализ":"Сравнение двух переписок",22);title.setTypeface(null,android.graphics.Typeface.BOLD);if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);panel.addView(title);
+        panel.setPadding(dp(16),dp(10),dp(16),dp(24));panel.setBackgroundColor(palette.background);pageScroll.addView(panel);setContentView(pageScroll);
+        TextView title=text(relationships?"Взаимоотношения":compareArchive==null?"Глубокий анализ":"Сравнение двух переписок",22);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setPadding(0,dp(4),0,dp(4));if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);panel.addView(title);
         panel.addView(text(relationships?"Поступки, взаимность, забота и конфликты. Выводы только по сообщениям, не оценка личности.":compareArchive==null?"Локальный ИИ · быстрый вопрос или полный проход. Ответы могут ошибаться.":"Локальный ИИ · отдельные выборки А и Б. Сравнение по цитатам, не полный проход.",14));
         status=text("",13);panel.addView(status);
         archiveScope=text("Считаю объём текста…",12);archiveScope.setTextColor(palette.muted);panel.addView(archiveScope);
@@ -107,6 +107,7 @@ public final class DeepAnalystActivity extends Activity {
         progress.setVisibility(android.view.View.GONE);modelCard.addView(progress);
         question=new EditText(this);ViewerUi.styleInput(question,palette);question.setHint("Например, о чём договаривались насчёт встречи?");
         question.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(360)});
+        question.setMaxLines(5);question.setGravity(android.view.Gravity.TOP|android.view.Gravity.START);
         question.setText(getIntent().getStringExtra("question"));LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-1,-2);qlp.topMargin=dp(12);qlp.bottomMargin=dp(8);panel.addView(question,qlp);
         ask=button("Спросить");ViewerUi.styleButton(ask,palette.chip,palette.accent,palette.light);panel.addView(ask);
         Button presets=button(relationships?"80 вопросов об отношениях  ›":"Идеи вопросов  ›");panel.addView(presets);
@@ -126,14 +127,23 @@ public final class DeepAnalystActivity extends Activity {
         backgroundStatus=text("",12);backgroundStatus.setVisibility(android.view.View.GONE);panel.addView(backgroundStatus);
         backgroundAction.setOnClickListener(v->backgroundMenu());
         stop=button("Отменить операцию");panel.addView(stop);
-        results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);results.setPadding(dp(10),dp(8),dp(10),dp(8));panel.addView(results);
-        panel.addView(modelCard);
+        results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);results.setPadding(dp(10),dp(8),dp(10),dp(8));results.setBackground(ViewerUi.surface(this,palette.surface,ViewerUi.CARD,palette.light,false));
+        // Empty results must not leave an unnecessary visible card or consume space.
+        results.setBackground(null);
+        results.setOnHierarchyChangeListener(new android.view.ViewGroup.OnHierarchyChangeListener(){
+            private void update(){boolean empty=results.getChildCount()==0;if(empty&&results.getBackground()!=null)results.setBackground(null);else if(!empty&&results.getBackground()==null)results.setBackground(ViewerUi.surface(DeepAnalystActivity.this,palette.surface,ViewerUi.CARD,palette.light,false));}
+            public void onChildViewAdded(android.view.View parent,android.view.View child){update();}
+            public void onChildViewRemoved(android.view.View parent,android.view.View child){update();}
+        });panel.addView(results);
+        LinearLayout.LayoutParams modelParams=new LinearLayout.LayoutParams(-1,-2);modelParams.topMargin=dp(12);modelParams.bottomMargin=dp(8);
+        panel.addView(modelCard,modelParams);
         advanced=button("Дополнительный анализ  ›");panel.addView(advanced);
         advancedPanel=new LinearLayout(this);advancedPanel.setOrientation(LinearLayout.VERTICAL);panel.addView(advancedPanel);
         advancedPanel.setVisibility(android.view.View.GONE);
         scan=button("Полный разбор поведения · без ИИ");advancedPanel.addView(scan);
         full=button("Весь чат нейросетью · по блокам");
-        panel.addView(full, panel.indexOfChild(backgroundAction));
+        // Background work remains reachable above the longer whole-chat action.
+        panel.addView(full, panel.indexOfChild(backgroundStatus)+1);
         full.setVisibility(compareArchive==null?android.view.View.VISIBLE:android.view.View.GONE);
         if(visionUri==null)advancedPanel.addView(visionAction);
         advanced.setOnClickListener(v->{advancedOpen=!advancedOpen;

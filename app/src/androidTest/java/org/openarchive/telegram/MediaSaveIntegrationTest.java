@@ -69,4 +69,23 @@ public class MediaSaveIntegrationTest {
             assertArrayEquals(expected,java.nio.file.Files.readAllBytes(source.toPath()));
         }finally{source.delete();}
     }
+
+    @Test public void sharedBufferPreservesBytesAndCancelledCopyLeavesDestinationUntouched()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File source=File.createTempFile("ta-copy-",".bin",ctx.getCacheDir()),destination=File.createTempFile("ta-target-",".bin",ctx.getCacheDir());
+        try{
+            byte[] expected=new byte[512*1024+17];new java.util.Random(1234).nextBytes(expected);
+            java.nio.file.Files.write(source.toPath(),expected);
+            byte[] old={4,5,6};java.nio.file.Files.write(destination.toPath(),old);
+            java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean(true);
+            byte[] buffer=new byte[128*1024];
+            try{MediaSaver.copy(ctx,Uri.fromFile(source),Uri.fromFile(destination),buffer,cancel);fail("Cancelled copy opened destination");}
+            catch(java.io.InterruptedIOException good){}
+            assertArrayEquals(old,java.nio.file.Files.readAllBytes(destination.toPath()));
+            cancel.set(false);
+            assertEquals(expected.length,MediaSaver.copy(ctx,Uri.fromFile(source),Uri.fromFile(destination),buffer,cancel));
+            assertArrayEquals(expected,java.nio.file.Files.readAllBytes(destination.toPath()));
+            assertArrayEquals(expected,java.nio.file.Files.readAllBytes(source.toPath()));
+        }finally{source.delete();destination.delete();}
+    }
 }
