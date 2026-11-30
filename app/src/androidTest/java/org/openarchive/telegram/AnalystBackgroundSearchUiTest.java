@@ -6,6 +6,34 @@ import androidx.test.uiautomator.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class AnalystBackgroundSearchUiTest {
+    private static void capture(Context ctx,UiDevice device,String stage)throws Exception{
+        java.io.File dump=new java.io.File(ctx.getCacheDir(),"background-ui-"+stage+".xml");
+        try{
+            device.dumpWindowHierarchy(dump);
+            android.util.Log.w("AnalystJob","failure stage="+stage+" package="+device.getCurrentPackageName()+" hierarchy="+
+                new String(java.nio.file.Files.readAllBytes(dump.toPath()),java.nio.charset.StandardCharsets.UTF_8));
+        }finally{dump.delete();}
+    }
+    private static void tapStable(Context ctx,UiDevice device,BySelector selector,String stage)throws Exception{
+        long deadline=android.os.SystemClock.uptimeMillis()+15000;
+        android.graphics.Rect previous=null;
+        while(android.os.SystemClock.uptimeMillis()<deadline){
+            try{
+                UiObject2 node=device.findObject(selector);
+                if(node!=null&&node.isEnabled()){
+                    android.graphics.Rect bounds=node.getVisibleBounds();
+                    if(!bounds.isEmpty()&&bounds.equals(previous)){
+                        assertTrue("Tap not dispatched: "+stage,device.click(bounds.centerX(),bounds.centerY()));
+                        return;
+                    }
+                    previous=bounds;
+                }else previous=null;
+            }catch(StaleObjectException changed){previous=null;}
+            android.os.SystemClock.sleep(150);
+        }
+        capture(ctx,device,stage);
+        fail("No stable visible control: "+stage);
+    }
     @Test public void packagedManifestDeclaresAnalystServiceAndPermissions()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         android.content.pm.PackageManager pm=ctx.getPackageManager();
@@ -31,13 +59,23 @@ public class AnalystBackgroundSearchUiTest {
             db.publishStaged(sql);db.close();
             Intent intent=new Intent(ctx,DeepAnalystActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("archive",key).putExtra("question","Встреча");
             ctx.startActivity(intent);
-            UiObject2 bg=device.wait(Until.findObject(By.text("Работать в фоне  ›")),15000);
-            assertNotNull("Background action missing",bg);bg.click();
+            // Wait for the asynchronous scope calculation, not merely the first accessibility node.
+            UiObject2 scope=device.wait(Until.findObject(By.textStartsWith("Текст переписки:")),15000);
+            if(scope==null)capture(ctx,device,"scope");
+            assertNotNull("Archive scope not ready",scope);
+            tapStable(ctx,device,By.text("Работать в фоне  ›"),"open-menu");
             UiObject2 search=device.wait(Until.findObject(By.text("Найти сообщения")),10000);
-            assertNotNull("Background search missing",search);search.click();
+            if(search==null)capture(ctx,device,"search-menu");
+            assertNotNull("Background search missing",search);
+            tapStable(ctx,device,By.text("Найти сообщения"),"start-search");
             // Android 13+ may ask for notification permission. The job must not depend on granting it.
             UiObject2 allow=device.wait(Until.findObject(By.res("com.android.permissioncontroller:id/permission_allow_button")),2500);
             if(allow!=null)allow.click();
+            // Verify service submission was accepted before leaving; this must not
+            // wait for completion, since the purpose is to test background execution.
+            UiObject2 accepted=device.wait(Until.findObject(By.textContains("Фоновая задача")),5000);
+            if(accepted==null)capture(ctx,device,"start-ack");
+            assertNotNull("No background job acknowledgement",accepted);
             device.pressBack();device.pressHome();Thread.sleep(1200);
             ctx.startActivity(intent);
             UiObject2 result=device.wait(Until.findObject(By.textContains("Найденные сообщения · без нейросети")),20000);
