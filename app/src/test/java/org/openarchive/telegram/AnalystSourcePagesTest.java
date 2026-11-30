@@ -50,4 +50,10 @@ public final class AnalystSourcePagesTest {
         assertEquals(Collections.emptyList(),AnalystSourcePages.filter(rows,"#123",true,cited,Long::longValue,x->""));
         assertEquals(Arrays.asList(12L,123L,45L),rows);
     }
+    @Test public void idOnlyFilteringNeverBuildsSearchableText(){
+        List<Long> rows=Arrays.asList(12L,123L,45L);
+        assertEquals(Arrays.asList(12L),AnalystSourcePages.filter(rows,"#12",false,Collections.emptySet(),Long::longValue,x->{throw new AssertionError("Unnecessary text allocation");}));
+        assertEquals(Collections.emptyList(),AnalystSourcePages.filter(rows,"#12 #123",false,Collections.emptySet(),Long::longValue,x->{throw new AssertionError("Conflicting IDs");}));
+        assertEquals(rows,AnalystSourcePages.filter(rows,"",false,Collections.emptySet(),Long::longValue,x->{throw new AssertionError("Empty query");}));
+    }
 }
