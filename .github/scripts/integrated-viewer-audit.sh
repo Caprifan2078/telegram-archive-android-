@@ -66,6 +66,7 @@ adb shell wm dismiss-keyguard || true
 adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1
 adb shell dumpsys window windows > app/build/ui-audit/windows-before.txt
 adb shell dumpsys activity activities > app/build/ui-audit/activities-before.txt
+bash .github/scripts/emulator-preflight.sh app/build/ui-audit
 adb logcat -c
 result=0
 gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true "-Pandroid.testInstrumentationRunnerArguments.class=$selector" || result=$?
