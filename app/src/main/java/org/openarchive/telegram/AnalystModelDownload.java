@@ -39,6 +39,18 @@ final class AnalystModelDownload {
         return expectedSha.equals(hex.toString());
     }
     interface ConnectionOpener {HttpURLConnection open(URI uri)throws IOException;}
+    interface RetryPause {void waitFor(long millis,AtomicBoolean cancel)throws IOException;}
+    static long retryDelay(int failure){return 1000L<<Math.max(0,Math.min(2,failure));}
+    private static void pauseRetry(long millis,AtomicBoolean cancel)throws IOException{
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(millis);
+        while(!cancel.get()){
+            long left=deadline-System.nanoTime();
+            if(left<=0)return;
+            try{java.util.concurrent.TimeUnit.NANOSECONDS.sleep(Math.min(left,100_000_000L));}
+            catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("Cancelled",e);}
+        }
+        throw new IOException("Cancelled");
+    }
     private static final class ProtocolFailure extends IOException {
         ProtocolFailure(String message){super(message);}
     }
@@ -49,6 +61,9 @@ final class AnalystModelDownload {
      * times, from the original pinned URL, including on expired CDN redirects.
      * Never publish anything until the complete file passes size and SHA-256. */
     static void fetch(AnalystModelCatalog.Model spec,File model,AtomicBoolean cancel,LongConsumer progress,ConnectionOpener opener)throws Exception{
+        fetch(spec,model,cancel,progress,opener,AnalystModelDownload::pauseRetry);
+    }
+    static void fetch(AnalystModelCatalog.Model spec,File model,AtomicBoolean cancel,LongConsumer progress,ConnectionOpener opener,RetryPause pause)throws Exception{
         final long size=spec.size;
         File dir=model.getParentFile();
         if(size<=0||size>Long.MAX_VALUE-128L*1024*1024||dir==null||dir.getUsableSpace()<size+128L*1024*1024)
@@ -66,6 +81,8 @@ final class AnalystModelDownload {
                     // Do not retry a permanently incomplete download indefinitely.
                     // A new request starts at the exact number of bytes written.
                     if(tmp.length()>size)throw new IOException("Size overflow",transientFailure);
+                    // Avoid exhausting all retries during a brief DNS or CDN outage.
+                    pause.waitFor(retryDelay(attempt),cancel);
                 }
             }
             if(cancel.get()||!matches(tmp,size,spec.sha,cancel))throw new IOException("Integrity check failed");

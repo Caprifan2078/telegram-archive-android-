@@ -1,0 +1,45 @@
+name: QA115 model download reliability
+on:
+  pull_request:
+    branches: [qa/integrated-app-native-20261130]
+permissions:
+  contents: read
+concurrency:
+  group: qa115-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  model_download:
+    if: github.event.repository.private == false && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'qa/model-network-recovery-20261130'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Run JVM regression and assemble updated model APK
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --max-workers=2 testProtectedArchiveQaUnitTest assembleProtectedArchiveQa -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true 2>&1 | tee build.log; then exit 0; fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq '429|Too Many Requests|Could not (find|resolve) [[:alnum:]_.-]+:' build.log; then exit 1; fi
+            sleep $((attempt * 90))
+          done
+      - name: Preserve test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa115-model-network-report
+          retention-days: 7
+          path: |
+            app/build/test-results/
+            build.log

@@ -102,4 +102,37 @@ public class AnalystModelDownloadTest {
         });
         assertArrayEquals(DATA,Files.readAllBytes(model.toPath()));
     }
+    @Test public void transientDnsOutageUsesBoundedBackoffAndRecovers()throws Exception{
+        File model=new File(folder.getRoot(),"model");
+        int[] attempts={0};List<Long> waits=new ArrayList<>();
+        AnalystModelDownload.fetch(spec(DATA),model,new AtomicBoolean(),n->{},uri->{
+            if(++attempts[0]<=3)throw new UnknownHostException("synthetic DNS outage");
+            return new Reply(uri,200,DATA,DATA.length,null);
+        },(ms,cancel)->waits.add(ms));
+        assertEquals(Arrays.asList(1000L,2000L,4000L),waits);
+        assertEquals(4,attempts[0]);assertArrayEquals(DATA,Files.readAllBytes(model.toPath()));
+    }
+    @Test public void cancellationDuringRetryDoesNotPublishOrRequestAgain()throws Exception{
+        File model=new File(folder.getRoot(),"model");AtomicBoolean cancel=new AtomicBoolean();
+        int[] attempts={0};
+        try{
+            AnalystModelDownload.fetch(spec(DATA),model,cancel,n->{},uri->{
+                attempts[0]++;throw new UnknownHostException("synthetic DNS outage");
+            },(ms,flag)->flag.set(true));
+            fail("cancelled model published");
+        }catch(IOException expected){assertTrue(cancel.get());}
+        assertEquals(1,attempts[0]);assertFalse(model.exists());assertEquals(0,folder.getRoot().list().length);
+    }
+    @Test public void permanentProtocolErrorDoesNotWaitOrRetry()throws Exception{
+        File model=new File(folder.getRoot(),"model");
+        int[] attempts={0};
+        try{
+            AnalystModelDownload.fetch(spec(DATA),model,new AtomicBoolean(),n->{},uri->{
+                attempts[0]++;return new Reply(uri,404,new byte[0],0,null);
+            },(ms,flag)->fail("Permanent error must not back off"));
+            fail("404 accepted");
+        }catch(IOException expected){assertTrue(expected.getMessage().contains("404"));}
+        assertEquals(1,attempts[0]);assertFalse(model.exists());
+    }
+
 }
