@@ -150,6 +150,25 @@ public class DeepChatContextIntegrationTest {
             assertEquals(1,db.totalMessages());
         }finally{db.close();c.deleteDatabase(DeepChatContext.dbName(key));}
     }
+    @Test public void evidenceAfterFormer32kLimitSurvivesCompactPrompt(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="deep_verylong_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(c,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            String body=String.join("",java.util.Collections.nCopies(3000,"Обычный текст. "))+
+                "📌 Ноутбук стоит 54000 рублей.";
+            assertTrue(body.indexOf("Ноутбук")>32768);
+            long id=db.stage(sql,"Анна","2026-02-01",body,null,"");db.publishStaged(sql);
+            DeepChatContext context=DeepChatContext.read(c.getDatabasePath(DeepChatContext.dbName(key)),"ноутбук",new AtomicBoolean());
+            assertTrue(context.sources.stream().anyMatch(x->x.id==id&&x.author.equals("Анна")&&x.body.contains("54000")&&x.body.length()<=321));
+            assertTrue(context.compactPrompt("ноутбук",false).contains("54000"));
+            assertEquals(1,db.totalMessages());
+            DeepChatContext synonym=DeepChatContext.read(c.getDatabasePath(DeepChatContext.dbName(key)),"laptop",new AtomicBoolean());
+            assertTrue("Indexed synonym must recover actual long-message excerpt",
+                synonym.sources.stream().anyMatch(x->x.id==id&&x.body.contains("54000")));
+        }finally{db.close();c.deleteDatabase(DeepChatContext.dbName(key));}
+    }
     @Test public void noTopicHitsAreNotTreatedAsEvidence(){
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="deep_none_"+UUID.randomUUID().toString().replace("-","");

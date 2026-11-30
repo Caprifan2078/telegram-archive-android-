@@ -1,7 +1,7 @@
-name: QA126 explicit analyst follow-up
+name: QA129 long-message evidence regression
 on:
   push:
-    branches: [qa/analyst-block-navigation-20261130, qa/calendar-stage-axis-20261130, qa/retrieval-compatibility-20261130, qa/analyst-followup-20261130]
+    branches: [qa/analyst-block-navigation-20261130, qa/calendar-stage-axis-20261130, qa/retrieval-compatibility-20261130, qa/analyst-followup-20261130, qa/long-evidence-excerpt-20261130]
 permissions:
   contents: read
 concurrency:
@@ -30,7 +30,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa122-block-navigation-unit-results
+          name: qa129-unit-results
           retention-days: 7
           path: app/build/test-results/
   android_retrieval:
@@ -69,7 +69,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa123-android-retrieval-results
+          name: qa129-android-results
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
