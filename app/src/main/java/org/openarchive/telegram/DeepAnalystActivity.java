@@ -434,36 +434,76 @@ public final class DeepAnalystActivity extends Activity {
             Button blocks=button("Выводы по блокам · "+j.blockNotes.size());results.addView(blocks);
             blocks.setOnClickListener(v->showBlockNotes(j,0));
         }
-        if(!j.sources.isEmpty()){
-            java.util.Set<Long> cited=FullChatModelScan.ids(j.answer);
-            java.util.List<DeepChatContext.Source> ordered=AnalystSourcePages.order(j.sources,cited,src->src.id);
-            long available=ordered.stream().filter(src->cited.contains(src.id)).count();
-            results.addView(text("Источники · "+available+" с номерами в ответе из "+ordered.size()+" доступных",13));
-            results.addView(text("Номер в ответе не гарантирует истинность вывода. Открой оригинал для проверки.",12));
-            int preview=Math.min(AnalystSourcePages.PREVIEW_SIZE,ordered.size());
-            for(int i=0;i<preview;i++)addBackgroundSource(results,j,ordered.get(i),cited);
-            if(ordered.size()>preview){
-                Button all=button("Все источники · "+ordered.size()+"  ›");results.addView(all);
-                all.setOnClickListener(v->showBackgroundSources(j,ordered,cited,0));
-            }
-        }
+        appendSourcePreview(j.sources,FullChatModelScan.ids(j.answer),j.links,!AnalystBackgroundService.SEARCH.equals(j.kind));
         revealResults();
     }
-    private void addBackgroundSource(LinearLayout parent,AnalystBackgroundService.Job j,DeepChatContext.Source src,java.util.Set<Long> cited){
+    /** The same bounded source navigator is used in all three analyst modes. */
+    private void appendSourcePreview(java.util.List<DeepChatContext.Source> sources,java.util.Set<Long> cited,
+            java.util.Map<Long,DualAnalystContext.Link> links,boolean modelAnswer){
+        if(sources.isEmpty())return;
+        java.util.List<DeepChatContext.Source> ordered=AnalystSourcePages.order(sources,cited,src->src.id);
+        long available=ordered.stream().filter(src->cited.contains(src.id)).count();
+        if(modelAnswer){
+            results.addView(text("Источники · "+available+" с номерами в ответе из "+ordered.size()+" доступных",13));
+            results.addView(text("Номер в ответе не гарантирует истинность вывода. Открой оригинал для проверки.",12));
+        }
+        int preview=Math.min(AnalystSourcePages.PREVIEW_SIZE,ordered.size());
+        for(int i=0;i<preview;i++)addSourceButton(results,ordered.get(i),cited,links);
+        Button all=button("Все источники · "+ordered.size()+"  ›");results.addView(all);
+        all.setOnClickListener(v->showSourceBrowser(ordered,cited,links));
+    }
+    private void addSourceButton(LinearLayout parent,DeepChatContext.Source src,java.util.Set<Long> cited,
+            java.util.Map<Long,DualAnalystContext.Link> links){
         Button source=button("[#"+src.id+"] "+(cited.contains(src.id)?"В ответе · ":"")+src.author+" · "+src.date+"\n"+src.body);
         source.setAllCaps(false);source.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);parent.addView(source);
-        source.setOnClickListener(v->{DualAnalystContext.Link link=j.links.get(src.id);setResult(RESULT_OK,new Intent().putExtra("archive",link==null?archive:link.archive).putExtra("message",link==null?src.id:link.messageId));finish();});
+        source.setOnClickListener(v->{DualAnalystContext.Link link=links.get(src.id);setResult(RESULT_OK,new Intent().putExtra("archive",link==null?archive:link.archive).putExtra("message",link==null?src.id:link.messageId));finish();});
     }
-    private void showBackgroundSources(AnalystBackgroundService.Job j,java.util.List<DeepChatContext.Source> sources,java.util.Set<Long> cited,int requested){
+    private void showSourceBrowser(java.util.List<DeepChatContext.Source> sources,java.util.Set<Long> cited,
+            java.util.Map<Long,DualAnalystContext.Link> links){
         if(sources.isEmpty()||isFinishing()||isDestroyed())return;
-        int start=AnalystSourcePages.start(requested,sources.size()),end=AnalystSourcePages.end(start,sources.size());
-        ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));scroll.addView(body);
-        for(int i=start;i<end;i++)addBackgroundSource(body,j,sources.get(i),cited);
-        FontDialog.Builder dialog=new FontDialog.Builder(this);
-        dialog.setTitle("Источники "+(start+1)+"–"+end+" из "+sources.size()).setView(scroll).setPositiveButton("Закрыть",null);
-        if(start>0)dialog.setNegativeButton("Назад",(d,n)->showBackgroundSources(j,sources,cited,start-AnalystSourcePages.PAGE_SIZE));
-        if(end<sources.size())dialog.setNeutralButton("Далее",(d,n)->showBackgroundSources(j,sources,cited,end));
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(6),dp(12),dp(6));
+        root.addView(text("Поиск по найденным выдержкам, не по всему архиву. #123 — точный номер.",12));
+        EditText query=new EditText(this);ViewerUi.styleInput(query,palette);query.setSingleLine(true);
+        query.setHint("Текст, автор, дата или #ID");query.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(160)});
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);root.addView(query,new LinearLayout.LayoutParams(-1,-2));
+        Button apply=button("Найти в источниках");root.addView(apply);
+        CheckBox only=new CheckBox(this);only.setText("Только упомянутые в ответе");only.setTextColor(palette.text);
+        if(!cited.isEmpty())root.addView(only);
+        TextView count=text("",13);root.addView(count);
+        ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,dp(240)));
+        LinearLayout nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);root.addView(nav);
+        Button prev=button("Назад"),next=button("Далее");nav.addView(prev,new LinearLayout.LayoutParams(0,-2,1f));nav.addView(next,new LinearLayout.LayoutParams(0,-2,1f));
+        final class Browser {
+            int offset=0;
+            java.util.List<DeepChatContext.Source> visible=sources;
+            void filter(){
+                visible=AnalystSourcePages.filter(sources,query.getText().toString(),only.isChecked(),cited,src->src.id,
+                    src->src.author+" "+src.date+" "+src.body);
+                offset=0;render();
+            }
+            void render(){
+                offset=AnalystSourcePages.start(offset,visible.size());
+                int end=AnalystSourcePages.end(offset,visible.size());
+                body.removeAllViews();
+                count.setText(visible.isEmpty()?"Совпадений нет · всего "+sources.size():
+                    (offset+1)+"–"+end+" из "+visible.size()+" · всего "+sources.size());
+                if(visible.isEmpty())body.addView(text("Измени запрос или отключи фильтр.",14));
+                for(int i=offset;i<end;i++)addSourceButton(body,visible.get(i),cited,links);
+                prev.setEnabled(offset>0);next.setEnabled(end<visible.size());scroll.scrollTo(0,0);
+            }
+        }
+        Browser browser=new Browser();
+        apply.setOnClickListener(v->browser.filter());
+        query.setOnEditorActionListener((v,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){browser.filter();return true;}return false;});
+        only.setOnCheckedChangeListener((v,checked)->browser.filter());
+        prev.setOnClickListener(v->{browser.offset-=AnalystSourcePages.PAGE_SIZE;browser.render();});
+        next.setOnClickListener(v->{browser.offset+=AnalystSourcePages.PAGE_SIZE;browser.render();});
+        browser.render();
+        android.app.AlertDialog dialog=new FontDialog.Builder(this).setTitle("Источники").setView(root).setPositiveButton("Закрыть",null).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     private void showBlockNotes(AnalystBackgroundService.Job j,int start){
         ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));scroll.addView(body);
@@ -710,16 +750,8 @@ public final class DeepAnalystActivity extends Activity {
                     results.addView(text("Это найденные сообщения, а не готовый смысловой вывод. Проверь контекст каждой цитаты.",14));
                     results.addView(text(context.method+" · "+context.sources.size()+" выдержек из "+context.total+" сообщений",13));
                     if(context.sources.isEmpty())results.addView(text("Подходящих сообщений нет.",14));
-                    for(DeepChatContext.Source src:context.sources){
-                        Button source=button(src.author+" · "+src.date+"\n"+src.body);
-                        source.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
-                        source.setAllCaps(false);results.addView(source);
-                        source.setOnClickListener(v->{
-                            DualAnalystContext.Link link=dual==null?null:dual.links.get(src.id);
-                            setResult(RESULT_OK,new Intent().putExtra("archive",link==null?archive:link.archive)
-                                .putExtra("message",link==null?src.id:link.messageId));finish();
-                        });
-                    }
+                    appendSourcePreview(context.sources,java.util.Collections.emptySet(),
+                        dual==null?java.util.Collections.emptyMap():dual.links,false);
                 });
             }catch(Exception failure){runOnUiThread(()->{
                 if(stopped.get())return;busy=false;refresh();
@@ -809,21 +841,10 @@ public final class DeepAnalystActivity extends Activity {
                     if(!answer.isEmpty())results.addView(text(DeepChatContext.clip(answer,16000),15));
                     long sent=context.sources.stream().filter(src->DeepChatContext.sentSource(prompt,src.id)).count();
                     results.addView(text(context.method+" · "+sent+" выдержек из "+context.total+" сообщений",13));
-                    LinearLayout other=null;
-                    for(DeepChatContext.Source src:context.sources){
-                        // Only offer sources that were actually sent to the model.
-                        if(!DeepChatContext.sentSource(prompt,src.id))continue;
-                        Button source=button("[#"+src.id+"] "+src.author+" · "+src.date+"\n"+src.body);
-                        source.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
-                        source.setAllCaps(false);
-                        if(cited.contains(src.id)||unsupported)results.addView(source);
-                        else{if(other==null)other=reportSection("Остальные выдержки");other.addView(source);}
-                        source.setOnClickListener(v->{
-                            DualAnalystContext.Link link=dual==null?null:dual.links.get(src.id);
-                            setResult(RESULT_OK,new Intent().putExtra("archive",link==null?archive:link.archive)
-                                .putExtra("message",link==null?src.id:link.messageId));finish();
-                        });
-                    }
+                    java.util.List<DeepChatContext.Source> sentSources=new java.util.ArrayList<>();
+                    for(DeepChatContext.Source src:context.sources)
+                        if(DeepChatContext.sentSource(prompt,src.id))sentSources.add(src);
+                    appendSourcePreview(sentSources,cited,dual==null?java.util.Collections.emptyMap():dual.links,true);
                     if(unsupported){
                         Button retry=button("Все найденные источники без ИИ");results.addView(retry);
                         retry.setOnClickListener(v->{if(!busy)findEvidence(q);});

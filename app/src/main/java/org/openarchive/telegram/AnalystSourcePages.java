@@ -15,6 +15,28 @@ final class AnalystSourcePages {
         for(T source:sources)if(!cited.contains(id.applyAsLong(source)))result.add(source);
         return result;
     }
+    /** Literal, case-insensitive AND matching on displayed excerpts only. */
+    static <T> List<T> filter(List<T> sources,String query,boolean citedOnly,Set<Long> cited,
+            ToLongFunction<T> id,java.util.function.Function<T,String> searchable){
+        String normalized=query==null?"":query.trim().toLowerCase(java.util.Locale.ROOT);
+        String[] terms=normalized.isEmpty()?new String[0]:normalized.split("\\s+");
+        List<T> result=new ArrayList<>();
+        for(T source:sources){
+            long number=id.applyAsLong(source);
+            if(citedOnly&&!cited.contains(number))continue;
+            String value=searchable.apply(source);
+            String haystack=(value==null?"":value).toLowerCase(java.util.Locale.ROOT);
+            boolean matches=true;
+            for(String term:terms){
+                if(term.matches("(?:\\[#|#)[0-9]+\\]?")){
+                    String digits=term.replaceAll("[^0-9]","");
+                    if(!Long.toString(number).equals(digits)){matches=false;break;}
+                }else if(!haystack.contains(term)){matches=false;break;}
+            }
+            if(matches)result.add(source);
+        }
+        return result;
+    }
     static int start(int requested,int size){
         if(size<=0)return 0;
         return Math.min(Math.max(0,requested)/PAGE_SIZE*PAGE_SIZE,(size-1)/PAGE_SIZE*PAGE_SIZE);
