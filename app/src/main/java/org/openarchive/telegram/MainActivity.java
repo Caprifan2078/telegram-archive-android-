@@ -141,7 +141,16 @@ public class MainActivity extends Activity {
     private final ExecutorService pdfWorker=Executors.newSingleThreadExecutor();
     private boolean pdfExporting;
     private android.app.ProgressDialog pdfProgressDialog;
-    private final ExecutorService mediaWorker=Executors.newFixedThreadPool(2);
+    private final java.util.concurrent.ThreadPoolExecutor mediaWorker=new java.util.concurrent.ThreadPoolExecutor(
+        2,2,0L,java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.LinkedBlockingQueue<Runnable>());
+    private void discardObsoletePreviews(){
+        MediaPreviewWork.discardObsolete(mediaWorker.getQueue(),loadToken);
+    }
+    private void submitPreview(int token,Runnable action){
+        if(token!=loadToken||mediaWorker.isShutdown())return;
+        try{mediaWorker.execute(new MediaPreviewWork(token,action));}
+        catch(java.util.concurrent.RejectedExecutionException closing){/* Activity is closing */}
+    }
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable deferredReadingSave=this::saveReadingProgress;
     // Scroll events can arrive 60-120 times/sec. Coalesce geometry lookups and
@@ -1414,7 +1423,7 @@ public class MainActivity extends Activity {
         list.setBackgroundColor(BG);
         list.setPadding(px(3),px(6),px(3),px(14));
         savedComposer.setVisibility(View.GONE);
-        final int homeToken=++loadToken;list.removeAllViews();list.setTag("home-list");pinnedBar.removeAllViews();filterBar.removeAllViews();searchArea.removeAllViews();
+        final int homeToken=++loadToken;discardObsoletePreviews();list.removeAllViews();list.setTag("home-list");pinnedBar.removeAllViews();filterBar.removeAllViews();searchArea.removeAllViews();
         verticalTimeline.setVisibility(View.GONE);bottomPager.setVisibility(View.GONE);bottomNav.setVisibility(View.GONE);
         menuButton.setVisibility(View.VISIBLE);navBack.setVisibility(View.GONE);
         if(headerActions!=null)headerActions.setVisibility(View.GONE);
@@ -3768,7 +3777,7 @@ public class MainActivity extends Activity {
         if(floatingPanel==null&&!home&&"chat".equals(screen)&&activeKey.equals(roundPlaybackArchive))
             floatInlineRoundIfReady();
         if(floatingPanel==null)stopPlayback();
-        refreshTabs();configureBars();int token=++loadToken;renderPinnedBar();
+        refreshTabs();configureBars();int token=++loadToken;discardObsoletePreviews();renderPinnedBar();
         loadingMore=false; // A stale asynchronous page must not block the new tab.
         if(home){renderHome();return;}
         // Do not show the old chat-list contents under the new conversation header
@@ -6281,7 +6290,7 @@ public class MainActivity extends Activity {
             return;
         }
         // Invalidate pending prefetch/append callbacks before swapping the visible window.
-        final int token=++loadToken;mediaAppending=true;mediaPrepending=false;
+        final int token=++loadToken;discardObsoletePreviews();mediaAppending=true;mediaPrepending=false;
         final String archive=activeKey,kind=mediaKind;
         final MessageDb source=db;final int expectedTotal=mediaTotal;
         status.setVisibility(View.VISIBLE);
@@ -7696,6 +7705,7 @@ public class MainActivity extends Activity {
     }
     /** Low-priority, two-item prefetch for the *next* media page; never reads video bytes. */
     private void scheduleMediaPrefetch(int token,String kind,int nextOffset,int count){
+        if(scheduledPrefetch!=null){handler.removeCallbacks(scheduledPrefetch);scheduledPrefetch=null;}
         if(nextOffset>=count||folder==null)return;
         final MessageDb source=db;
         final DocumentFolder mediaFolder=folder;
@@ -7712,7 +7722,7 @@ public class MainActivity extends Activity {
                         String cacheKey=prefix+a.path;
                         if(thumbs.get(cacheKey)!=null)continue;
                         submitted++;
-                        mediaWorker.execute(()->{
+                        submitPreview(token,()->{
                             if(token!=loadToken||thumbs.get(cacheKey)!=null)return;
                             Bitmap preview=decodeThumbnail(mediaFolder,a.path,a.kind);
                             if(preview==null)return;
@@ -7740,7 +7750,8 @@ public class MainActivity extends Activity {
                     BitmapFactory.decodeStream(input,null,options);
                 }
                 options.inJustDecodeBounds=false;
-                options.inSampleSize=Math.max(1,Math.max(options.outWidth/maxEdge,options.outHeight/maxEdge));
+                options.inSampleSize=MediaPreviewWork.sampleSize(options.outWidth,options.outHeight,maxEdge);
+                if(options.inSampleSize==0)return null;
                 try(InputStream input=getContentResolver().openInputStream(uri)){
                     bitmap=BitmapFactory.decodeStream(input,null,options);
                 }
@@ -7760,7 +7771,7 @@ public class MainActivity extends Activity {
                 if(small!=bitmap)bitmap.recycle();bitmap=small;
             }
             return bitmap;
-        }catch(Exception bad){if(bitmap!=null&&!bitmap.isRecycled())bitmap.recycle();return null;}
+        }catch(Exception|OutOfMemoryError bad){if(bitmap!=null&&!bitmap.isRecycled())bitmap.recycle();return null;}
     }
 
     private void loadThumbnail(String path,String kind,ImageView image){
@@ -7771,12 +7782,12 @@ public class MainActivity extends Activity {
         if(cached!=null&&!cached.isRecycled()){image.setImageBitmap(cached);fitInlinePhoto(image);return;}
         if(folder==null)return;
         DocumentFolder source=folder;int token=loadToken;
-        if(thumbnailGeneration!=token){pendingThumbnails.clear();thumbnailGeneration=token;}
+        if(thumbnailGeneration!=token){pendingThumbnails.clear();thumbnailGeneration=token;discardObsoletePreviews();}
         java.util.ArrayList<java.lang.ref.WeakReference<ImageView>> waiting=pendingThumbnails.get(cacheKey);
         if(waiting!=null){waiting.add(new java.lang.ref.WeakReference<>(image));return;}
         final java.util.ArrayList<java.lang.ref.WeakReference<ImageView>> targets=new java.util.ArrayList<>();
         targets.add(new java.lang.ref.WeakReference<>(image));pendingThumbnails.put(cacheKey,targets);
-        mediaWorker.execute(()->{
+        submitPreview(token,()->{
             if(token!=loadToken)return;
             Bitmap bitmap=decodeThumbnail(source,path,kind,inlinePhoto?720:270);
             runOnUiThread(()->{
@@ -8391,6 +8402,7 @@ public class MainActivity extends Activity {
         super.onPause();
     }
     @Override protected void onDestroy(){
+        ++loadToken;discardObsoletePreviews();
         batchCancelled.set(true);
         clearBackupPassword();
         if(archivePasswordDialog!=null){archivePasswordDialog.dismiss();archivePasswordDialog=null;}
