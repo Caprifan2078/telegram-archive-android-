@@ -21,7 +21,7 @@ public class DeepAnalystOfflineUiTest {
             db.stage(sql,"Аня","2026-01-01 10:00","Я люблю тебя",null,"");
             db.stage(sql,"Борис","2026-01-01 10:01","Спасибо",null,"");db.publishStaged(sql);
             db.close();
-            ctx.startActivity(new Intent(ctx,DeepAnalystActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(new Intent(ctx,DeepAnalystActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 .putExtra("archive",key).putExtra("relationships",true)
                 .putExtra("question","Какие признания в любви встречались?"));
             AnalyticsUiProbe.require(device,By.text("Взаимоотношения"),"Relationship screen title must be visible");
@@ -52,6 +52,24 @@ public class DeepAnalystOfflineUiTest {
             assertTrue("Clearing the source filter must restore matches",device.wait(Until.gone(By.textStartsWith("Совпадений нет · всего ")),5000));
             UiObject2 close=device.wait(Until.findObject(By.text("Закрыть")),5000);
             assertNotNull(close);close.click();
+            UiObject2 follow=device.findObject(By.text("Уточнить по этой теме  ›"));
+            if(follow==null){
+                new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(new UiSelector().text("Уточнить по этой теме  ›"));
+                follow=device.wait(Until.findObject(By.text("Уточнить по этой теме  ›")),5000);
+            }
+            assertNotNull("Offline results must allow a scoped follow-up",follow);follow.click();
+            assertNotNull("Follow-up dialog is visible",device.wait(Until.findObject(By.text("Уточнение темы")),5000));
+            java.util.List<UiObject2> fields=device.findObjects(By.clazz("android.widget.EditText"));
+            assertEquals("Topic and clarification are distinct editable fields",2,fields.size());
+            assertEquals("Какие признания в любви встречались?",fields.get(0).getText());
+            fields.get(0).setText("Признания в любви");
+            fields.get(1).setText("Кто написал первым?");
+            UiObject2 prepare=device.wait(Until.findObject(By.text("Подготовить вопрос")),5000);
+            assertNotNull(prepare);prepare.click();
+            assertTrue("Follow-up dialog should close",device.wait(Until.gone(By.text("Уточнение темы")),5000));
+            UiObject2 prepared=device.wait(Until.findObject(By.clazz("android.widget.EditText").textContains("Кто написал первым?")),5000);
+            assertNotNull("Question must preserve explicit topic and clarification",prepared);
+            assertTrue(prepared.getText().contains("Признания в любви"));
 
         }finally{
             device.pressBack();

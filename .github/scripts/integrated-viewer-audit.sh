@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-case "${1:-}" in
+suite="${1:-}"
+shard="${AUDIT_SHARD:-}"
+if [[ -n "$shard" && "$suite" != integrated_release ]]; then
+  echo "Sharding only supports integrated_release" >&2; exit 2
+fi
+case "$suite" in
   import) classes=(DrawerAesZipRegressionTest IndependentAesZipRegressionTest EncryptedTelegramImportRegressionTest ArchivePasswordOnDemandRegressionTest ArchivePasswordUiRegressionTest ArchiveReadOnlySafPipeRegressionTest SevenZTelegramImportRegressionTest RarCompatibilityRegressionTest ArchiveEndToEndRegressionTest) ;;
   menu_tour) classes=(UiMenuTourRegressionTest) ;;
   visual_audit) classes=(QaVisualAuditScreenshotsTest) ;;
@@ -36,6 +41,16 @@ case "${1:-}" in
   integrated_release) classes=(FontDialogMenuRegressionTest RoundRingContinuityTest DeepChatContextIntegrationTest FullChatModelScanIntegrationTest ChatQuestionAnalystIntegrationTest RelationshipScanIntegrationTest DeepAnalystOfflineUiTest AnalystBackgroundSearchUiTest MediaVisionInputTest AnalyticsIntegrationTest AnalyticsSectionNavigationRegressionTest LightAnalyticsVisualTest TrendsIntegrationTest RelationshipAnalyticsExplanationUiTest RelationshipPaginationRegressionTest ViewerThemeRegressionTest UiMenuTourRegressionTest UiChromeOverlapRegressionTest ChronologyHubRegressionTest ChatVisualConsistencyRegressionTest MultiConversationHomeRegressionTest HistoryEventSearchRegressionTest QaVisualAuditScreenshotsTest MediaFastScrollRegressionTest MediaInfiniteGalleryRegressionTest FloatingRoundReattachRegressionTest FloatingRoundLifecycleRegressionTest RoundPlayerActivityTest MediaPlaybackTest MediaUpgradeRegressionTest Qa00MediaLifecycleTest VoiceSeekUiRegressionTest MusicRecoveryRegressionTest PlaybackLifecycleTest SmoothChatSeekRegressionTest PinnedFocusNavigationRegressionTest Qa01ChatListSizeTest Qa01ReadingPositionTest Qa01TwoChatsTest Qa02MissingAnchorTest Qa02ReadingPositionIsolationTest Qa02ReadingProgressIsolationTest SearchLifecycleRegressionTest PerformanceRegressionTest DrawerAesZipRegressionTest IndependentAesZipRegressionTest EncryptedTelegramImportRegressionTest ArchivePasswordOnDemandRegressionTest ArchivePasswordUiRegressionTest ArchiveReadOnlySafPipeRegressionTest SevenZTelegramImportRegressionTest RarCompatibilityRegressionTest ArchiveEndToEndRegressionTest ProtectedArchiveSessionTest BackupDryRunRegressionTest BackupIntegrityAndroid15RegressionTest BackupSafReadbackRegressionTest FullBackupCustomAssetSafetyRegressionTest FullBackupSourceAccessRegressionTest PortableRestoreRegressionTest RestoreRecoveryTest ImportRollbackRegressionTest DuplicateTelegramIdSafetyTest AttachmentPreviewScreenTest ArchiveIntegrationTest ArchivePreviewIntegrationTest LargeHtmlImportRegressionTest MultipleChatArchiveRegressionTest QaStandaloneHtmlImportRegressionTest RealTelegramExportStructureRegressionTest ZipFooterIntegrityRegressionTest ExportMediaFilenameRegressionTest MediaSaveIntegrationTest MediaAssetsRegressionTest MediaClassifierTest MediaGridResponsiveAndroidTest MediaTabsIsolationTest MissingMediaPlaybackRegressionTest OpusSeekDiagnosticTest TgsRenderingIntegrationTest CollectionsDatabaseTest CustomizationGroupTest MultiConversationRegistryRegressionTest QaTrashRestoreRegressionTest QuoteSavedStoreIntegrationTest TelegramReplyIntegrationTest ConversationPeriodsMigrationTest LocalProfileMigrationTest RelationshipsMigrationTest SchemaCollisionMigrationTest InterfaceFunctionRegressionTest SavedWorkspaceRegressionTest Qa00HelpLifecycleTest Qa00MediaFilterTest Qa00NavigationCoreTest Qa00RotationLifecycleTest QaUiChatNavigationRegressionTest ReadableUiTest UiSmokeTest ConversationPdfExporterTest GroupTimelineReadOnlyRegressionTest GroupTimelineScreenRegressionTest AnalystLoadStressTest) ;;
   *) echo "Unknown audit suite" >&2; exit 2 ;;
 esac
+# Use contiguous, disjoint slices of the same original class list.
+# Each matrix job starts a fresh emulator; no test is dropped or silently retried.
+if [[ -n "$shard" ]]; then
+  [[ "$shard" =~ ^[0-3]$ ]] || { echo "Invalid shard" >&2; exit 2; }
+  total="${#classes[@]}"
+  begin=$((total * shard / 4))
+  end=$((total * (shard + 1) / 4))
+  classes=("${classes[@]:begin:end-begin}")
+  echo "Integrated shard $shard: classes $begin..$((end-1)) of $total"
+fi
 qualified=()
 for class in "${classes[@]}"; do
   test -f "app/src/androidTest/java/org/openarchive/telegram/$class.java" || exit 3
@@ -47,13 +62,25 @@ mkdir -p app/build/ui-audit
 adb shell svc power stayon true
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard || true
+# Wait for boot completion and record the actual system state before touching UI.
+adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1
+adb shell dumpsys window windows > app/build/ui-audit/windows-before.txt
+adb shell dumpsys activity activities > app/build/ui-audit/activities-before.txt
+adb logcat -c
 result=0
 gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true "-Pandroid.testInstrumentationRunnerArguments.class=$selector" || result=$?
 mkdir -p app/build/ui-audit
 adb logcat -d -t 5000 > app/build/ui-audit/logcat.txt || true
 adb shell dumpsys window windows > app/build/ui-audit/windows.txt || true
 adb shell dumpsys activity activities > app/build/ui-audit/activities.txt || true
-if [[ "${1:-}" == visual_audit || "${1:-}" == menu_tour || "${1:-}" == navigation || "${1:-}" == premium_ui || "${1:-}" == chat_polish || "${1:-}" == section_clarity || "${1:-}" == final_password_ui || "${1:-}" == integrated_release ]]; then
+adb shell dumpsys activity lastanr > app/build/ui-audit/last-anr.txt || true
+adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' > app/build/ui-audit/focus-after.txt || true
+# Record a system overlay rather than mislabeling the application's UI.
+if grep -E 'Application Not Responding:|Application Error:' app/build/ui-audit/focus-after.txt; then
+  echo "System/app error dialog observed; inspect focus-after.txt and last-anr.txt" >&2
+  if [[ "$result" == 0 ]]; then result=5; fi
+fi
+if [[ ",$selector," == *,org.openarchive.telegram.QaVisualAuditScreenshotsTest,* || "$suite" == menu_tour ]]; then
   # MediaStore publication and ADB reconnection can lag behind instrumentation.
   # Retry collecting real captures; never manufacture screenshots or waive the gate.
   for attempt in 1 2 3 4 5; do
@@ -67,7 +94,7 @@ if [[ "${1:-}" == visual_audit || "${1:-}" == menu_tour || "${1:-}" == navigatio
     if [[ "$result" == 0 ]]; then result=4; fi
   fi
 fi
-if [[ "${1:-}" == media || "${1:-}" == integrated_release ]]; then
+if [[ ",$selector," == *,org.openarchive.telegram.RoundRingContinuityTest,* ]]; then
   for name in round-ring-inline round-ring-floating; do
     adb pull "/sdcard/Download/$name.png" "app/build/ui-audit/$name.png" || true
     if [[ ! -s "app/build/ui-audit/$name.png" && "$result" == 0 ]]; then
