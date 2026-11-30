@@ -1,7 +1,7 @@
 name: QA132 final candidate regression with emulator preflight
 on:
   push:
-    branches: [qa/qa132-release-gate-20261201]
+    branches: [qa/qa132-release-gate-20261201, qa/qa133-bounded-scan-memory-20261201]
 permissions:
   contents: read
 concurrency:
