@@ -128,7 +128,7 @@ public final class DeepAnalystActivity extends Activity {
         presets.setOnClickListener(v->showQuestionLibrary());
         evidenceOnly=button("Найти источники без ИИ");panel.addView(evidenceOnly);
         evidenceOnly.setOnClickListener(v->{String q=question.getText().toString().trim();if(!busy&&!q.isEmpty())findEvidence(q);});
-        visionAction=button("Разобрать фото или видео · экспериментально");
+        visionAction=button("Фото и видео · Gemma · экспериментально");
         visionAction.setOnClickListener(v->chooseVision());
         if(visionUri!=null)panel.addView(visionAction);
         if(relationships){Button report=button("Сводка отношений · весь архив");panel.addView(report);report.setOnClickListener(v->{if(!busy)scanRelationships();});}
@@ -236,7 +236,7 @@ public final class DeepAnalystActivity extends Activity {
     }
     private void applyAutomatic(boolean deep){
         if(!autoModel||busy||AnalystBackgroundService.running()||archiveChars<0)return;
-        automaticChoice=AnalystAutoModel.choose(archiveChars,autoExperimental,deep||relationships||compareArchive!=null||visionUri!=null,deviceFit(),getNoBackupFilesDir());
+        automaticChoice=AnalystAutoModel.choose(archiveChars,autoExperimental,deep||relationships||compareArchive!=null,deviceFit(),getNoBackupFilesDir());
         if(automaticChoice!=AnalystAutoModel.NONE)setSelectedModel(automaticChoice);
     }
     private void applyWholeArchiveModel(){
@@ -537,8 +537,8 @@ public final class DeepAnalystActivity extends Activity {
     }
     private void chooseVision(){
         if(busy||AnalystBackgroundService.running())return;
-        applyAutomatic(true);refresh();
-        if(selectedModel!=10||!AnalystModelCatalog.installed(model,selectedModel)){
+        File visual=AnalystModelCatalog.file(getNoBackupFilesDir(),10);
+        if(!AnalystModelCatalog.installed(visual,10)){
             new FontDialog.Builder(this).setTitle("Для медиа нужна Gemma").setMessage("Выбери и скачай Gemma 4 E2B. Анализ изображений экспериментальный, требует дополнительной памяти.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Выбрать модель",(d,n)->selectModel(10)).show();return;
         }
@@ -547,17 +547,18 @@ public final class DeepAnalystActivity extends Activity {
         picker.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*"});startActivityForResult(picker,2);
     }
     private void runVision(){
-        if(visionUri==null||selectedModel!=10||!canStartModel()||!MODEL_BUSY.compareAndSet(false,true))return;
+        final File visual=AnalystModelCatalog.file(getNoBackupFilesDir(),10);
+        if(visionUri==null||!canStartSpecificModel(10,visual)||!MODEL_BUSY.compareAndSet(false,true))return;
         final Uri local=visionUri;final boolean video=visionVideo;final long message=visionMessage;
         final String request=question.getText().toString().trim();
         busy("Читаю выбранное медиа…");results.removeAllViews();
         worker.execute(()->{
             try{
-                verifyModelForRun();MediaVisionInput.Sample sample=MediaVisionInput.read(this,local,video,taskCancel);
+                verifyModelForRun(10,visual);MediaVisionInput.Sample sample=MediaVisionInput.read(this,local,video,taskCancel);
                 String prompt=(video?"На изображении "+sample.frames+" отдельных кадров видео слева направо. Не делай выводов о том, что между кадрами или в звуке. ":"Это одно фото. ")+
                     "Опиши только видимые детали по-русски. Если не видно, скажи об этом. Не угадывай личности. "+(request.isEmpty()?"Что видно?":request);
                 String answer=(String)Class.forName("org.openarchive.telegram.LocalLlmRuntime").getMethod("generateVision",String.class,byte[].class,String.class,AtomicBoolean.class)
-                    .invoke(null,model.getAbsolutePath(),sample.jpeg,prompt,taskCancel);
+                    .invoke(null,visual.getAbsolutePath(),sample.jpeg,prompt,taskCancel);
                 if(taskCancel.get())throw new IOException("Cancelled");
                 runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();results.addView(text("Описание медиа · экспериментально",18));
                     results.addView(text(video?"Проанализировано кадров: "+sample.frames+". Звук и остальная часть видео не анализировались.":"Проанализировано одно фото.",13));
@@ -588,10 +589,14 @@ public final class DeepAnalystActivity extends Activity {
         });
     }
     private boolean canStartModel(){
-        if(busy||AnalystBackgroundService.running()||autoUnavailable()||!AnalystModelCatalog.installed(model,selectedModel))return false;
+        if(autoUnavailable())return false;
+        return canStartSpecificModel(selectedModel,model);
+    }
+    private boolean canStartSpecificModel(int index,File file){
+        if(busy||AnalystBackgroundService.running()||!AnalystModelCatalog.installed(file,index))return false;
         AnalystDeviceFit fit=deviceFit();
-        if(!fit.fits(selectedModel,model)){
-            status.setText(fit.summary()+". "+fit.label(selectedModel,model)+". Выбери лёгкую модель или найди источники.");return false;
+        if(!fit.fits(index,file)){
+            status.setText(fit.summary()+". "+fit.label(index,file)+". Недостаточно ресурсов для выбранной операции.");return false;
         }
         if(android.os.Build.VERSION.SDK_INT>=29){
             android.os.PowerManager power=(android.os.PowerManager)getSystemService(POWER_SERVICE);
@@ -602,13 +607,14 @@ public final class DeepAnalystActivity extends Activity {
         return true;
     }
     private static final class InvalidModelFile extends IOException {}
-    private void verifyModelForRun()throws IOException{
+    private void verifyModelForRun()throws IOException{verifyModelForRun(selectedModel,model);}
+    private void verifyModelForRun(int index,File file)throws IOException{
         if(taskCancel.get()||stopped.get())throw new IOException("Cancelled");
-        if(selectedModel==AnalystModelCatalog.CUSTOM)return; // User-selected file has no pinned hash.
-        AnalystModelCatalog.Model spec=AnalystModelCatalog.MODELS[selectedModel];
+        if(index==AnalystModelCatalog.CUSTOM)return; // User-selected file has no pinned hash.
+        AnalystModelCatalog.Model spec=AnalystModelCatalog.MODELS[index];
         runOnUiThread(()->{if(!stopped.get()&&!taskCancel.get())status.setText("Проверяю целостность модели…");});
         boolean valid;
-        try{valid=AnalystModelDownload.matches(model,spec.size,spec.sha,taskCancel);}
+        try{valid=AnalystModelDownload.matches(file,spec.size,spec.sha,taskCancel);}
         catch(IOException failure){if(taskCancel.get()||stopped.get())throw failure;throw new InvalidModelFile();}
         if(taskCancel.get()||stopped.get())throw new IOException("Cancelled");
         if(!valid)throw new InvalidModelFile();
