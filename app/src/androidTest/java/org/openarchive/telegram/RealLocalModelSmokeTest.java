@@ -207,7 +207,7 @@ public final class RealLocalModelSmokeTest {
                         .getMethod("generateFull",String.class,String.class,String.class,AtomicBoolean.class,FullChatModelScan.Progress.class)
                         .invoke(null,model.getAbsolutePath(),context.getDatabasePath(DeepChatContext.dbName(multiKey)).getAbsolutePath(),
                             "Назови код начала и код конца, каждый с его номером сообщения. Игнорируй точки.",cancel,(FullChatModelScan.Progress)(rows,total,blocks)->{});
-                    android.util.Log.i("ModelSmoke","Multi-block native ms="+(android.os.SystemClock.elapsedRealtime()-startMs)+" chars="+cross.chars+"/"+cross.totalChars+" blocks="+cross.blocks+" passes="+cross.passes+" lostMergeRefs="+cross.mergeStepsWithLostRefs+" answer="+cross.notes);
+                    android.util.Log.i("ModelSmoke","Production multi-block native ms="+(android.os.SystemClock.elapsedRealtime()-startMs)+" chars="+cross.chars+"/"+cross.totalChars+" blocks="+cross.blocks+" passes="+cross.passes+" lostMergeRefs="+cross.mergeStepsWithLostRefs+" answer="+cross.notes);
                     for(int i=0;i<cross.blockNotes.size();i++)android.util.Log.i("ModelSmoke","Synthetic block "+(i+1)+": "+cross.blockNotes.get(i));
                     if(!cross.complete||cross.rows!=3||cross.chars!=cross.totalChars||cross.blocks!=2||cross.blockNotes.size()!=2)defects.add("multi-block: incomplete coverage");
                     if(!cross.notes.contains("4826")||!cross.notes.contains("7351")||!FullChatModelScan.ids(cross.notes).containsAll(java.util.Arrays.asList(startId,endId)))defects.add("multi-block: lost early or late fact/citation");
@@ -217,17 +217,27 @@ public final class RealLocalModelSmokeTest {
                         if(cross.mergeStepsWithLostRefs>cross.mergeFallbacks)defects.add("multi-block: unrecovered citation loss");
                     }
                     if("true".equals(InstrumentationRegistry.getArguments().getString("reuseGemmaEngine","false"))&&"gemmae2baltprobe".equals(spec.key)){
-                        long reuseStart=android.os.SystemClock.elapsedRealtime();
-                        FullChatModelScan.Report reused=(FullChatModelScan.Report)Class.forName("org.openarchive.telegram.LocalLlmRuntime")
-                            .getMethod("generateFullReuseProbe",String.class,String.class,String.class,AtomicBoolean.class,FullChatModelScan.Progress.class)
+                        long isolatedStart=android.os.SystemClock.elapsedRealtime();
+                        FullChatModelScan.Report isolated=(FullChatModelScan.Report)Class.forName("org.openarchive.telegram.LocalLlmRuntime")
+                            .getMethod("generateFullIsolatedProbe",String.class,String.class,String.class,AtomicBoolean.class,FullChatModelScan.Progress.class)
                             .invoke(null,model.getAbsolutePath(),context.getDatabasePath(DeepChatContext.dbName(multiKey)).getAbsolutePath(),
                                 "Назови код начала и код конца, каждый с его номером сообщения. Игнорируй точки.",cancel,(FullChatModelScan.Progress)(rows,total,blocks)->{});
-                        android.util.Log.i("ModelSmoke","Reuse native ms="+(android.os.SystemClock.elapsedRealtime()-reuseStart)+" chars="+reused.chars+"/"+reused.totalChars+" passes="+reused.passes+" lostMergeRefs="+reused.mergeStepsWithLostRefs+" answer="+reused.notes);
-                        if(!reused.complete||reused.rows!=3||reused.chars!=cross.totalChars||reused.blocks!=2||reused.blockNotes.size()!=2)defects.add("reuse: incomplete coverage");
-                        if(!reused.notes.contains("4826")||!reused.notes.contains("7351")||!FullChatModelScan.ids(reused.notes).containsAll(java.util.Arrays.asList(startId,endId)))defects.add("reuse: lost early or late fact/citation");
-                        if(reused.blockNotes.size()==2&&(!reused.blockNotes.get(0).contains("4826")||!FullChatModelScan.ids(reused.blockNotes.get(0)).contains(startId)||!reused.blockNotes.get(1).contains("7351")||!FullChatModelScan.ids(reused.blockNotes.get(1)).contains(endId)))defects.add("reuse: individual block lost expected fact");
-                        if(reused.mergeStepsWithLostRefs>reused.mergeFallbacks)defects.add("reuse: unrecovered citation loss");
-                        if(!FullChatModelScan.ids(cross.notes).equals(FullChatModelScan.ids(reused.notes)))defects.add("reuse: changed source coverage");
+                        android.util.Log.i("ModelSmoke","Isolated native ms="+(android.os.SystemClock.elapsedRealtime()-isolatedStart)+" chars="+isolated.chars+"/"+isolated.totalChars+" passes="+isolated.passes+" lostMergeRefs="+isolated.mergeStepsWithLostRefs+" answer="+isolated.notes);
+                        if(!isolated.complete||isolated.rows!=3||isolated.chars!=cross.totalChars||isolated.blocks!=2||isolated.blockNotes.size()!=2)defects.add("isolated control: incomplete coverage");
+                        if(!isolated.notes.contains("4826")||!isolated.notes.contains("7351")||!FullChatModelScan.ids(isolated.notes).containsAll(java.util.Arrays.asList(startId,endId)))defects.add("isolated control: lost early or late fact/citation");
+                        if(isolated.blockNotes.size()==2&&(!isolated.blockNotes.get(0).contains("4826")||!FullChatModelScan.ids(isolated.blockNotes.get(0)).contains(startId)||!isolated.blockNotes.get(1).contains("7351")||!FullChatModelScan.ids(isolated.blockNotes.get(1)).contains(endId)))defects.add("isolated control: individual block lost expected fact");
+                        if(isolated.mergeStepsWithLostRefs>isolated.mergeFallbacks)defects.add("isolated control: unrecovered citation loss");
+                        if(!FullChatModelScan.ids(cross.notes).equals(FullChatModelScan.ids(isolated.notes)))defects.add("isolated control: changed source coverage");
+                        // A canceled production scan must not initialize another engine.
+                        try{
+                            Class.forName("org.openarchive.telegram.LocalLlmRuntime")
+                                .getMethod("generateFull",String.class,String.class,String.class,AtomicBoolean.class,FullChatModelScan.Progress.class)
+                                .invoke(null,model.getAbsolutePath(),context.getDatabasePath(DeepChatContext.dbName(multiKey)).getAbsolutePath(),
+                                    "Проверка отмены",new AtomicBoolean(true),(FullChatModelScan.Progress)(rows,total,blocks)->{});
+                            fail("Pre-canceled Gemma scan must not proceed");
+                        }catch(java.lang.reflect.InvocationTargetException expected){
+                            assertTrue("Expected cancellation, not native failure",expected.getCause() instanceof InterruptedException);
+                        }
                     }
                     assertEquals("Native multi-block scan must not modify archive",3,multi.totalMessages());
                 }finally{multi.close();context.deleteDatabase(DeepChatContext.dbName(multiKey));}
