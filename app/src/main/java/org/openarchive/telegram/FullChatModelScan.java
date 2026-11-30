@@ -32,12 +32,21 @@ final class FullChatModelScan {
         }
         void flush()throws Exception{if(block.length()==0)return;sink.accept(block.toString());block.setLength(0);}
     }
-    static final int LOGICAL_BLOCK=10000, MAX_VISIBLE_NOTES=1000;
+    static final int LOGICAL_BLOCK=10000, MAX_VISIBLE_NOTES=1000, MAX_SOURCE_PREVIEWS=128;
     static final class Report {
         long rows,total,blocks,passes,chars,totalChars,mergeStepsWithLostRefs,mergeFallbacks;boolean complete,unverified;
         String notes="";
         final List<String> blockNotes=new ArrayList<>();
         final List<DeepChatContext.Source> sources=new ArrayList<>();
+        final Set<Long> independentRefs=new LinkedHashSet<>();
+        boolean sourceLimitReached;
+        void rememberRefs(String note){
+            for(long id:ids(note)){
+                if(independentRefs.contains(id))continue;
+                if(independentRefs.size()>=MAX_SOURCE_PREVIEWS){sourceLimitReached=true;break;}
+                independentRefs.add(id);
+            }
+        }
     }
     /** A binary reduction tree: each completed summary contributes to the final
      * result exactly once, with O(log blocks) working memory. Independent block
@@ -174,6 +183,9 @@ final class FullChatModelScan {
         private void flushMicro()throws Exception{
             if(micro.length()==0)return;
             String note=call("Кратко ответь по этим сообщениям.",micro.toString());
+            // Save validated reference IDs before lossy reduction. This is bounded,
+            // preserves original message access, and requires no extra inference.
+            report.rememberRefs(note);
             current.add(note);report.chars+=pendingChars;pendingChars=0;micro.setLength(0);
             progress.update(report.rows,report.total,report.blocks);progress.detail(report.chars,report.totalChars,report.blocks,report.passes);
         }
@@ -217,8 +229,10 @@ final class FullChatModelScan {
             if(!r.complete&&r.notes.isEmpty())r.notes="Итог не сформирован. Завершённые блоки доступны отдельно.";
             Set<Long> refs=ids(r.notes);
             for(String block:r.blockNotes)refs.addAll(ids(block));
+            refs.addAll(r.independentRefs);
+            if(refs.size()>MAX_SOURCE_PREVIEWS)r.sourceLimitReached=true;
             for(Long id:refs){
-                if(r.sources.size()>=32)break;
+                if(r.sources.size()>=MAX_SOURCE_PREVIEWS)break;
                 try(Cursor c=db.rawQuery("SELECT id,author,date_text,body FROM messages WHERE id=?",new String[]{Long.toString(id)})){
                     if(c.moveToFirst())r.sources.add(new DeepChatContext.Source(c.getLong(0),c.getString(1),c.getString(2),c.getString(3)));
                     else r.unverified=true;

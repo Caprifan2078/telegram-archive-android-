@@ -50,6 +50,27 @@ public class Qa02ReadingProgressIsolationTest {
             db.publishStaged(sql);
         }finally{db.close();}
     }
+    private void awaitBoundChat(ActivityScenario<MainActivity> scenario,String key)throws Exception {
+        long deadline=android.os.SystemClock.uptimeMillis()+10000;
+        java.util.concurrent.atomic.AtomicBoolean ready=new java.util.concurrent.atomic.AtomicBoolean();
+        do{
+            scenario.onActivity(a->{
+                try{
+                    LinearLayout list=(LinearLayout)field(a,"list");
+                    java.util.Map<?,?> bound=(java.util.Map<?,?>)field(a,"renderedMessageViews");
+                    boolean valid=key.equals(field(a,"renderedReadingArchive"))&&key.equals(field(a,"activeKey"))&&
+                        !(boolean)field(a,"home")&&"chat".equals(field(a,"screen"));
+                    if(valid)for(int i=0;i<list.getChildCount();i++){
+                        android.view.View row=list.getChildAt(i);
+                        if(row.getTag() instanceof Long&&bound.get(row.getTag())==row&&row.getHeight()>0){ready.set(true);break;}
+                    }
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+            if(ready.get())return;
+            android.os.SystemClock.sleep(100);
+        }while(android.os.SystemClock.uptimeMillis()<deadline);
+        fail("Actual measured message rows were not bound for "+key);
+    }
     @Test public void openingAnotherChatClearsPriorVisibleAnchor()throws Exception {
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String suffix=UUID.randomUUID().toString().replace("-","");
@@ -74,6 +95,7 @@ public class Qa02ReadingProgressIsolationTest {
                         invoke(a,"activateArchive",new Class[]{String.class},keyA);
                     }catch(Exception e){throw new AssertionError(e);}
                 });
+                awaitBoundChat(scenario,keyA);
                 assertNotNull(device.wait(Until.findObject(By.textContains("QA02_"+keyA+"_MESSAGE_")),8000L));
                 scenario.onActivity(a->{
                     try{
@@ -85,6 +107,7 @@ public class Qa02ReadingProgressIsolationTest {
                         assertEquals("Prior chat's pixel offset leaked",0,field(a,"lastVisibleTop"));
                     }catch(Exception e){throw new AssertionError(e);}
                 });
+                awaitBoundChat(scenario,keyB);
                 assertNotNull("Second chat did not render",device.wait(
                     Until.findObject(By.textContains("QA02_"+keyB+"_MESSAGE_")),8000L));
                 scenario.onActivity(a->{

@@ -186,6 +186,7 @@ public final class AnalystBackgroundService extends Service {
                     if(!report.complete&&!j.cancel.get())throw new IOException("Incomplete full scan");
                     if(report.unverified)j.answer+="\nЧасть выводов требует проверки цитат.";
                     if(report.mergeStepsWithLostRefs>0)j.answer+="\nСжатие теряло ссылки на "+report.mergeStepsWithLostRefs+" этапах; исходные конспекты восстановлены на "+report.mergeFallbacks+" из них. Проверь выводы по оригиналам.";
+                    if(report.sourceLimitReached)j.answer+="\nПоказаны до "+FullChatModelScan.MAX_SOURCE_PREVIEWS+" оригинальных источников. Остальные сообщения доступны через поиск по архиву.";
                     j.sources=report.sources;
                 }else{
                     update(j,AnalystWorkPhase.RETRIEVING,"Поиск сообщений",-1);

@@ -45,6 +45,16 @@ public class MediaUpgradeRegressionTest {
             assertTrue(migrated.isFavorite(1));
         } finally {migrated.close();context.deleteDatabase(filename);}
     }
+    private static void collectChoiceLabels(android.view.View node,java.util.List<String> labels){
+        if(node instanceof android.widget.TextView&&FontDialog.CHOICE_LABEL_TAG.equals(node.getTag())){
+            assertTrue("Choice text must be actionable",node.isClickable());
+            labels.add(((android.widget.TextView)node).getText().toString());
+        }
+        if(node instanceof android.view.ViewGroup){
+            android.view.ViewGroup group=(android.view.ViewGroup)node;
+            for(int i=0;i<group.getChildCount();i++)collectChoiceLabels(group.getChildAt(i),labels);
+        }
+    }
     @Test public void attachmentActionsHaveNoDuplicateOpenOrDownloadOptions()throws Exception{
         try(androidx.test.core.app.ActivityScenario<MainActivity> scenario=androidx.test.core.app.ActivityScenario.launch(MainActivity.class)){
             for(String[] fixture:new String[][]{{"file","files/test.pdf"},{"image","photos/test.jpg"},{"round","round_video/test.mp4"}}){
@@ -56,9 +66,9 @@ public class MediaUpgradeRegressionTest {
                         java.lang.reflect.Method method=MainActivity.class.getDeclaredMethod("mediaActions",MessageDb.Attachment.class);
                         method.setAccessible(true);dialog=(android.app.AlertDialog)method.invoke(activity,attachment);
                         assertTrue(dialog.isShowing());
-                        android.widget.ListAdapter adapter=dialog.getListView().getAdapter();
+                        assertNull("Do not regress to the native grey list",dialog.getListView());
                         java.util.List<String> labels=new java.util.ArrayList<>();
-                        for(int n=0;n<adapter.getCount();n++)labels.add(String.valueOf(adapter.getItem(n)));
+                        collectChoiceLabels(dialog.getWindow().getDecorView(),labels);
                         assertEquals("Exactly one Downloads action",1,java.util.Collections.frequency(labels,"Сохранить в Загрузки"));
                         assertEquals("No repeated labels",labels.size(),new java.util.HashSet<>(labels).size());
                         assertFalse(labels.contains("Открыть полностью"));

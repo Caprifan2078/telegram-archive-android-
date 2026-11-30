@@ -34,6 +34,7 @@ final class FontDialog extends Dialog {
         android.app.DatePickerDialog picker=new android.app.DatePickerDialog(c,Builder.themeFor(c),listener,year,month,day);
         picker.show();decorate(picker);
     }
+    static final String CHOICE_LABEL_TAG="archive-choice-label";
     static final class Builder extends AlertDialog.Builder {
         private final Context context;
         private AlertDialog activeDialog;
@@ -78,13 +79,16 @@ final class FontDialog extends Dialog {
                 }else{
                     TextView title=new TextView(context);title.setText(items[i]);title.setTextColor(palette.text);title.setTextSize(15);
                     title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));title.setGravity(Gravity.CENTER_VERTICAL);
-                    title.setMaxLines(3);title.setEllipsize(TextUtils.TruncateAt.END);row.addView(title,new LinearLayout.LayoutParams(0,-2,1f));
+                    title.setMaxLines(3);title.setEllipsize(TextUtils.TruncateAt.END);title.setTag(CHOICE_LABEL_TAG);row.addView(title,new LinearLayout.LayoutParams(0,-2,1f));
                     TextView marker=new TextView(context);marker.setGravity(Gravity.CENTER);marker.setTextSize(mode==1?18:22);
                     if(mode==1){marker.setText(selected[0]==i?"●":"○");marker.setTextColor(selected[0]==i?palette.accent:palette.muted);indicators.add(marker);choiceRows.add(row);}
                     else{marker.setText("›");marker.setTextColor(palette.accent);}
                     LinearLayout.LayoutParams markerParams=new LinearLayout.LayoutParams(dp(26),dp(32));markerParams.leftMargin=dp(8);row.addView(marker,markerParams);
                     if(mode==1)row.setOnClickListener(v->{selected[0]=index;for(int n=0;n<choiceRows.size();n++){boolean active=n==selected[0];choiceRows.get(n).setBackground(ViewerUi.control(context,active?palette.chip:palette.surface,14,palette.light));indicators.get(n).setText(active?"●":"○");indicators.get(n).setTextColor(active?palette.accent:palette.muted);}if(single!=null&&activeDialog!=null)single.onClick(activeDialog,index);});
                     else row.setOnClickListener(v->{AlertDialog dialog=activeDialog;if(single!=null&&dialog!=null)single.onClick(dialog,index);if(dialog!=null&&dialog.isShowing())dialog.dismiss();});
+                    // Accessibility and direct text taps must dispatch exactly the same action.
+                    title.setOnClickListener(v->row.performClick());
+                    marker.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 }
             }
             super.setView(root);

@@ -44,6 +44,39 @@ public class FullChatModelScanIntegrationTest {
             assertEquals(3,report.sources.size());assertEquals(3,db.totalMessages());
         }finally{db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));}
     }
+    @Test public void halfMillionCharactersRetainEvidenceFromThreeParticipantsBeforeLossyMerge()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="qa_500k_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(ctx,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            String[] names={"Анна","Борис","Вера"};
+            String body=String.join("",Collections.nCopies(5000,"я"));
+            long first=0,last=0;
+            for(int i=0;i<100;i++){
+                long id=db.stage(sql,names[i%3],"2026-01-01",body,null,"");
+                if(i==0)first=id;last=id;
+            }
+            db.publishStaged(sql);
+            FullChatModelScan.Report report=FullChatModelScan.read(ctx.getDatabasePath(DeepChatContext.dbName(key)),"Какие участники?",false,new AtomicBoolean(),p->{
+                // Deliberately lossy deterministic reduction. The raw-message
+                // reference ledger must survive even if a merge retains one ID.
+                Set<Long> refs=FullChatModelScan.ids(p);
+                return refs.isEmpty()?"НЕТ":"[#"+refs.iterator().next()+"]";
+            },(a,b,c)->{});
+            assertTrue(report.complete);
+            assertEquals(500000,report.chars);assertEquals(100,report.rows);
+            assertEquals(50,report.blocks);
+            assertEquals(100,report.independentRefs.size());
+            assertEquals(100,report.sources.size());
+            assertFalse(report.sourceLimitReached);
+            final long initial=first,ending=last;
+            assertTrue(report.sources.stream().anyMatch(x->x.id==initial&&x.author.equals("Анна")));
+            assertTrue(report.sources.stream().anyMatch(x->x.id==ending&&x.author.equals("Анна")));
+            for(String name:names)assertTrue(report.sources.stream().anyMatch(x->x.author.equals(name)));
+            assertEquals(100,db.totalMessages());
+        }finally{db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));}
+    }
     @Test public void embeddedNulAndEmojiDoNotTruncateFullScanOrCharacterCount()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="qa_unicode_"+UUID.randomUUID().toString().replace("-","");

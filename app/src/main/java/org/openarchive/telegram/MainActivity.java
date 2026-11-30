@@ -1407,6 +1407,8 @@ public class MainActivity extends Activity {
         if(mediaFastLabel!=null)mediaFastLabel.setVisibility(View.GONE);
     }
     private void renderHome(){
+        handler.removeCallbacks(deferredReadingSave);
+        renderedReadingArchive="";renderedMessageViews.clear();
         hideGalleryOverlay();
         if(scroll!=null)scroll.setVisibility(View.VISIBLE);
         list.setBackgroundColor(BG);
@@ -2481,7 +2483,7 @@ public class MainActivity extends Activity {
         long lastRenderedId=-1;int lastRenderedTop=0;
         for(int i=0;i<list.getChildCount();i++){
             View v=list.getChildAt(i);Object tag=v.getTag();
-            if(!(tag instanceof Long))continue;
+            if(!(tag instanceof Long)||renderedMessageViews.get((Long)tag)!=v)continue;
             lastRenderedId=(Long)tag;lastRenderedTop=v.getTop()-y;
             if(v.getBottom()>probe){visibleId=(Long)tag;visibleTop=v.getTop()-y;break;}
         }
@@ -2624,6 +2626,7 @@ public class MainActivity extends Activity {
     /** Direct jump from grouped timeline avoids the old chat's saved-scroll restoration. */
     /** Remove all old archive content before a potentially slow reading-anchor lookup. */
     private void clearArchiveTransition(){
+        handler.removeCallbacks(deferredReadingSave);
         list.animate().cancel();list.setAlpha(1f);list.setTranslationY(0f);
         list.removeAllViews();list.setTag(null);renderedMessageViews.clear();renderedReadingArchive="";
         list.setBackgroundColor(BG);scroll.scrollTo(0,0);
