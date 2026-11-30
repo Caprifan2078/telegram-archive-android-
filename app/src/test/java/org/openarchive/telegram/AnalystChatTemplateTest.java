@@ -31,4 +31,23 @@ public class AnalystChatTemplateTest {
         String original="[#19] Русский текст 😀\nЧто произошло?";
         assertEquals(original+"\n/no_think",AnalystChatTemplate.finalOnly(original));
     }
+    @Test public void attributionContractPreservesOriginalTextAndIsIdempotent(){
+        String original="[#37] Мария: Я отправила письмо.\nКто автор?";
+        String prepared=AnalystChatTemplate.attributed(original);
+        assertTrue(prepared.startsWith(original+"\n"));
+        assertTrue(prepared.contains("одной и той же реплике"));
+        assertEquals(prepared,AnalystChatTemplate.attributed(prepared));
+        assertEquals("Привет!",AnalystChatTemplate.attributed("Привет!"));
+    }
+    @Test public void qwen2AdapterHandlesTextAndSequence(){
+        assertTrue(AnalystChatTemplate.QWEN2_TEXT.contains("message.content is string"));
+        assertTrue(AnalystChatTemplate.QWEN2_TEXT.contains("part.text"));
+        assertTrue(AnalystChatTemplate.QWEN2_TEXT.contains("<|im_end|>"));
+    }
+    @Test public void lfmProbeIsRestrictedToTwoExactNames(){
+        assertTrue(AnalystChatTemplate.lfmMemoryProbe("analyst-lfm12int4probe.litertlm"));
+        assertTrue(AnalystChatTemplate.lfmMemoryProbe("analyst-lfm12int8probe.litertlm"));
+        assertFalse(AnalystChatTemplate.lfmMemoryProbe("analyst-lfm2526.litertlm"));
+        assertFalse(AnalystChatTemplate.lfmMemoryProbe(null));
+    }
 }
