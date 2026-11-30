@@ -11,6 +11,7 @@ case "${1:-}" in
   recovery) classes=(PortableRestoreRegressionTest RestoreRecoveryTest ImportRollbackRegressionTest DuplicateTelegramIdSafetyTest) ;;
   viewer) classes=(SearchLifecycleRegressionTest PerformanceRegressionTest) ;;
   documents) classes=(AttachmentPreviewScreenTest) ;;
+  analyst_stress) classes=(AnalystLoadStressTest PerformanceRegressionTest SearchLifecycleRegressionTest) ;;
   analytics) classes=(DeepChatContextIntegrationTest FullChatModelScanIntegrationTest ChatQuestionAnalystIntegrationTest RelationshipScanIntegrationTest DeepAnalystOfflineUiTest AnalystBackgroundSearchUiTest MediaVisionInputTest AnalyticsIntegrationTest AnalyticsSectionNavigationRegressionTest LightAnalyticsVisualTest TrendsIntegrationTest RelationshipAnalyticsExplanationUiTest RelationshipPaginationRegressionTest) ;;
   archive_deep) classes=(ArchiveIntegrationTest ArchivePreviewIntegrationTest LargeHtmlImportRegressionTest MultipleChatArchiveRegressionTest QaStandaloneHtmlImportRegressionTest RealTelegramExportStructureRegressionTest ZipFooterIntegrityRegressionTest) ;;
   media_export) classes=(ExportMediaFilenameRegressionTest MediaSaveIntegrationTest MediaAssetsRegressionTest MediaClassifierTest MediaGridResponsiveAndroidTest MediaTabsIsolationTest MissingMediaPlaybackRegressionTest OpusSeekDiagnosticTest TgsRenderingIntegrationTest) ;;
