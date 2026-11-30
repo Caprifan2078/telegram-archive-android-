@@ -193,7 +193,7 @@ public final class DeepAnalystActivity extends Activity {
         ask.setOnClickListener(v->analyze());
         scan.setOnClickListener(v->scanBehavior());
         full.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Полный проход нейросети?")
-            .setMessage("Весь текст будет прочитан блоками по 10 000 знаков. Каждый блок получит свой конспект, затем модель объединит выводы. На слабой модели блок делится на мелкие порции. Это может занять часы. Можно уйти с экрана или отменить задачу. Проверяй выводы по цитатам.")
+            .setMessage("Весь текст будет прочитан блоками до 10 000 знаков или 256 фрагментов. Каждый блок получит свой конспект, затем модель объединит выводы. На слабой модели блок делится на мелкие порции. Это может занять часы. Можно уйти с экрана или отменить задачу. Проверяй выводы по цитатам.")
             .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,n)->scanWithModel()).show());
         stop.setOnClickListener(v->{taskCancel.set(true);stop.setEnabled(false);status.setText("Отмена запрошена…");});
         download.setOnClickListener(v->{
@@ -317,7 +317,7 @@ public final class DeepAnalystActivity extends Activity {
                 long chars=archiveCharacters(archive);
                 if(compareArchive!=null)chars+=archiveCharacters(compareArchive);
                 final long count=chars;
-                runOnUiThread(()->{if(!stopped.get()){archiveChars=count;archiveScope.setText("Текст переписки: "+AnalystTextScope.number(count)+" знаков · "+AnalystTextScope.number(count==0?0:1+(count-1)/FullChatModelScan.LOGICAL_BLOCK)+" блоков по 10 000 · медиа отдельно");if(!busy){applyAutomatic(false);refresh();}}});
+                runOnUiThread(()->{if(!stopped.get()){archiveChars=count;archiveScope.setText("Текст переписки: "+AnalystTextScope.number(count)+" знаков · "+AnalystTextScope.number(count==0?0:1+(count-1)/FullChatModelScan.LOGICAL_BLOCK)+" блоков по объёму текста (оценка) · медиа отдельно");if(!busy){applyAutomatic(false);refresh();}}});
             }catch(Exception ignored){runOnUiThread(()->{if(!stopped.get())archiveScope.setText("Объём текста не определён");});}
         });
     }
