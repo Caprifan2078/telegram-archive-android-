@@ -31,6 +31,28 @@ public class DeepAnalystOfflineUiTest {
             UiObject2 answer=device.wait(Until.findObject(By.text("Подборка источников · без нейросети")),10000);
             assertNotNull("Results must be revealed without scrolling through model settings",answer);
             assertTrue(answer.getVisibleBounds().height()>0);
+            UiObject2 browser=device.findObject(By.textStartsWith("Все источники · "));
+            if(browser==null){
+                new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(new UiSelector().textStartsWith("Все источники · "));
+                browser=device.wait(Until.findObject(By.textStartsWith("Все источники · ")),5000);
+            }
+            assertNotNull("Offline results must expose the source navigator",browser);
+            browser.click();
+            UiObject2 filter=device.wait(Until.findObject(By.text("Найти в источниках")),5000);
+            assertNotNull("Source filter must be usable in the actual dialog",filter);
+            UiObject2 field=device.wait(Until.findObject(By.clazz("android.widget.EditText").text("Текст, автор, дата или #ID")),3000);
+            if(field==null)field=device.wait(Until.findObject(By.clazz("android.widget.EditText")),3000);
+            assertNotNull("Source filter query missing",field);
+            field.setText("#999999999999");
+            filter.click();
+            assertNotNull("Unknown source ID must yield no matches",device.wait(Until.findObject(By.textStartsWith("Совпадений нет · всего ")),5000));
+            field.setText("");
+            filter=device.wait(Until.findObject(By.text("Найти в источниках")),3000);
+            assertNotNull(filter);filter.click();
+            assertTrue("Clearing the source filter must restore matches",device.wait(Until.gone(By.textStartsWith("Совпадений нет · всего ")),5000));
+            UiObject2 close=device.wait(Until.findObject(By.text("Закрыть")),5000);
+            assertNotNull(close);close.click();
+
         }finally{
             device.pressBack();
             device.wait(Until.gone(By.text("Взаимоотношения")),5000);
