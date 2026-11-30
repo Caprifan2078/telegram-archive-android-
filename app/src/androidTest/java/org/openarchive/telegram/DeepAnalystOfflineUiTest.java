@@ -11,7 +11,7 @@ import static org.junit.Assert.*;
 
 /** Tests the actual separate-process screen with no private archive or downloaded model. */
 public class DeepAnalystOfflineUiTest {
-    @Test public void relationshipQuestionsAndEvidenceWorkWithoutDownloadedModel(){
+    @Test public void relationshipQuestionsAndEvidenceWorkWithoutDownloadedModel() throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
         String key="analyst_ui_"+UUID.randomUUID().toString().replace("-","");
