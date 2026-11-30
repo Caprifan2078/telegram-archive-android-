@@ -520,9 +520,11 @@ public final class DeepAnalystActivity extends Activity {
     private void scanBehavior(){
         if(busy||AnalystBackgroundService.running())return;busy("Сканирую всю переписку…");results.removeAllViews();
         worker.execute(()->{
+            AnalystProgressThrottle throttle=new AnalystProgressThrottle();
             try{
                 BehaviorScan.Report report=BehaviorScan.read(getDatabasePath(DeepChatContext.dbName(archive)),taskCancel,
-                    n->runOnUiThread(()->{if(!stopped.get())status.setText("Проверено сообщений: "+n);}));
+                    n->{if(!stopped.get()&&!taskCancel.get()&&throttle.allow(android.os.SystemClock.elapsedRealtime()))
+                        runOnUiThread(()->{if(!stopped.get()&&!taskCancel.get()&&busy)status.setText("Проверено сообщений: "+n);});});
                 runOnUiThread(()->{
                     if(stopped.get())return;busy=false;refresh();
                     results.addView(text("Разбор формулировок · "+(report.complete?"полный проход":"неполный проход"),18));
@@ -707,9 +709,11 @@ public final class DeepAnalystActivity extends Activity {
         if(busy||AnalystBackgroundService.running())return;
         busy("Сканирую весь архив…");results.removeAllViews();
         worker.execute(()->{
+            AnalystProgressThrottle throttle=new AnalystProgressThrottle();
             try{
                 RelationshipScan.Report report=RelationshipScan.read(getDatabasePath(DeepChatContext.dbName(archive)),taskCancel,
-                    n->runOnUiThread(()->{if(!stopped.get()&&!taskCancel.get())status.setText("Проверено сообщений: "+n);}));
+                    n->{if(!stopped.get()&&!taskCancel.get()&&throttle.allow(android.os.SystemClock.elapsedRealtime()))
+                        runOnUiThread(()->{if(!stopped.get()&&!taskCancel.get()&&busy)status.setText("Проверено сообщений: "+n);});});
                 runOnUiThread(()->{
                     if(stopped.get())return;busy=false;refresh();
                     if(!report.complete||taskCancel.get()){status.setText("Сканирование отменено.");return;}
