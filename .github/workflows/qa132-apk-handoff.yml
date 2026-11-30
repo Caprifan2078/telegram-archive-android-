@@ -1,0 +1,39 @@
+name: QA132 APK handoff
+on:
+  push:
+    branches: [qa/qa132-apk-handoff-20261201]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Build QA132 with unchanged application sources
+        run: gradle --no-daemon --max-workers=2 assembleProtectedArchiveQa testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true
+      - name: Verify installable package
+        run: |
+          set -euo pipefail
+          mkdir -p handoff
+          cp app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk handoff/Telegram-Archive-Viewer-0.52-QA132.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs handoff/Telegram-Archive-Viewer-0.52-QA132.apk | tee handoff/signature.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging handoff/Telegram-Archive-Viewer-0.52-QA132.apk > handoff/package.txt
+          (cd handoff && sha256sum Telegram-Archive-Viewer-0.52-QA132.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-Archive-Viewer-0.52-QA132
+          path: handoff/
+          retention-days: 7
+          if-no-files-found: error
