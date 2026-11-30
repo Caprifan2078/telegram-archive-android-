@@ -2545,7 +2545,8 @@ public class MainActivity extends Activity {
 
         if(floatingPanel!=null){
             // Auto-floating is reversible; a manually opened bubble stays where it is.
-            if(!autoFloating||autoFloatSourceHolder==null||!autoFloatSourceHolder.isAttachedToWindow())return;
+            if(!autoFloating||autoFloatSourceHolder==null||!autoFloatSourceHolder.isAttachedToWindow()||player==null)return;
+            try{if(player.getDuration()<=0)return;}catch(RuntimeException notReady){return;}
             int[] tile=new int[2];
             autoFloatSourceHolder.getLocationOnScreen(tile);
             if(!RoundPlaybackTarget.isMostlyVisible(tile[1],
@@ -3721,7 +3722,7 @@ public class MainActivity extends Activity {
         if(!"chat".equals(screen)&&list!=null)
             list.setPadding(px(3),px(6),px(3),px(14)); // do not inherit long-chat scrubber gutter
         // Floating video is chat-only; never leave a detached grey surface over other pages.
-        if((home||!"chat".equals(screen))&&floatingPanel!=null)closeFloatingRound();
+        if((home||!"chat".equals(screen)||!activeKey.equals(roundPlaybackArchive))&&floatingPanel!=null)closeFloatingRound();
         if(mediaRecycler!=null){
             boolean showingGallery="media".equals(screen)&&!home;
             mediaRecycler.setVisibility(showingGallery?View.VISIBLE:View.GONE);
@@ -6600,7 +6601,7 @@ public class MainActivity extends Activity {
         file.setOnLongClickListener(v->{mediaActions(a);return true;});return file;
     }
     private String filename(String path){int p=path.lastIndexOf('/');return p<0?path:path.substring(p+1);}
-    /** Tap: expand and play in-chat; tap again: pause/resume. Drag the bar to seek. */
+    /** Tap to play/pause; drag the active circular timeline to seek. */
     private View circle(MessageDb.Attachment a,int size,boolean chatCircle){
         FrameLayout holder=new FrameLayout(this);holder.setBackground(shape(0xff31526c,100));
         holder.setOutlineProvider(new ViewOutlineProvider(){
@@ -6649,6 +6650,7 @@ public class MainActivity extends Activity {
             }
         });
         holder.setTag(controls);
+        holder.setContentDescription("Видеосообщение · нажми для воспроизведения или паузы");
         holder.setOnClickListener(v->{
             if(chatCircle){
                 int max=(int)(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density)-105;
@@ -7070,6 +7072,9 @@ public class MainActivity extends Activity {
         resolveMedia(path,success,null);
     }
     private void resolveMedia(String path,java.util.function.Consumer<Uri> success,Runnable onMissing){
+        resolveMedia(path,success,onMissing,false);
+    }
+    private void resolveMedia(String path,java.util.function.Consumer<Uri> success,Runnable onMissing,boolean keepRoundAcrossChatRebuild){
         if(folder==null){
             toast("Сначала выбери папку с экспортом");
             if(onMissing!=null)handler.post(onMissing);
@@ -7085,7 +7090,7 @@ public class MainActivity extends Activity {
                 // A slow SAF provider must never open media from a previously
                 // selected chat after navigation or player closure.
                 if(isFinishing()||isDestroyed()||!MediaRequestGuard.isCurrent(requestedArchive,activeKey,
-                        requestedLoad,loadToken,requestedPlayback,playbackGeneration))return;
+                        requestedLoad,keepRoundAcrossChatRebuild&&!home&&"chat".equals(screen)?requestedLoad:loadToken,requestedPlayback,playbackGeneration))return;
                 if(uri==null){
                     status.setText("Файл не найден: "+path);
                     toast("Медиа не найдено в выбранной папке");
@@ -7370,7 +7375,7 @@ public class MainActivity extends Activity {
         }
         playingPath="";roundPlaybackArchive="";
     }
-    /** TextureView lets Android crop video to a true circle while the SeekBar remains outside it. */
+    /** TextureView crops video to a true circle; the seek ring stays above the surface. */
     private void startInlineRound(String path,FrameLayout holder,ImageView poster,TextView overlay){
         startInlineRound(path,holder,poster,overlay,0);
     }
@@ -7527,7 +7532,7 @@ public class MainActivity extends Activity {
                 overlay.setTextSize(14);
                 overlay.setVisibility(View.VISIBLE);
             }
-        });
+        },true);
     }
     private void startAudio(String path,TextView play,TextView timer){startAudio(path,play,timer,null);}
     private void startAudio(String path,TextView play,TextView timer,SeekBar voiceSeek){
