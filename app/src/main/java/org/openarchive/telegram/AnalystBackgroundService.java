@@ -137,6 +137,20 @@ public final class AnalystBackgroundService extends Service {
             if(p!=null&&p.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE){stopForHeat(j);throw new InterruptedException();}
         }
     }
+    private void verifyModel(Job j,File model)throws Exception{
+        check(j);
+        update(j,AnalystWorkPhase.VERIFYING,"Проверка модели",-1);
+        if(!AnalystModelCatalog.installed(model,j.model))throw new IOException("Missing model");
+        ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
+        getSystemService(ActivityManager.class).getMemoryInfo(info);
+        if(!new AnalystDeviceFit(info.availMem,info.totalMem,info.lowMemory).fits(j.model,model))
+            throw new IOException("Insufficient memory");
+        if(j.model!=AnalystModelCatalog.CUSTOM){
+            AnalystModelCatalog.Model spec=AnalystModelCatalog.MODELS[j.model];
+            if(!AnalystModelDownload.matches(model,spec.size,spec.sha,j.cancel))throw new IOException("Invalid model");
+        }
+        check(j);
+    }
     private void execute(Job j){
         try{
             check(j);
@@ -149,18 +163,8 @@ public final class AnalystBackgroundService extends Service {
             }else{
                 File db=getDatabasePath(DeepChatContext.dbName(j.archive));
                 if(!db.isFile())throw new IOException("Missing archive");
-                if(!SEARCH.equals(j.kind)){
-                    update(j,AnalystWorkPhase.VERIFYING,"Проверка модели",-1);
-                    if(!AnalystModelCatalog.installed(model,j.model))throw new IOException("Missing model");
-                    ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
-                    getSystemService(ActivityManager.class).getMemoryInfo(info);
-                    if(!new AnalystDeviceFit(info.availMem,info.totalMem,info.lowMemory).fits(j.model,model))
-                        throw new IOException("Insufficient memory");
-                    if(j.model!=AnalystModelCatalog.CUSTOM){
-                        AnalystModelCatalog.Model spec=AnalystModelCatalog.MODELS[j.model];
-                        if(!AnalystModelDownload.matches(model,spec.size,spec.sha,j.cancel))throw new IOException("Invalid model");
-                    }
-                }
+                // Full scan always needs verified weights. A question without evidence does not.
+                if(FULL.equals(j.kind))verifyModel(j,model);
                 if(FULL.equals(j.kind)){
                     update(j,AnalystWorkPhase.SCANNING,"Начинаю чтение всего чата",-1);
                     Class<?> runtime=Class.forName("org.openarchive.telegram.LocalLlmRuntime");
@@ -198,6 +202,9 @@ public final class AnalystBackgroundService extends Service {
                     if(SEARCH.equals(j.kind))j.answer="Найденные сообщения · без нейросети";
                     else if(!context.hasTopicEvidence||context.sources.isEmpty())j.answer="Недостаточно подходящих сообщений. ИИ не запускался.";
                     else{
+                        check(j);
+                        verifyModel(j,model);
+                        check(j);
                         String prompt=AnalystModelCatalog.shortContext(j.model)?context.compactPrompt(j.question,dual!=null):dual==null?context.prompt(j.question):dual.prompt(j.question);
                         update(j,AnalystWorkPhase.INFERENCE,"Локальная нейросеть отвечает",-1);
                         String response=(String)Class.forName("org.openarchive.telegram.LocalLlmRuntime").getMethod("generate",String.class,String.class,AtomicBoolean.class)
