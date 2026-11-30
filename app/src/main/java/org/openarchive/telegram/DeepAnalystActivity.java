@@ -58,7 +58,8 @@ public final class DeepAnalystActivity extends Activity {
     private ViewerPalette palette;
     private boolean busy;
     private boolean modelOptionsOpen, advancedOpen;
-    private Button modelOptions,advanced,evidenceOnly;
+    private Button modelOptions,advanced,evidenceOnly,historyButton;
+    private AnalystSessionHistory sessionHistory;
     private TextView modelState,archiveScope;
     private volatile long archiveChars=-1;
     private boolean autoModel,autoExperimental;
@@ -88,6 +89,7 @@ public final class DeepAnalystActivity extends Activity {
             try{if(archive.equals(compareArchive)||!getDatabasePath(DeepChatContext.dbName(compareArchive)).isFile()){finish();return;}}
             catch(IllegalArgumentException bad){finish();return;}
         }
+        sessionHistory=new AnalystSessionHistory(archive,compareArchive);
         android.content.SharedPreferences prefs=getSharedPreferences(MODEL_PREFS,MODE_PRIVATE);
         selectedModel=AnalystModelCatalog.initialSelection(prefs.getString("selected_key",null),
             prefs.getInt("selected",-1),AnalystModelCatalog.file(getNoBackupFilesDir(),AnalystModelCatalog.CUSTOM).isFile());
@@ -167,6 +169,8 @@ public final class DeepAnalystActivity extends Activity {
             public void onChildViewAdded(android.view.View parent,android.view.View child){update();}
             public void onChildViewRemoved(android.view.View parent,android.view.View child){update();}
         });panel.addView(results);
+        historyButton=button("История анализа");historyButton.setVisibility(android.view.View.GONE);
+        panel.addView(historyButton);historyButton.setOnClickListener(v->showSessionHistory());
         LinearLayout.LayoutParams modelParams=new LinearLayout.LayoutParams(-1,-2);modelParams.topMargin=dp(12);modelParams.bottomMargin=dp(8);
         panel.addView(modelCard,modelParams);
         advanced=button("Дополнительный анализ  ›");panel.addView(advanced);
@@ -366,11 +370,14 @@ public final class DeepAnalystActivity extends Activity {
                     if(answer==null||taskCancel.get()){status.setText("Операция отменена.");return;}
                     results.addView(text(parsed.kind==ChatQuestionAnalyst.Kind.INSULT_PHRASES||parsed.kind==ChatQuestionAnalyst.Kind.APOLOGY_PHRASES||parsed.kind==ChatQuestionAnalyst.Kind.CONFLICT_PHRASES?"Совпадения формулировок · без нейросети":"Точный расчёт по архиву · без нейросети",18));revealResults();
                     results.addView(text(answer.text,15));
+                    java.util.List<DeepChatContext.Source> historySources=new java.util.ArrayList<>();
                     for(ChatQuestionAnalyst.Evidence src:answer.sources){
                         Button link=button(src.author+" · "+src.date+"\n"+src.excerpt);
                         link.setAllCaps(false);results.addView(link);
                         link.setOnClickListener(v->{setResult(RESULT_OK,new Intent().putExtra("archive",archive).putExtra("message",src.id));finish();});
+                        historySources.add(new DeepChatContext.Source(src.id,src.author,src.date,src.excerpt));
                     }
+                    rememberAnalysis(q,"Расчёт без ИИ",answer.text,historySources,java.util.Collections.emptyMap(),false);
                 });
             }catch(Exception failure){runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();
                 status.setText(taskCancel.get()?"Операция отменена.":"Не удалось прочитать переписку.");});}
@@ -453,8 +460,60 @@ public final class DeepAnalystActivity extends Activity {
         }
         appendSourcePreview(j.sources,FullChatModelScan.ids(j.answer),j.links,!AnalystBackgroundService.SEARCH.equals(j.kind));
         if(j.success&&!j.sources.isEmpty())appendFollowup(j.archive,j.compare,j.question);
+        if(j.success)rememberAnalysis(j.question,"Фоновый анализ",j.answer,j.sources,j.links,
+            !AnalystBackgroundService.SEARCH.equals(j.kind));
         revealResults();
         return false;
+    }
+    private void rememberAnalysis(String q,String title,String answer,java.util.List<DeepChatContext.Source> sources,
+            java.util.Map<Long,DualAnalystContext.Link> links,boolean modelAnswer){
+        if(sessionHistory==null||historyButton==null)return;
+        if(sessionHistory.add(archive,compareArchive,q,title,answer,sources,links,modelAnswer))refreshHistoryButton();
+    }
+    private void refreshHistoryButton(){
+        int count=sessionHistory.snapshot(archive,compareArchive).size();
+        historyButton.setText("История анализа · "+count+"  ›");
+        historyButton.setVisibility(count==0?android.view.View.GONE:android.view.View.VISIBLE);
+    }
+    private void showSessionHistory(){
+        if(isFinishing()||isDestroyed()||sessionHistory==null)return;
+        java.util.List<AnalystSessionHistory.Entry> entries=sessionHistory.snapshot(archive,compareArchive);
+        if(entries.isEmpty())return;
+        String[] labels=new String[entries.size()];
+        for(int i=0;i<labels.length;i++)labels[i]=entries.get(i).title+"\n"+DeepChatContext.clip(entries.get(i).question,110);
+        android.app.AlertDialog dialog=new FontDialog.Builder(this).setTitle("История текущего сеанса")
+            .setItems(labels,(d,i)->{if(i>=0&&i<entries.size())showHistoryEntry(entries.get(i));})
+            .setNeutralButton("Очистить",(d,n)->{
+                new FontDialog.Builder(this).setTitle("Очистить историю анализа?")
+                    .setMessage("Удалятся только результаты из памяти текущего экрана. Переписка останется без изменений.")
+                    .setNegativeButton("Отмена",null).setPositiveButton("Очистить",(a,b)->{sessionHistory.clear();refreshHistoryButton();}).show();
+            }).setNegativeButton("Закрыть",null).create();
+        dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    private void showHistoryEntry(AnalystSessionHistory.Entry entry){
+        if(isFinishing()||isDestroyed()||!sessionHistory.matches(archive,compareArchive))return;
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));
+        body.addView(text(entry.title,18));
+        TextView prompt=text(entry.question,14);prompt.setTextIsSelectable(true);body.addView(prompt);
+        TextView answer=text(entry.answer,15);answer.setTextIsSelectable(true);body.addView(answer);
+        body.addView(text("История хранится только до закрытия экрана. Ответ не считается новым доказательством.",12));
+        java.util.Set<Long> cited=entry.modelAnswer?FullChatModelScan.ids(entry.answer):java.util.Collections.emptySet();
+        java.util.List<DeepChatContext.Source> ordered=AnalystSourcePages.order(entry.sources,cited,src->src.id);
+        for(int i=0;i<Math.min(4,ordered.size());i++)addSourceButton(body,ordered.get(i),cited,entry.links);
+        if(!ordered.isEmpty()){
+            Button all=button("Все источники · "+ordered.size()+"  ›");body.addView(all);
+            all.setOnClickListener(v->showSourceBrowser(ordered,cited,entry.links));
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        android.app.AlertDialog dialog=new FontDialog.Builder(this).setTitle("Предыдущий результат").setView(scroll)
+            .setNegativeButton("Закрыть",null).setPositiveButton("Вернуть вопрос",(d,n)->{
+                if(!busy&&!AnalystBackgroundService.running()&&sessionHistory.matches(archive,compareArchive)){
+                    question.setText(entry.question);question.setSelection(question.length());
+                    pageScroll.post(()->{if(!isFinishing()&&!isDestroyed())pageScroll.smoothScrollTo(0,0);});
+                }
+            }).create();
+        dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(busy||AnalystBackgroundService.running())dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(false);
     }
     /** A continuation is explicit and editable; it never trusts earlier generated claims. */
     private void appendFollowup(String key,String compare,String previous){
@@ -872,6 +931,7 @@ public final class DeepAnalystActivity extends Activity {
         });
     }
     private void findEvidence(String q){
+        if(busy||AnalystBackgroundService.running()||stopped.get()||q==null||q.trim().isEmpty())return;
         busy("Подбираю источники из локального архива…");results.removeAllViews();
         worker.execute(()->{
             try{
@@ -896,6 +956,8 @@ public final class DeepAnalystActivity extends Activity {
                     appendSourcePreview(context.sources,java.util.Collections.emptySet(),
                         dual==null?java.util.Collections.emptyMap():dual.links,false);
                     if(!context.sources.isEmpty())appendFollowup(archive,compareArchive,q);
+                    rememberAnalysis(q,"Поиск без ИИ",context.method+" · "+context.sources.size()+" выдержек из "+context.total+" сообщений",
+                        context.sources,dual==null?java.util.Collections.emptyMap():dual.links,false);
                 });
             }catch(Exception failure){runOnUiThread(()->{
                 if(stopped.get())return;busy=false;refresh();
@@ -982,7 +1044,10 @@ public final class DeepAnalystActivity extends Activity {
                     if(!unsupported)results.addView(text("Номера существуют в выборке; это не проверка смысла или истинности вывода.",13));
                     if(AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel)))results.addView(text("Экспериментальная модель: может ошибаться в авторстве, даже если номер цитаты существует.",14));
                     if(AnalystModelCatalog.shortContext(selectedModel))results.addView(text("Быстрый режим: до 4 цитат; для подробного анализа выберите Gemma, если хватает памяти. Ответы Qwen могут ошибаться в определении автора.",13));
-                    if(!answer.isEmpty())results.addView(text(DeepChatContext.clip(answer,16000),15));
+                    if(!answer.isEmpty()){
+                        TextView responseText=text(DeepChatContext.clip(answer,16000),15);
+                        responseText.setTextIsSelectable(true);results.addView(responseText);
+                    }
                     long sent=context.sources.stream().filter(src->DeepChatContext.sentSource(prompt,src.id)).count();
                     results.addView(text(context.method+" · "+sent+" выдержек из "+context.total+" сообщений",13));
                     java.util.List<DeepChatContext.Source> sentSources=new java.util.ArrayList<>();
@@ -990,6 +1055,8 @@ public final class DeepAnalystActivity extends Activity {
                         if(DeepChatContext.sentSource(prompt,src.id))sentSources.add(src);
                     appendSourcePreview(sentSources,cited,dual==null?java.util.Collections.emptyMap():dual.links,true);
                     if(!sentSources.isEmpty()&&!answer.isEmpty())appendFollowup(archive,compareArchive,q);
+                    if(!answer.isEmpty())rememberAnalysis(q,unsupported?"Ответ требует проверки":"Ответ модели",answer,
+                        sentSources,dual==null?java.util.Collections.emptyMap():dual.links,true);
                     if(unsupported){
                         Button retry=button("Все найденные источники без ИИ");results.addView(retry);
                         retry.setOnClickListener(v->{if(!busy)findEvidence(q);});

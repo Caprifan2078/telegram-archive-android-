@@ -1,7 +1,7 @@
-name: QA129 long-message evidence regression
+name: QA131 analyst workspace and scan optimization
 on:
   push:
-    branches: [qa/analyst-block-navigation-20261130, qa/calendar-stage-axis-20261130, qa/retrieval-compatibility-20261130, qa/analyst-followup-20261130, qa/long-evidence-excerpt-20261130]
+    branches: [qa/analyst-block-navigation-20261130, qa/calendar-stage-axis-20261130, qa/retrieval-compatibility-20261130, qa/analyst-followup-20261130, qa/long-evidence-excerpt-20261130, qa/analyst-workspace-20261201]
 permissions:
   contents: read
 concurrency:
@@ -64,7 +64,7 @@ jobs:
           ram-size: 8192M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.DeepChatContextIntegrationTest,org.openarchive.telegram.FullChatModelScanIntegrationTest,org.openarchive.telegram.ChronologyHubRegressionTest
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.DeepChatContextIntegrationTest,org.openarchive.telegram.FullChatModelScanIntegrationTest,org.openarchive.telegram.ChronologyHubRegressionTest,org.openarchive.telegram.DeepAnalystOfflineUiTest,org.openarchive.telegram.Qa02ReadingPositionIsolationTest
       - name: Preserve Android reports
         if: always()
         uses: actions/upload-artifact@v4

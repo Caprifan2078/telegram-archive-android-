@@ -3,6 +3,20 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import java.util.*;
 public class FullChatModelScanTest {
+    @Test public void attachmentOnlyHistoryPublishesBoundedBlocks()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        FullChatModelScan.Session session=new FullChatModelScan.Session(report,"Вложения",false,true,new java.util.concurrent.atomic.AtomicBoolean(),
+            p->{Set<Long> refs=FullChatModelScan.ids(p);return refs.isEmpty()?"НЕТ":"[#"+refs.iterator().next()+"]";},(a,b,c)->{});
+        for(int i=1;i<=FullChatModelScan.MAX_BLOCK_FRAGMENTS*2+1;i++)session.add(i,"А","date","");
+        session.finish();
+        assertEquals(0,report.chars);assertEquals(3,report.blocks);assertEquals(3,report.blockNotes.size());
+    }
+    @Test public void fullScanPreservesFollowupWithinSmallBudget(){
+        String topic="а".repeat(300),last="Кто первым предложил встречу?";
+        FullChatModelScan.Session s=new FullChatModelScan.Session(new FullChatModelScan.Report(),topic+"\n"+last,true,
+            new java.util.concurrent.atomic.AtomicBoolean(),p->"НЕТ",(a,b,c)->{});
+        assertTrue(s.question.endsWith(last));assertTrue(s.question.length()<=140);
+    }
     @Test public void longBodiesAreSplitWithoutLosingTextAndBlocksAreBounded()throws Exception{
         List<String> out=new ArrayList<>();FullChatModelScan.Chunks chunks=new FullChatModelScan.Chunks(out::add);
         String raw=String.join("",Collections.nCopies(2500,"я"))+"😀конец";

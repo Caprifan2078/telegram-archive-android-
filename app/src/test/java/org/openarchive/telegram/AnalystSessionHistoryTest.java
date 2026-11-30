@@ -1,0 +1,32 @@
+package org.openarchive.telegram;
+import java.util.*;
+import org.junit.Test;
+import static org.junit.Assert.*;
+public class AnalystSessionHistoryTest {
+    @Test public void orderedScopeAndBoundedHistory(){
+        AnalystSessionHistory h=new AnalystSessionHistory("a","b");
+        assertFalse(h.add("b","a","q","t","answer",Collections.emptyList(),Collections.emptyMap(),true));
+        for(int i=0;i<20;i++)assertTrue(h.add("a","b","Q"+i,"t","answer",Collections.emptyList(),Collections.emptyMap(),false));
+        assertEquals(8,h.snapshot("a","b").size());
+        assertEquals("Q19",h.snapshot("a","b").get(0).question);
+        assertEquals("Q12",h.snapshot("a","b").get(7).question);
+        assertTrue(h.snapshot("a",null).isEmpty());
+        h.clear();assertTrue(h.snapshot("a","b").isEmpty());
+    }
+    @Test public void immutableSourcesKeepOnlyMatchingLinks(){
+        AnalystSessionHistory h=new AnalystSessionHistory("a","b");
+        List<DeepChatContext.Source> sources=new ArrayList<>();
+        sources.add(new DeepChatContext.Source(1,"А","date","body"));
+        Map<Long,DualAnalystContext.Link> links=new HashMap<>();
+        links.put(1L,new DualAnalystContext.Link(1,81,"b","Б"));
+        links.put(2L,new DualAnalystContext.Link(2,82,"a","А"));
+        h.add("a","b","Q","t","а".repeat(20000),sources,links,true);
+        sources.clear();links.clear();
+        AnalystSessionHistory.Entry entry=h.snapshot("a","b").get(0);
+        assertEquals(1,entry.sources.size());assertEquals(1,entry.links.size());
+        assertEquals("b",entry.links.get(1L).archive);
+        assertEquals(81,entry.links.get(1L).messageId);
+        assertTrue(entry.answer.length()<=AnalystSessionHistory.MAX_ANSWER+1);
+        try{entry.sources.clear();fail("Mutable snapshot");}catch(UnsupportedOperationException expected){}
+    }
+}
