@@ -445,8 +445,43 @@ public final class DeepAnalystActivity extends Activity {
             blocks.setOnClickListener(v->showBlockNotes(j,0));
         }
         appendSourcePreview(j.sources,FullChatModelScan.ids(j.answer),j.links,!AnalystBackgroundService.SEARCH.equals(j.kind));
+        if(j.success&&!j.sources.isEmpty())appendFollowup(j.archive,j.compare,j.question);
         revealResults();
         return false;
+    }
+    /** A continuation is explicit and editable; it never trusts earlier generated claims. */
+    private void appendFollowup(String key,String compare,String previous){
+        AnalystFollowup context=new AnalystFollowup(key,compare,previous);
+        if(!context.matches(archive,compareArchive)||context.previous.isEmpty())return;
+        Button follow=button("Уточнить по этой теме  ›");results.addView(follow);
+        follow.setOnClickListener(v->{
+            if(busy||AnalystBackgroundService.running()||isFinishing()||isDestroyed()||!context.matches(archive,compareArchive))return;
+            LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));
+            body.addView(text("Тема предыдущего вопроса. Измени её, если нужно.",13));
+            EditText topic=new EditText(this);ViewerUi.styleInput(topic,palette);
+            topic.setMaxLines(3);topic.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(AnalystFollowup.MAX_CHARS)});
+            topic.setText(context.previous);body.addView(topic,new LinearLayout.LayoutParams(-1,-2));
+            body.addView(text("Что уточнить? Например: кто первым предложил встречу?",13));
+            EditText next=new EditText(this);ViewerUi.styleInput(next,palette);next.setMaxLines(4);
+            next.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(AnalystFollowup.MAX_CHARS)});
+            next.setHint("Уточняющий вопрос");body.addView(next,new LinearLayout.LayoutParams(-1,-2));
+            body.addView(text("Будет составлен новый запрос к тому же архиву. Предыдущий ответ ИИ не используется как доказательство.",12));
+            ScrollView container=new ScrollView(this);container.addView(body);
+            android.app.AlertDialog dialog=new FontDialog.Builder(this).setTitle("Уточнение темы").setView(container)
+                .setNegativeButton("Отмена",null).setPositiveButton("Подготовить вопрос",null).create();
+            if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            dialog.show();
+            if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+                if(busy||AnalystBackgroundService.running()||isFinishing()||isDestroyed()||!context.matches(archive,compareArchive)){dialog.dismiss();return;}
+                try{
+                    String combined=context.compose(archive,compareArchive,topic.getText().toString(),next.getText().toString());
+                    question.setText(combined);question.setSelection(question.length());dialog.dismiss();
+                    question.requestFocus();pageScroll.post(()->{if(!isFinishing()&&!isDestroyed())pageScroll.smoothScrollTo(0,0);});
+                    status.setText("Уточнение готово. Нажми «Спросить» или выбери фоновый анализ.");
+                }catch(IllegalArgumentException invalid){next.setError(invalid.getMessage());}
+            });
+        });
     }
     /** The same bounded source navigator is used in all three analyst modes. */
     private void appendSourcePreview(java.util.List<DeepChatContext.Source> sources,java.util.Set<Long> cited,
@@ -844,6 +879,7 @@ public final class DeepAnalystActivity extends Activity {
                     if(context.sources.isEmpty())results.addView(text("Подходящих сообщений нет.",14));
                     appendSourcePreview(context.sources,java.util.Collections.emptySet(),
                         dual==null?java.util.Collections.emptyMap():dual.links,false);
+                    if(!context.sources.isEmpty())appendFollowup(archive,compareArchive,q);
                 });
             }catch(Exception failure){runOnUiThread(()->{
                 if(stopped.get())return;busy=false;refresh();
@@ -937,6 +973,7 @@ public final class DeepAnalystActivity extends Activity {
                     for(DeepChatContext.Source src:context.sources)
                         if(DeepChatContext.sentSource(prompt,src.id))sentSources.add(src);
                     appendSourcePreview(sentSources,cited,dual==null?java.util.Collections.emptyMap():dual.links,true);
+                    if(!sentSources.isEmpty()&&!answer.isEmpty())appendFollowup(archive,compareArchive,q);
                     if(unsupported){
                         Button retry=button("Все найденные источники без ИИ");results.addView(retry);
                         retry.setOnClickListener(v->{if(!busy)findEvidence(q);});
