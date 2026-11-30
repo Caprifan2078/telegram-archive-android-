@@ -122,8 +122,9 @@ public class DeepChatContextIntegrationTest {
             db.publishStaged(sql);
             DeepChatContext context=DeepChatContext.read(c.getDatabasePath(DeepChatContext.dbName(key)),"ноутбук",new AtomicBoolean());
             final long expected=target;
-            assertTrue("Interior indexed hit must survive common edge matches",
-                context.sources.stream().anyMatch(x->x.id==expected&&x.author.equals("Анна")&&x.body.contains("54000")));
+            assertTrue("Interior indexed hit must survive common edge matches: expected #"+expected+
+                ", got "+context.sources.stream().map(x->Long.toString(x.id)).collect(java.util.stream.Collectors.joining(","))+
+                ", method="+context.method,context.sources.stream().anyMatch(x->x.id==expected&&x.author.equals("Анна")&&x.body.contains("54000")));
             assertTrue(context.method.contains("середины архива"));
             assertTrue("Compact answer must see important middle evidence",
                 DeepChatContext.sentSource(context.compactPrompt("ноутбук",false),expected));

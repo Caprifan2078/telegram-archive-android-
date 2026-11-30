@@ -89,7 +89,7 @@ final class DeepChatContext {
                 collect(db,plan.fts,Math.min(edgeLimit,MAX_DIRECT_HITS-picked.size()),picked,cancelled,false);
                 if(picked.size()<MAX_DIRECT_HITS)collect(db,plan.fts,Math.min(edgeLimit,MAX_DIRECT_HITS-picked.size()),picked,cancelled,true);
                 if(distributed&&!cancelled.get()&&picked.size()<MAX_DIRECT_HITS)
-                    middle.addAll(collectMiddleMatches(db,plan.fts,picked,cancelled));
+                    middle.addAll(collectMiddleMatches(db,plan,picked,cancelled));
                 if(plans.size()==1){
                     int n=0;for(String term:plan.terms){
                         if(cancelled.get()||n++>=7||picked.size()>=MAX_DIRECT_HITS)break;
@@ -229,35 +229,57 @@ final class DeepChatContext {
             }
         }
     }
-    /** Three disjoint interior FTS docid probes, without deep OFFSET or a text scan.
-     * Each returns at most one row. A device without compatible FTS range
-     * constraints retains the ordinary edge matches. */
-    private static List<Long> collectMiddleMatches(SQLiteDatabase db,String match,Map<Long,Source> rows,AtomicBoolean cancel){
+    /** Interior FTS probes. Integer bounds are explicitly typed because Android
+     * rawQuery binds selection arguments as strings. Separate the virtual-table
+     * lookup from the ordinary primary-key lookup to avoid join-plan differences.
+     * A small literal fallback is bounded to 2048 IDs per window, single terms only. */
+    private static List<Long> collectMiddleMatches(SQLiteDatabase db,OfflineSynonymSearch.Plan plan,Map<Long,Source> rows,AtomicBoolean cancel){
         List<Long> added=new ArrayList<>();
         if(cancel.get())return added;
-        try{
-            long first,last;
-            try(Cursor c=db.rawQuery("SELECT MIN(id),MAX(id) FROM messages",null)){
-                if(!c.moveToFirst()||c.isNull(0)||c.isNull(1))return added;
-                first=c.getLong(0);last=c.getLong(1);
+        long first,last;
+        try(Cursor c=db.rawQuery("SELECT MIN(id),MAX(id) FROM messages",null)){
+            if(!c.moveToFirst()||c.isNull(0)||c.isNull(1))return added;
+            first=c.getLong(0);last=c.getLong(1);
+        }
+        if(first<=0||last<=first)return added;
+        long span=last-first;
+        int[] starts={50,25,75},ends={75,50,90};
+        for(int i=0;i<starts.length;i++){
+            if(cancel.get()||rows.size()>=MAX_DIRECT_HITS)break;
+            long lo=first+(span/100)*starts[i]+(span%100)*starts[i]/100;
+            long hi=first+(span/100)*ends[i]+(span%100)*ends[i]/100;
+            if(hi<=lo)continue;
+            String[] args={plan.fts,Long.toString(lo),Long.toString(hi)};
+            long id=0;
+            try(Cursor c=db.rawQuery("SELECT docid FROM messages_fts WHERE messages_fts MATCH ? AND docid>=CAST(? AS INTEGER) AND docid<CAST(? AS INTEGER) ORDER BY docid LIMIT 1",args)){
+                if(!cancel.get()&&c.moveToFirst())id=c.getLong(0);
+            }catch(android.database.sqlite.SQLiteException incompatible){/* use ordinary table bounds below */}
+            if(cancel.get())break;
+            // Keep the range restriction on the INTEGER PRIMARY KEY of the
+            // ordinary messages table if an OEM FTS implementation missed it.
+            if(id<lo||id>=hi){
+                try(Cursor c=db.rawQuery("SELECT m.id FROM messages_fts JOIN messages m ON m.id=messages_fts.docid WHERE m.id>=? AND m.id<? AND messages_fts MATCH ? ORDER BY m.id LIMIT 1",new String[]{args[1],args[2],args[0]})){
+                    if(!cancel.get()&&c.moveToFirst())id=c.getLong(0);
+                }catch(android.database.sqlite.SQLiteException incompatible){/* bounded literal fallback */}
             }
-            if(first<=0||last<=first)return added;
-            long span=last-first;
-            int[] starts={50,25,75},ends={75,50,90};
-            for(int i=0;i<starts.length;i++){
-                if(cancel.get()||rows.size()>=MAX_DIRECT_HITS)break;
-                long lo=first+(span/100)*starts[i]+(span%100)*starts[i]/100;
-                long hi=first+(span/100)*ends[i]+(span%100)*ends[i]/100;
-                if(hi<=lo)continue;
-                try(Cursor c=db.rawQuery("SELECT m.id,m.author,m.date_text,m.body FROM messages_fts JOIN messages m ON m.id=messages_fts.docid WHERE messages_fts MATCH ? AND messages_fts.docid>=? AND messages_fts.docid<? ORDER BY messages_fts.docid LIMIT 1",
-                    new String[]{match,Long.toString(lo),Long.toString(hi)})){
-                    if(!cancel.get()&&c.moveToFirst()){
-                        long id=c.getLong(0);
-                        if(!rows.containsKey(id)){rows.put(id,new Source(id,c.getString(1),c.getString(2),c.getString(3)));added.add(id);}
+            if(cancel.get())break;
+            if((id<lo||id>=hi)&&plan.terms.size()==1){
+                String term=plan.terms.get(0);
+                if(term.length()>=4){
+                    long boundedHi=hi-lo>2048?lo+2048:hi;
+                    try(Cursor c=db.rawQuery("SELECT id FROM messages WHERE id>=? AND id<? AND instr(COALESCE(body_fold,''),?)>0 ORDER BY id LIMIT 1",new String[]{args[1],Long.toString(boundedHi),term.toLowerCase(Locale.ROOT)})){
+                        if(!cancel.get()&&c.moveToFirst())id=c.getLong(0);
                     }
                 }
             }
-        }catch(android.database.sqlite.SQLiteException incompatible){/* edge retrieval remains available */}
+            if(cancel.get())break;
+            if(id<lo||id>=hi||rows.containsKey(id))continue;
+            try(Cursor c=db.rawQuery("SELECT id,author,date_text,body FROM messages WHERE id=?",new String[]{Long.toString(id)})){
+                if(!cancel.get()&&c.moveToFirst()){
+                    rows.put(id,new Source(id,c.getString(1),c.getString(2),c.getString(3)));added.add(id);
+                }
+            }
+        }
         return added;
     }
     private static void collect(SQLiteDatabase db,String match,int limit,Map<Long,Source> rows,AtomicBoolean cancel,boolean recent){

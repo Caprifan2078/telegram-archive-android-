@@ -1,7 +1,7 @@
-name: QA124 calendar axis and analyst regression
+name: QA125 Android retrieval compatibility
 on:
   push:
-    branches: [qa/analyst-block-navigation-20261130, qa/calendar-stage-axis-20261130]
+    branches: [qa/analyst-block-navigation-20261130, qa/calendar-stage-axis-20261130, qa/retrieval-compatibility-20261130]
 permissions:
   contents: read
 concurrency:
