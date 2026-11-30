@@ -76,4 +76,39 @@ public class RoundPlayerActivityTest {
             file.delete();
         }
     }
+    @Test public void roundPlayerStopsUiPollingWhenPausedAndResumesWithoutAutoplay()throws Exception{
+        Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File file=new File(target.getCacheDir(),"round-pause-"+UUID.randomUUID()+".mp4");
+        try(InputStream in=InstrumentationRegistry.getInstrumentation().getContext().getAssets().open("short-round.mp4");
+            OutputStream out=new FileOutputStream(file)){
+            byte[] buffer=new byte[16384];int n;
+            while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+        }
+        Intent intent=new Intent(target,RoundPlayerActivity.class).setData(Uri.fromFile(file));
+        try(androidx.test.core.app.ActivityScenario<RoundPlayerActivity> scenario=androidx.test.core.app.ActivityScenario.launch(intent)){
+            java.lang.reflect.Field handler=RoundPlayerActivity.class.getDeclaredField("ui"),ticker=RoundPlayerActivity.class.getDeclaredField("update");
+            handler.setAccessible(true);ticker.setAccessible(true);
+            java.util.concurrent.atomic.AtomicBoolean ready=new java.util.concurrent.atomic.AtomicBoolean();
+            long deadline=SystemClock.uptimeMillis()+15000;
+            while(!ready.get()&&SystemClock.uptimeMillis()<deadline){
+                scenario.onActivity(a->{VideoView v=findVideo(a.getWindow().getDecorView());ready.set(v!=null&&v.getDuration()>1000);});
+                if(!ready.get())SystemClock.sleep(100);
+            }
+            assertTrue("Actual round video not ready",ready.get());
+            scenario.onActivity(a->{try{
+                assertTrue("Visible player needs position updates",((android.os.Handler)handler.get(a)).hasCallbacks((Runnable)ticker.get(a)));
+            }catch(IllegalAccessException e){throw new AssertionError(e);}});
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED);
+            scenario.onActivity(a->{try{
+                assertFalse("Paused player must stop UI polling immediately",((android.os.Handler)handler.get(a)).hasCallbacks((Runnable)ticker.get(a)));
+                assertFalse("Paused video must not continue playing",findVideo(a.getWindow().getDecorView()).isPlaying());
+            }catch(IllegalAccessException e){throw new AssertionError(e);}});
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+            scenario.onActivity(a->{try{
+                assertTrue("Position updates must resume",((android.os.Handler)handler.get(a)).hasCallbacks((Runnable)ticker.get(a)));
+                assertFalse("Returning must not start previously paused video",findVideo(a.getWindow().getDecorView()).isPlaying());
+            }catch(IllegalAccessException e){throw new AssertionError(e);}});
+        }finally{file.delete();}
+    }
+
 }
