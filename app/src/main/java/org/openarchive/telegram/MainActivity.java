@@ -137,6 +137,9 @@ public class MainActivity extends Activity {
     private static final String[] MEDIA_KEYS={"visual","image","video","favorite","round","voice","audio","file","gif","sticker","all"};
     private static final String[] MEDIA_LABELS={"Фото+видео","Фото","Видео","Избранное","Кружки","Голосовые","Музыка","Файлы","GIF","Стикеры","Все файлы"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ExecutorService pdfWorker=Executors.newSingleThreadExecutor();
+    private boolean pdfExporting;
+    private android.app.ProgressDialog pdfProgressDialog;
     private final ExecutorService mediaWorker=Executors.newFixedThreadPool(2);
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable deferredReadingSave=this::saveReadingProgress;
@@ -385,7 +388,7 @@ public class MainActivity extends Activity {
     }
     private String lastAnimatedScreen="",lastAnimatedArchive="";
 
-    private int bubbleInset(){return densityIndex==0?5:densityIndex==2?14:9;}
+    private int bubbleInset(){return densityIndex==0?4:densityIndex==2?10:6;}
     private void appearanceDialog(){
         String[] themes={"Океан · тёмно-синяя","Графит · строгая тёмная","Жемчуг · светлая"};
         new FontDialog.Builder(this).setTitle("Тема оформления")
@@ -2743,6 +2746,7 @@ public class MainActivity extends Activity {
         dialog.show();
     }
     private void chooseConversationPdf(){
+        if(pdfExporting){if(pdfProgressDialog!=null&&!pdfProgressDialog.isShowing())pdfProgressDialog.show();return;}
         LinearLayout choices=column();
         choices.setPadding(px(20),px(8),px(20),px(8));
         TextView explanation=text("Выбери состав PDF. Вложения будут обозначены в тексте. В режиме с медиа добавляются доступные фотографии и кадры видео; сами видео и аудио в PDF не встраиваются.",14,FG);
@@ -2758,7 +2762,7 @@ public class MainActivity extends Activity {
             .setPositiveButton("Выбрать файл",(dialog,which)->{
                 pendingPdfKey=activeKey;pendingPdfName=activeName;pendingPdfMedia=modes.getCheckedRadioButtonId()==withMedia.getId();
                 Intent picker=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf");
-                picker.putExtra(Intent.EXTRA_TITLE,"Telegram Archive.pdf");
+                picker.putExtra(Intent.EXTRA_TITLE,"Переписка.pdf");
                 try{startActivityForResult(picker,SAVE_CONVERSATION_PDF_REQUEST);}
                 catch(Exception error){pendingPdfKey=null;pendingPdfName=null;toast("Не удалось открыть выбор файла");}
             }).setNegativeButton("Отмена",null).show();
@@ -3336,8 +3340,14 @@ public class MainActivity extends Activity {
             final String key=pendingPdfKey,name=pendingPdfName;pendingPdfKey=null;pendingPdfName=null;
             if(result==RESULT_OK&&data!=null&&data.getData()!=null&&key!=null){
                 final Uri destination=data.getData();final boolean includeMedia=pendingPdfMedia;final String tree=treeForArchive(key);
+                if(pdfExporting){toast("Экспорт уже выполняется");return;}
+                pdfExporting=true;
+                pdfProgressDialog=new android.app.ProgressDialog(this);
+                pdfProgressDialog.setTitle("Экспорт переписки");pdfProgressDialog.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL);
+                pdfProgressDialog.setMax(100);pdfProgressDialog.setMessage("Подготовка страниц…");pdfProgressDialog.setCancelable(false);
+                pdfProgressDialog.setButton(DialogInterface.BUTTON_NEGATIVE,"Свернуть",(dialog,which)->dialog.dismiss());pdfProgressDialog.show();
                 showPdfStatus(key,"Создаю PDF переписки…");
-                worker.execute(()->{
+                pdfWorker.execute(()->{
                     MessageDb source=new MessageDb(getApplicationContext(),key);
                     java.io.File temporary=null;
                     try{
@@ -3346,8 +3356,14 @@ public class MainActivity extends Activity {
                         if(tree!=null&&!tree.isEmpty())try{pdfFolder=tree.startsWith("local:")?new DocumentFolder(getContentResolver(),new java.io.File(tree.substring(6))):new DocumentFolder(getContentResolver(),Uri.parse(tree));}catch(Exception ignored){}
                         ConversationPdfExporter.Result report;
                         try(OutputStream out=new java.io.FileOutputStream(temporary)){
-                            report=ConversationPdfExporter.write(source,name,out,getApplicationContext(),pdfFolder,includeMedia);
+                            final long[] lastUpdate={0};
+                            report=ConversationPdfExporter.write(source,name,out,getApplicationContext(),pdfFolder,includeMedia,(done,total,phase)->{
+                                long now=android.os.SystemClock.elapsedRealtime();if(done!=total&&now-lastUpdate[0]<250)return;lastUpdate[0]=now;
+                                int percent=total>0?(int)Math.min(90,90L*done/total):0;
+                                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&pdfProgressDialog!=null){pdfProgressDialog.setProgress(percent);pdfProgressDialog.setMessage(phase+" · "+done+" / "+total+" сообщений");}});
+                            });
                         }
+                        runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&pdfProgressDialog!=null){pdfProgressDialog.setProgress(95);pdfProgressDialog.setMessage("Сохранение готового файла…");}});
                         try(InputStream in=new java.io.FileInputStream(temporary);
                             OutputStream out=getContentResolver().openOutputStream(destination,"w")){
                             if(out==null)throw new IOException("Нет доступа к файлу");
@@ -3359,7 +3375,7 @@ public class MainActivity extends Activity {
                     }catch(Exception error){
                         // A document provider may return an existing document: never delete it on failure.
                         runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){showPdfStatus(key,"Не удалось сохранить PDF; проверь выбранный файл");toast("Ошибка PDF: "+error.getMessage());}});
-                    }finally{source.close();if(temporary!=null)temporary.delete();}
+                    }finally{source.close();if(temporary!=null)temporary.delete();runOnUiThread(()->{pdfExporting=false;if(pdfProgressDialog!=null){pdfProgressDialog.dismiss();pdfProgressDialog=null;}});}
                 });
             }
             return;
@@ -3782,7 +3798,7 @@ public class MainActivity extends Activity {
                     ChatAnalytics.Snapshot report=source.analytics();
                     runOnUiThread(()->{
                         if(!sameScreenRequest(source,archive,token))return;
-                        lastAnalytics=report;list.removeAllViews();list.setBackgroundColor(BG);
+                        lastAnalytics=report;mediaRecycler.setVisibility(View.GONE);scroll.setVisibility(View.VISIBLE);list.removeAllViews();list.setBackgroundColor(BG);
                         renderAnalytics(report);
                         if(pendingAnalyticsScroll>=0){
                             final int restoreY=pendingAnalyticsScroll;pendingAnalyticsScroll=-1;
@@ -4807,7 +4823,7 @@ public class MainActivity extends Activity {
             boolean own=!mine.isEmpty()&&mine.equalsIgnoreCase(sender);
             LinearLayout line=row();line.setTag(Long.valueOf(m.id));line.setGravity(own?Gravity.RIGHT:Gravity.LEFT);
             LinearLayout.LayoutParams linep=p(-1,-2);
-            linep.setMargins(px(2),continued?0:px(5),px(2),continued?px(2):px(6));
+            linep.setMargins(px(2),continued?0:px(3),px(2),continued?px(1):px(3));
             list.addView(line,linep);
             if(!own){
                 if(continued){
@@ -6388,13 +6404,14 @@ public class MainActivity extends Activity {
         @Override public int getItemCount(){return entries.size();}
         @Override public int getItemViewType(int position){return isHeader(position)?0:1;}
         final class TileHolder extends androidx.recyclerview.widget.RecyclerView.ViewHolder {
-            final FrameLayout tile;
+            final FrameLayout tile,stickerPreview;
             final ImageView image;
             final TextView symbol,detail,selected;
             TileHolder(FrameLayout frame){
                 super(frame);tile=frame;
                 image=new ImageView(MainActivity.this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 frame.addView(image,new FrameLayout.LayoutParams(-1,-1));
+                stickerPreview=new FrameLayout(MainActivity.this);frame.addView(stickerPreview,new FrameLayout.LayoutParams(-1,-1));
                 symbol=text("",24,FG);symbol.setGravity(Gravity.CENTER);
                 frame.addView(symbol,new FrameLayout.LayoutParams(-1,-1));
                 detail=text("",11,FG);detail.setSingleLine(true);
@@ -6432,7 +6449,7 @@ public class MainActivity extends Activity {
             if(width<=0)width=getResources().getDisplayMetrics().widthPixels-px(24);
             int side=MediaGalleryState.tilePx(width,mediaColumns,px(2));
             androidx.recyclerview.widget.RecyclerView.LayoutParams params=
-                new androidx.recyclerview.widget.RecyclerView.LayoutParams(-1,grid?side+px(3):px(72));
+                new androidx.recyclerview.widget.RecyclerView.LayoutParams(-1,grid?side+px(3):px(60));
             params.setMargins(px(2),px(2),px(2),px(2));
             h.tile.setLayoutParams(params);
             h.tile.setContentDescription(mediaLabel(a.kind)+" · "+day(a.date)+
@@ -6440,7 +6457,8 @@ public class MainActivity extends Activity {
             h.image.setImageDrawable(null);h.image.setTag(null);
             h.image.setClipToOutline(false);h.image.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
             h.image.setVisibility(View.GONE);
-            h.symbol.setVisibility(View.GONE);
+            h.stickerPreview.removeAllViews();h.stickerPreview.setVisibility(View.GONE);
+            h.symbol.setVisibility(View.GONE);h.symbol.setBackgroundColor(Color.TRANSPARENT);
             h.detail.setTag(null);
             h.detail.setVisibility(View.VISIBLE);
             h.detail.setTextColor(grid?Color.WHITE:FG);
@@ -6449,19 +6467,22 @@ public class MainActivity extends Activity {
             h.selected.setVisibility(mediaSelection.containsKey(a.id)?View.VISIBLE:View.GONE);
             if(grid){
                 h.image.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
+                h.stickerPreview.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
                 h.symbol.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
                 h.detail.setLayoutParams(new FrameLayout.LayoutParams(-2,-2,Gravity.START|Gravity.BOTTOM));
                 h.detail.setTextSize(mediaColumns>=7?8:11);
             }else{
-                h.image.setLayoutParams(new FrameLayout.LayoutParams(px(70),-1,Gravity.START));
-                h.symbol.setLayoutParams(new FrameLayout.LayoutParams(px(70),-1,Gravity.START));
+                h.image.setLayoutParams(new FrameLayout.LayoutParams(px(60),-1,Gravity.START));
+                h.stickerPreview.setLayoutParams(new FrameLayout.LayoutParams(px(60),-1,Gravity.START));
+                h.symbol.setLayoutParams(new FrameLayout.LayoutParams(px(40),px(40),Gravity.START|Gravity.CENTER_VERTICAL));
                 FrameLayout.LayoutParams detailParams=new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL);
-                detailParams.leftMargin=px(80);h.detail.setLayoutParams(detailParams);
+                detailParams.leftMargin=px(66);h.detail.setLayoutParams(detailParams);
                 h.detail.setTextSize(13);
             }
             boolean picture="image".equals(a.kind)||"video".equals(a.kind)
                 ||"gif".equals(a.kind)||"sticker".equals(a.kind)||"round".equals(a.kind);
             if(picture){
+                h.image.setScaleType("sticker".equals(a.kind)?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER_CROP);
                 h.image.setVisibility(View.VISIBLE);
                 if("round".equals(a.kind)){
                     h.image.setOutlineProvider(new ViewOutlineProvider(){
@@ -6472,15 +6493,16 @@ public class MainActivity extends Activity {
                     h.image.setClipToOutline(true);
                 }
                 if("sticker".equals(a.kind)&&isTgsPath(a.path)){
-                    // Keep TGS animation overlays out of recycled view holders.
-                    // Tapping still opens the full local animated sticker.
-                    h.symbol.setVisibility(View.VISIBLE);h.symbol.setText("✦");
+                    h.image.setVisibility(View.GONE);h.stickerPreview.setVisibility(View.VISIBLE);
+                    FrameLayout preview=new FrameLayout(MainActivity.this);h.stickerPreview.addView(preview,new FrameLayout.LayoutParams(-1,-1));
+                    loadTgsPreview(a.path,preview);
                 }else loadThumbnail(a.path,"round".equals(a.kind)?"round":
                     isVideoStickerPath(a.path)?"video":a.kind,h.image);
             }else{
                 h.symbol.setVisibility(View.VISIBLE);
-                h.symbol.setText("voice".equals(a.kind)?"▂▆▃▇": "audio".equals(a.kind)?"♫":"▤");
-                h.symbol.setTextSize(grid?Math.max(14,Math.min(29,side/4)):24);
+                h.symbol.setText("voice".equals(a.kind)?"▶": "audio".equals(a.kind)?"♫":"▤");
+                if("voice".equals(a.kind)&&!grid){FrameLayout.LayoutParams playIcon=new FrameLayout.LayoutParams(px(38),px(38),Gravity.START|Gravity.CENTER_VERTICAL);playIcon.leftMargin=px(11);h.symbol.setLayoutParams(playIcon);h.symbol.setBackground(shape(CHIP,100));h.symbol.setTextColor(ACCENT);}else h.symbol.setTextColor(FG);
+                h.symbol.setTextSize(grid?Math.max(14,Math.min(24,side/4)):18);
             }
             boolean video="video".equals(a.kind)||"round".equals(a.kind);
             if(video){
@@ -6595,13 +6617,13 @@ public class MainActivity extends Activity {
             box.setBackground(shape(0x142e536b,8));box.setClipToOutline(true);
             ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             box.addView(image,new FrameLayout.LayoutParams(-1,-1));
+            if(!gallery&&"image".equals(a.kind))image.setTag(R.id.ta_inline_photo_size,new int[]{px(size),px(380)});
             if("sticker".equals(a.kind)&&isTgsPath(a.path)){
                 loadTgsPreview(a.path,box);
             }else loadThumbnail(a.path,isVideoStickerPath(a.path)?"video":a.kind,image);
             if(a.kind.equals("video")||isVideoStickerPath(a.path)||a.kind.equals("gif")&&a.path.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|webm|m4v)(\\?.*)?$")){TextView play=text("▶",24,Color.WHITE);play.setGravity(Gravity.CENTER);play.setBackground(shape(0xbb0b111b,100));FrameLayout.LayoutParams playSize=new FrameLayout.LayoutParams(px(52),px(52),Gravity.CENTER);box.addView(play,playSize);}
             box.setOnClickListener(v->openMedia(a));box.setOnLongClickListener(v->{mediaActions(a);return true;});
-            FrameLayout outer=new FrameLayout(this);outer.addView(box,new FrameLayout.LayoutParams(px(size),px(gallery?84:Math.min(240,size))));
-            if(!gallery&&"image".equals(a.kind))image.setTag(R.id.ta_inline_photo_size,new int[]{px(size),px(240)});
+            FrameLayout outer=new FrameLayout(this);outer.addView(box,new FrameLayout.LayoutParams(px(size),px(gallery?84:Math.min(300,size))));
             if(!gallery&&"image".equals(a.kind)&&image.getDrawable()!=null)fitInlinePhoto(image);
             return outer;
         }
@@ -7650,7 +7672,8 @@ public class MainActivity extends Activity {
         handler.postDelayed(scheduledPrefetch,450);
     }
 
-    private Bitmap decodeThumbnail(DocumentFolder source,String path,String kind){
+    private Bitmap decodeThumbnail(DocumentFolder source,String path,String kind){return decodeThumbnail(source,path,kind,270);}
+    private Bitmap decodeThumbnail(DocumentFolder source,String path,String kind,int maxEdge){
         Bitmap bitmap=null;
         try{
             Uri uri=source.resolve(path);
@@ -7663,7 +7686,7 @@ public class MainActivity extends Activity {
                     BitmapFactory.decodeStream(input,null,options);
                 }
                 options.inJustDecodeBounds=false;
-                options.inSampleSize=Math.max(1,Math.max(options.outWidth/230,options.outHeight/230));
+                options.inSampleSize=Math.max(1,Math.max(options.outWidth/maxEdge,options.outHeight/maxEdge));
                 try(InputStream input=getContentResolver().openInputStream(uri)){
                     bitmap=BitmapFactory.decodeStream(input,null,options);
                 }
@@ -7676,8 +7699,8 @@ public class MainActivity extends Activity {
                         retriever.getFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                 }finally{retriever.release();}
             }
-            if(bitmap!=null&&(bitmap.getWidth()>270||bitmap.getHeight()>270)){
-                float scale=Math.min(270f/bitmap.getWidth(),270f/bitmap.getHeight());
+            if(bitmap!=null&&(bitmap.getWidth()>maxEdge||bitmap.getHeight()>maxEdge)){
+                float scale=Math.min((float)maxEdge/bitmap.getWidth(),(float)maxEdge/bitmap.getHeight());
                 Bitmap small=Bitmap.createScaledBitmap(bitmap,Math.max(1,(int)(bitmap.getWidth()*scale)),
                     Math.max(1,(int)(bitmap.getHeight()*scale)),true);
                 if(small!=bitmap)bitmap.recycle();bitmap=small;
@@ -7687,7 +7710,8 @@ public class MainActivity extends Activity {
     }
 
     private void loadThumbnail(String path,String kind,ImageView image){
-        String cacheKey=activeKey+"|"+path;
+        final boolean inlinePhoto=image.getTag(R.id.ta_inline_photo_size)!=null;
+        String cacheKey=activeKey+"|"+path+(inlinePhoto?"|inline720":"");
         image.animate().cancel();image.setAlpha(1f);image.setTag(cacheKey);
         Bitmap cached=thumbs.get(cacheKey);
         if(cached!=null&&!cached.isRecycled()){image.setImageBitmap(cached);fitInlinePhoto(image);return;}
@@ -7700,7 +7724,7 @@ public class MainActivity extends Activity {
         targets.add(new java.lang.ref.WeakReference<>(image));pendingThumbnails.put(cacheKey,targets);
         mediaWorker.execute(()->{
             if(token!=loadToken)return;
-            Bitmap bitmap=decodeThumbnail(source,path,kind);
+            Bitmap bitmap=decodeThumbnail(source,path,kind,inlinePhoto?720:270);
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||token!=loadToken||source!=folder){
                     if(bitmap!=null)bitmap.recycle();return;
@@ -8321,5 +8345,6 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(deferredReadingSave);
         handler.removeCallbacks(deferredFloatingCheck);
         pendingThumbnails.clear();
+        if(pdfProgressDialog!=null){pdfProgressDialog.dismiss();pdfProgressDialog=null;}pdfWorker.shutdown();
         stopPlayback();final MessageDb closing=db;if(closing!=null)worker.execute(closing::close);worker.shutdown();mediaWorker.shutdown();super.onDestroy();}
 }
