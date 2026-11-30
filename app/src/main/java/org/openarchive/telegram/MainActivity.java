@@ -197,6 +197,7 @@ public class MainActivity extends Activity {
     private volatile int playbackGeneration=0;
     private Runnable progressUpdater;private MessageDb.Attachment playingAttachment;private LinearLayout playerStrip;private TextView playerText;private Button playerPause;private FrameLayout inlineHolder;private int floatingStart=0;
     private RoundControls activeRound;
+    private String roundPlaybackArchive="";
     // Remember the original message tile when a playing round video floats away.
     // It must be restored when the user scrolls back, not left as a grey placeholder.
     private FrameLayout autoFloatSourceHolder;
@@ -2578,22 +2579,24 @@ public class MainActivity extends Activity {
         if(attached)inlineHolder.getLocationOnScreen(tile);
         if(RoundPlaybackTarget.shouldAutoFloat(attached,tile[1],
             tile[1]+inlineHolder.getHeight(),viewportTop,viewportBottom)){
-            if(playingAttachment!=null&&"round".equals(playingAttachment.kind)){
-                RoundControls controls=inlineHolder.getTag() instanceof RoundControls
-                    ?(RoundControls)inlineHolder.getTag():null;
-                if(controls==null||controls.preview==null||controls.overlay==null)return;
-                FrameLayout origin=inlineHolder;
-                MessageDb.Attachment attachment=playingAttachment;
-                int resumeMs=0;try{resumeMs=Math.max(0,player.getCurrentPosition());}catch(Exception ignored){}
-                floatingStart=resumeMs;
-                showFloatingRound(attachment);
-                autoFloatSourceHolder=origin;
-                autoFloatSourcePoster=controls.preview;
-                autoFloatSourceOverlay=controls.overlay;
-                autoFloating=true;
-            }
+            floatInlineRoundIfReady();
         }
     }
+    private boolean floatInlineRoundIfReady(){
+        if(home||!"chat".equals(screen)||!activeKey.equals(roundPlaybackArchive)||
+            floatingPanel!=null||inlineHolder==null||player==null||playingAttachment==null||
+            !"round".equals(playingAttachment.kind))return false;
+        RoundControls controls=inlineHolder.getTag() instanceof RoundControls?(RoundControls)inlineHolder.getTag():null;
+        if(controls==null||controls.preview==null||controls.overlay==null||controls.dragging)return false;
+        int position;boolean playing;
+        try{position=Math.max(0,player.getCurrentPosition());playing=player.isPlaying();}
+        catch(Exception unprepared){return false;}
+        FrameLayout origin=inlineHolder;MessageDb.Attachment attachment=playingAttachment;
+        showFloatingRound(attachment,position,playing);
+        autoFloatSourceHolder=origin;autoFloatSourcePoster=controls.preview;autoFloatSourceOverlay=controls.overlay;
+        autoFloating=true;return true;
+    }
+
     private void loadArchiveRegistry(){
         try{archives=new JSONArray(getPreferences(MODE_PRIVATE).getString("archive_registry","[]"));}catch(Exception e){archives=new JSONArray();}
         activeKey=getPreferences(MODE_PRIVATE).getString("active_archive","default");
@@ -3739,7 +3742,12 @@ public class MainActivity extends Activity {
         if(scheduledPrefetch!=null){handler.removeCallbacks(scheduledPrefetch);scheduledPrefetch=null;}
         if(screen.equals("saved")){if(pdfButton!=null)pdfButton.setVisibility(View.GONE);renderSaved();return;}
         bottomNav.setVisibility(View.GONE);
-        if(importing)return;if(floatingPanel==null)stopPlayback();refreshTabs();configureBars();int token=++loadToken;renderPinnedBar();
+        if(importing)return;
+        // Preserve a round across a rebuild of the same archive only.
+        if(floatingPanel==null&&!home&&"chat".equals(screen)&&activeKey.equals(roundPlaybackArchive))
+            floatInlineRoundIfReady();
+        if(floatingPanel==null)stopPlayback();
+        refreshTabs();configureBars();int token=++loadToken;renderPinnedBar();
         loadingMore=false; // A stale asynchronous page must not block the new tab.
         if(home){renderHome();return;}
         // Do not show the old chat-list contents under the new conversation header
@@ -6609,33 +6617,7 @@ public class MainActivity extends Activity {
         RoundControls controls=new RoundControls();
         controls.sourceAttachmentId=a.id;
         controls.timer=duration;controls.preview=preview;controls.overlay=overlay;
-        if(chatCircle){
-            SeekBar seek=new SeekBar(this);seek.setMax(1000);seek.setProgress(0);
-            seek.setVisibility(View.GONE);wrap.addView(seek,p(size,34));controls.seek=seek;
-            seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-                @Override public void onStartTrackingTouch(SeekBar bar){
-                    controls.dragging=true;controls.wasPlaying=false;
-                    try{if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
-                        controls.wasPlaying=player.isPlaying();if(controls.wasPlaying)player.pause();
-                    }}catch(Exception ignored){}
-                }
-                @Override public void onProgressChanged(SeekBar bar,int value,boolean user){
-                    if(!user)return;
-                    try{if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
-                        int length=Math.max(0,player.getDuration());
-                        duration.setText(formatTime(Math.round(length*value/1000f)/1000)+" / "+formatTime(length/1000));
-                    }}catch(Exception ignored){}
-                }
-                @Override public void onStopTrackingTouch(SeekBar bar){
-                    try{if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
-                        int length=Math.max(0,player.getDuration());
-                        player.seekTo(Math.round(length*bar.getProgress()/1000f));
-                        if(controls.wasPlaying){player.start();overlay.setVisibility(View.GONE);}
-                    }}catch(Exception e){toast("Не удалось перемотать видео");}
-                    controls.dragging=false;
-                }
-            });
-        }
+        if(chatCircle)attachRoundRing(a,holder,controls);
         android.view.ScaleGestureDetector videoZoom=new android.view.ScaleGestureDetector(this,new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener(){
             float zoom=1f;
             @Override public boolean onScale(android.view.ScaleGestureDetector detector){
@@ -6674,11 +6656,7 @@ public class MainActivity extends Activity {
                 if(holder.getLayoutParams().width<px(enlarged)){
                     holder.setLayoutParams(p(enlarged,enlarged));duration.setLayoutParams(p(enlarged,25));
                 }
-                if(controls.seek!=null){
-                    controls.seek.setVisibility(View.VISIBLE);
-                    controls.seek.setLayoutParams(p(enlarged,35));
-                }
-                wrap.requestLayout();
+                 wrap.requestLayout();
             }
             // Replace an earlier floating video rather than leaving its stale window visible.
             if(floatingPanel!=null)closeFloatingRound();
@@ -6686,6 +6664,34 @@ public class MainActivity extends Activity {
         });
         holder.setOnLongClickListener(v->{mediaActions(a);return true;});
         return wrap;
+    }
+    private void attachRoundRing(MessageDb.Attachment a,FrameLayout holder,RoundControls controls){
+        RoundSeekRing ring=new RoundSeekRing(this,ACCENT);
+        ring.setVisibility(View.GONE);holder.addView(ring,new FrameLayout.LayoutParams(-1,-1));controls.seek=ring;
+        ring.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            @Override public void onStartTrackingTouch(SeekBar bar){
+                controls.dragging=true;controls.wasPlaying=false;
+                try{if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
+                    controls.wasPlaying=player.isPlaying();if(controls.wasPlaying)player.pause();
+                }}catch(Exception ignored){}
+            }
+            @Override public void onProgressChanged(SeekBar bar,int value,boolean user){
+                if(!user||controls.timer==null)return;
+                try{if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
+                    int length=Math.max(0,player.getDuration());
+                    controls.timer.setText(formatTime(Math.round(length*value/1000f)/1000)+" / "+formatTime(length/1000));
+                }}catch(Exception ignored){}
+            }
+            @Override public void onStopTrackingTouch(SeekBar bar){
+                try{if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
+                    int length=Math.max(0,player.getDuration());
+                    int wanted=Math.min(Math.max(0,length-1),Math.round(length*bar.getProgress()/1000f));
+                    try{player.seekTo((long)wanted,MediaPlayer.SEEK_CLOSEST);}catch(RuntimeException unsupported){player.seekTo(wanted);}
+                    if(controls.wasPlaying){player.start();controls.overlay.setVisibility(View.GONE);}
+                }}catch(Exception e){toast("Не удалось перемотать видео");}
+                finally{controls.dragging=false;}
+            }
+        });
     }
     private View voice(MessageDb.Attachment a,boolean gallery){
         LinearLayout outer=column();outer.setBackground(shape(CHIP,14));outer.setPadding(px(8),px(5),px(8),px(5));
@@ -7358,10 +7364,11 @@ public class MainActivity extends Activity {
         if(activeRound!=null){
             activeRound.preview.setVisibility(View.VISIBLE);
             activeRound.overlay.setVisibility(View.VISIBLE);
-            if(activeRound.seek!=null)activeRound.seek.setProgress(0);
+            if(activeRound.seek!=null){activeRound.seek.setProgress(0);activeRound.seek.setVisibility(View.GONE);}
+            activeRound.dragging=false;
             activeRound=null;
         }
-        playingPath="";
+        playingPath="";roundPlaybackArchive="";
     }
     /** TextureView lets Android crop video to a true circle while the SeekBar remains outside it. */
     private void startInlineRound(String path,FrameLayout holder,ImageView poster,TextView overlay){
@@ -7385,7 +7392,7 @@ public class MainActivity extends Activity {
         final int generation=playbackGeneration;
         inlineHolder=holder;
         RoundControls controls=holder.getTag() instanceof RoundControls?(RoundControls)holder.getTag():null;
-        if(controls!=null)activeRound=controls;
+        if(controls!=null){activeRound=controls;if(controls.seek!=null){controls.seek.setVisibility(View.VISIBLE);controls.seek.bringToFront();}}
         resolveMedia(path,uri->{
             if(generation!=playbackGeneration||!holder.isAttachedToWindow()||isFinishing())return;
             playingPath=path;
@@ -7414,7 +7421,7 @@ public class MainActivity extends Activity {
                             // A prepared decoder is not proof a frame has been rendered.
                             // Keep the thumbnail above black/empty video surfaces until
                             // TextureView receives its first updated frame.
-                            poster.bringToFront();overlay.bringToFront();
+                            poster.bringToFront();overlay.bringToFront();if(controls!=null&&controls.seek!=null)controls.seek.bringToFront();
                             if(resumeMs>0){
                                 try{mp.seekTo(Math.min(resumeMs,Math.max(0,mp.getDuration()-1)),MediaPlayer.SEEK_CLOSEST);}
                                 catch(IllegalStateException failure){toast("Не удалось восстановить позицию видео");}
@@ -7450,7 +7457,7 @@ public class MainActivity extends Activity {
                             };
                             handler.post(diagnose[0]);
                             if(controls!=null){
-                                controls.timer.setText("0:00 / "+formatTime(Math.max(0,mp.getDuration()/1000)));
+                                if(controls.timer!=null)controls.timer.setText("0:00 / "+formatTime(Math.max(0,mp.getDuration()/1000)));
                                 progressUpdater=new Runnable(){
                                     @Override public void run(){
                                         if(player!=mp)return;
@@ -7460,7 +7467,7 @@ public class MainActivity extends Activity {
                                             if(!controls.dragging){
                                                 if(controls.seek!=null)
                                                     controls.seek.setProgress(Math.min(1000,Math.round(1000f*current/length)));
-                                                controls.timer.setText(formatTime(current/1000)+" / "+formatTime(length/1000));
+                                                if(controls.timer!=null)controls.timer.setText(formatTime(current/1000)+" / "+formatTime(length/1000));
                                             }
                                             handler.postDelayed(this,250);
                                         }catch(Exception ignored){}
@@ -7489,7 +7496,14 @@ public class MainActivity extends Activity {
                         // Do not remove a TextureView from its parent from inside
                         // its own destruction callback (can crash during back navigation).
                         activeTexture=null;
-                        stopPlayback();
+                        // A removed chat tile can lose its surface before the scroll callback.
+                        // Defer migration until Android has finished removing that surface.
+                        if(floatingPanel==null&&!home&&"chat".equals(screen)&&activeKey.equals(roundPlaybackArchive)){
+                            handler.post(()->{
+                                if(generation!=playbackGeneration||inlineHolder!=holder||isFinishing())return;
+                                if(!floatInlineRoundIfReady())stopPlayback();
+                            });
+                        }else stopPlayback();
                     }
                     return true;
                 }
@@ -7503,7 +7517,7 @@ public class MainActivity extends Activity {
                 }
             });
             holder.addView(texture,1,new FrameLayout.LayoutParams(-1,-1));
-            overlay.bringToFront();
+            overlay.bringToFront();if(controls!=null&&controls.seek!=null)controls.seek.bringToFront();
         },()->{
             // A missing original is common in Telegram exports without media.
             // Never leave a fake "playing" strip when no decoder exists.
@@ -7909,6 +7923,7 @@ public class MainActivity extends Activity {
     private void startRoundPlayback(MessageDb.Attachment attachment,FrameLayout target,ImageView poster,TextView overlay,int resumeMs,boolean resumePlaying){
         startInlineRound(attachment.path,target,poster,overlay,resumeMs,resumePlaying);
         playingAttachment=attachment;
+        roundPlaybackArchive=activeKey;
         inlineHolder=target;
         if(playerStrip!=null){
             playerStrip.setVisibility(View.VISIBLE);
@@ -7924,6 +7939,7 @@ public class MainActivity extends Activity {
             if(player.isPlaying())player.pause();else player.start();
             boolean playing=player.isPlaying();
             if(playerPause!=null)playerPause.setText(playing?"⏸":"▶");
+            if(activeRound!=null)activeRound.overlay.setVisibility(playing?View.GONE:View.VISIBLE);
             if(activeAudioButton!=null&&activeAudioButton!=playerPause)
                 activeAudioButton.setText(playing?"❚❚":"▶");
         }catch(Exception ignored){}
@@ -8213,6 +8229,9 @@ public class MainActivity extends Activity {
     }
     private void showFloatingRound(MessageDb.Attachment a){
         final int resume=floatingStart;floatingStart=0;
+        showFloatingRound(a,resume,true);
+    }
+    private void showFloatingRound(MessageDb.Attachment a,int resume,boolean playing){
         closeFloatingRound();
         final FrameLayout panel=new FrameLayout(this);floatingPanel=panel;
         int widthDp=Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
@@ -8230,6 +8249,8 @@ public class MainActivity extends Activity {
         round.addView(preview,new FrameLayout.LayoutParams(-1,-1));loadThumbnail(a.path,"round",preview);
         TextView play=text("▶",38,FG);play.setGravity(Gravity.CENTER);
         round.addView(play,new FrameLayout.LayoutParams(-1,-1));
+        RoundControls controls=new RoundControls();controls.sourceAttachmentId=a.id;controls.preview=preview;controls.overlay=play;
+        round.setTag(controls);attachRoundRing(a,round,controls);
         // One close button: ✕ on the media-player strip at the top right.
         round.setContentDescription("Плавающее видеосообщение. Проведи пальцем для перемещения; нажми для паузы.");
         round.setOnClickListener(v->startRoundPlayback(a,round,preview,play));
@@ -8260,7 +8281,7 @@ public class MainActivity extends Activity {
             }
         });
         // Playback may resolve asynchronously; the media generation check drops stale callbacks.
-        startRoundPlayback(a,round,preview,play,resume);
+        startRoundPlayback(a,round,preview,play,resume,playing);
     }
 
     @Override protected void onPause(){
