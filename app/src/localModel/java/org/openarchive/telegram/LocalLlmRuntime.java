@@ -216,16 +216,19 @@ public final class LocalLlmRuntime {
                 }
             },progress);
         }
+        // Only the pinned Gemma candidate passed the independent reuse quality
+        // gates on both Android 11 and 15. One engine per job, new conversation
+        // for every prompt; never carry a live engine into another archive/job.
         if(name.equals("analyst-gemmae2baltprobe.litertlm"))
-            return FullChatModelScan.read(db,question,false,true,cancel,prompt->single(path,prompt,512,cancel),progress);
+            return generateFullReuseProbe(path,dbPath,question,cancel,progress);
         if(!AnalystModelCatalog.canReuseEngine(path))
             return FullChatModelScan.read(db,question,cancel,prompt->single(path,prompt,512,cancel),progress);
         try(Engine engine=open(path,4096)){
             return FullChatModelScan.read(db,question,cancel,prompt->infer(engine,prompt,512,cancel,false),progress);
         }
     }
-    /** QA-only comparison: one native engine, independent conversations.
-     * Production deliberately retains per-prompt isolation until this passes. */
+    /** One native engine per full scan, independent conversations.
+     * Only the pinned, preflight-verified Gemma candidate is routed here. */
     public static FullChatModelScan.Report generateFullReuseProbe(String path,String dbPath,String question,
             AtomicBoolean cancel,FullChatModelScan.Progress progress)throws Exception{
         requireGemmaProbe(path);
@@ -234,6 +237,13 @@ public final class LocalLlmRuntime {
             return FullChatModelScan.read(new java.io.File(dbPath),question,false,true,cancel,
                 prompt->infer(engine,GemmaCitationContract.prepare(prompt),512,cancel,false),progress);
         }
+    }
+    /** Retain the original isolated implementation for matched regression tests. */
+    public static FullChatModelScan.Report generateFullIsolatedProbe(String path,String dbPath,String question,
+            AtomicBoolean cancel,FullChatModelScan.Progress progress)throws Exception{
+        requireGemmaProbe(path);
+        return FullChatModelScan.read(new java.io.File(dbPath),question,false,true,cancel,
+            prompt->single(path,prompt,512,cancel),progress);
     }
     private static void requireGemmaProbe(String path){
         if(!new java.io.File(path).getName().equals("analyst-gemmae2baltprobe.litertlm"))
