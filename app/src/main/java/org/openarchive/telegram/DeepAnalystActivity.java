@@ -175,7 +175,7 @@ public final class DeepAnalystActivity extends Activity {
         FontStyler.bind(this);
         modelSelector.setOnClickListener(v->showModelPicker());
         install.setOnClickListener(v->{Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");startActivityForResult(picker,1);});
-        remove.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Удалить только файл модели?").setMessage("Переписки останутся без изменений.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,n)->{if(!busy&&!AnalystBackgroundService.running()){if(model.exists()&&!model.delete())status.setText("Не удалось удалить модель");else refresh();}}).show());
+        remove.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Удалить только файл модели?").setMessage("Переписки останутся без изменений.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,n)->{if(!busy&&MODEL_BUSY.compareAndSet(false,true)){try{if(model.exists()&&!model.delete())status.setText("Не удалось удалить модель");else refresh();}finally{MODEL_BUSY.set(false);}}else status.setText("Сначала завершите текущую задачу");}).show());
         ask.setOnClickListener(v->analyze());
         scan.setOnClickListener(v->scanBehavior());
         full.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Полный проход нейросети?")
@@ -554,7 +554,7 @@ public final class DeepAnalystActivity extends Activity {
         final Uri local=visionUri;final boolean video=visionVideo;final long message=visionMessage;
         final String request=question.getText().toString().trim();
         busy("Читаю выбранное медиа…");results.removeAllViews();
-        worker.execute(()->{
+        submitModelTask(()->{
             try{
                 verifyModelForRun(10,visual);MediaVisionInput.Sample sample=MediaVisionInput.read(this,local,video,taskCancel);
                 String prompt=(video?"На изображении "+sample.frames+" отдельных кадров видео слева направо. Не делай выводов о том, что между кадрами или в звуке. ":"Это одно фото. ")+
@@ -566,8 +566,7 @@ public final class DeepAnalystActivity extends Activity {
                     results.addView(text(video?"Проанализировано кадров: "+sample.frames+". Звук и остальная часть видео не анализировались.":"Проанализировано одно фото.",13));
                     results.addView(text(answer==null||answer.trim().isEmpty()?"Модель не вернула описание":answer,15));
                     if(message>0){Button link=button("Открыть исходное сообщение");results.addView(link);link.setOnClickListener(v->{setResult(RESULT_OK,new Intent().putExtra("archive",archive).putExtra("message",message));finish();});}revealResults();});
-            }catch(Exception|LinkageError error){runOnUiThread(()->{if(!stopped.get()){busy=false;refresh();status.setText(modelFailure(error,"Не удалось разобрать медиа. Возможно, модель или формат не поддерживается либо не хватило памяти."));}});}
-            finally{MODEL_BUSY.set(false);}
+            }catch(Exception|LinkageError|OutOfMemoryError error){runOnUiThread(()->{if(!stopped.get()){busy=false;refresh();status.setText(modelFailure(error,"Не удалось разобрать медиа. Возможно, модель или формат не поддерживается либо не хватило памяти."));}});}
         });
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
@@ -575,8 +574,9 @@ public final class DeepAnalystActivity extends Activity {
         if(request==2){if(result==RESULT_OK&&data!=null&&data.getData()!=null&&!busy&&!AnalystBackgroundService.running()){
             visionUri=data.getData();String mime=getContentResolver().getType(visionUri);visionVideo=mime!=null&&mime.startsWith("video/");visionMessage=-1;runVision();}return;}
         if(request!=1||result!=RESULT_OK||data==null||data.getData()==null||busy||AnalystBackgroundService.running()||selectedModel!=AnalystModelCatalog.CUSTOM)return;
+        if(!MODEL_BUSY.compareAndSet(false,true)){status.setText("Сначала завершите текущую задачу");return;}
         Uri uri=data.getData();busy("Копирую модель в приватное хранилище…");
-        worker.execute(()->{
+        submitModelTask(()->{
             File tmp=new File(getNoBackupFilesDir(),"analyst-install-"+java.util.UUID.randomUUID()+".tmp");String error=null;
             try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(tmp,false)){
                 if(in==null)throw new IOException("Unreadable model");
@@ -589,6 +589,17 @@ public final class DeepAnalystActivity extends Activity {
             if(tmp.exists())tmp.delete();final String message=error;
             runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();if(message!=null)status.setText(message);});
         });
+    }
+    private void submitModelTask(Runnable task){
+        AnalystTaskLease lease=new AnalystTaskLease(MODEL_BUSY,()->{
+            if(stopped.get())return;
+            if(taskCancel.get()){runOnUiThread(()->{if(!stopped.get()){busy=false;refresh();status.setText("Операция отменена.");}});return;}
+            task.run();
+        });
+        try{worker.execute(lease);}catch(RejectedExecutionException rejected){
+            lease.discard();
+            if(!stopped.get()){busy=false;refresh();status.setText("Задача не запущена.");}
+        }
     }
     private boolean canStartModel(){
         if(autoUnavailable())return false;
@@ -634,7 +645,7 @@ public final class DeepAnalystActivity extends Activity {
     private void checkModel(){
         if(!canStartModel()||!MODEL_BUSY.compareAndSet(false,true))return;
         final String path=model.getAbsolutePath();busy("Проверяю модель на вымышленном диалоге…");results.removeAllViews();
-        worker.execute(()->{
+        submitModelTask(()->{
             try{
                 verifyModelForRun();
                 long start=android.os.SystemClock.elapsedRealtime();
@@ -659,8 +670,7 @@ public final class DeepAnalystActivity extends Activity {
                     if(assisted!=null){results.addView(text("Отдельные вопросы (не заменяют исходный тест)",16));results.addView(text(AnalystSelfCheck.assess(assisted),14));results.addView(text(DeepChatContext.clip(assisted,4000),14));}
                     results.addView(text("Личные сообщения не использовались. Этот тест не доказывает отсутствие отказов или галлюцинаций.",13));
                 });
-            }catch(Exception|LinkageError error){runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();status.setText(modelFailure(error,"Модель не прошла пробный запуск. Проверь совместимость и память."));});}
-            finally{MODEL_BUSY.set(false);}
+            }catch(Exception|LinkageError|OutOfMemoryError error){runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();status.setText(modelFailure(error,"Модель не прошла пробный запуск. Проверь совместимость и память."));});}
         });
     }
     private void scanWithModel(){
@@ -782,7 +792,7 @@ public final class DeepAnalystActivity extends Activity {
         }
         if(!MODEL_BUSY.compareAndSet(false,true)){status.setText("Предыдущий запрос ещё завершает работу.");return;}
         busy("Подбираю сообщения, затем запускаю модель…");results.removeAllViews();
-        worker.execute(()->{
+        submitModelTask(()->{
             try{
                 DeepChatContext first=DeepChatContext.read(getDatabasePath(DeepChatContext.dbName(archive)),q,taskCancel);
                 final DualAnalystContext dual;
@@ -858,15 +868,14 @@ public final class DeepAnalystActivity extends Activity {
                         retry.setOnClickListener(v->{if(!busy)findEvidence(q);});
                     }
                 });
-            }catch(Exception|LinkageError error){runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();status.setText(modelFailure(error,"Не удалось выполнить анализ: проверь совместимость модели и доступную память."));
+            }catch(Exception|LinkageError|OutOfMemoryError error){runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();status.setText(modelFailure(error,"Не удалось выполнить анализ: проверь совместимость модели и доступную память."));
                 if(!taskCancel.get()){
                     Button retry=button("Посмотреть источники без ИИ");results.addView(retry);
                     retry.setOnClickListener(v->{if(!busy)findEvidence(q);});
                 }});}
-            finally{MODEL_BUSY.set(false);}
         });
     }
     @Override protected void onResume(){super.onResume();activityVisible=true;if(backgroundAction!=null)restartBackgroundPoll();}
     @Override protected void onPause(){activityVisible=false;backgroundUi.removeCallbacks(backgroundPoll);if(results!=null){results.animate().cancel();results.setAlpha(1f);}if(stageIndicator!=null)stageIndicator.stopPulse();super.onPause();}
-    @Override protected void onDestroy(){stopped.set(true);backgroundUi.removeCallbacks(backgroundPoll);taskCancel.set(true);worker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){stopped.set(true);backgroundUi.removeCallbacks(backgroundPoll);taskCancel.set(true);for(Runnable queued:worker.shutdownNow())if(queued instanceof AnalystTaskLease)((AnalystTaskLease)queued).discard();super.onDestroy();}
 }
