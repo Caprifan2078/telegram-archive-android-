@@ -103,6 +103,36 @@ public class DeepChatContextIntegrationTest {
             android.util.Log.i("AnalystPerf","10000 rows: romance_ms="+romanceMs+" behavior_ms="+behaviorMs);
         }finally{db.close();c.deleteDatabase(DeepChatContext.dbName(key));}
     }
+    @Test public void commonTopicDoesNotHideImportantMiddleMessage(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="deep_middle_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(c,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            long target=0;
+            sql.beginTransaction();
+            try{
+                for(int i=1;i<=1000;i++){
+                    String body=i==501?"Ноутбук стоит 54000 рублей.":(i<=12||i>=990)?"Ноутбук":"Обычная запись "+i;
+                    long id=db.stage(sql,i%2==0?"Борис":"Анна","2026-02-01 12:00",body,null,"");
+                    if(i==501)target=id;
+                }
+                sql.setTransactionSuccessful();
+            }finally{sql.endTransaction();}
+            db.publishStaged(sql);
+            DeepChatContext context=DeepChatContext.read(c.getDatabasePath(DeepChatContext.dbName(key)),"ноутбук",new AtomicBoolean());
+            final long expected=target;
+            assertTrue("Interior indexed hit must survive common edge matches",
+                context.sources.stream().anyMatch(x->x.id==expected&&x.author.equals("Анна")&&x.body.contains("54000")));
+            assertTrue(context.method.contains("середины архива"));
+            assertTrue("Compact answer must see important middle evidence",
+                DeepChatContext.sentSource(context.compactPrompt("ноутбук",false),expected));
+            assertTrue(context.sources.size()<=DeepChatContext.MAX_SOURCES);
+            assertEquals(1000,db.totalMessages());
+            DeepChatContext cancelled=DeepChatContext.read(c.getDatabasePath(DeepChatContext.dbName(key)),"ноутбук",new AtomicBoolean(true));
+            assertTrue(cancelled.sources.isEmpty());
+        }finally{db.close();c.deleteDatabase(DeepChatContext.dbName(key));}
+    }
     @Test public void longMatchingMessagePreservesRelevantExcerpt(){
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="deep_long_"+UUID.randomUUID().toString().replace("-","");

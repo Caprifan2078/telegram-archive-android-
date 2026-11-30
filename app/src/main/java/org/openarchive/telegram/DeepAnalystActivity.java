@@ -517,14 +517,74 @@ public final class DeepAnalystActivity extends Activity {
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     private void showBlockNotes(AnalystBackgroundService.Job j,int start){
-        ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));scroll.addView(body);
-        int end=Math.min(start+20,j.blockNotes.size());
-        for(int i=start;i<end;i++){TextView note=text(j.blockNotes.get(i),14);note.setTextIsSelectable(true);body.addView(note);}
-        if(j.completedBlocks>j.blockNotes.size())body.addView(text("Показаны первые "+j.blockNotes.size()+" из "+j.completedBlocks+" конспектов. "+(j.success?"Остальные участвовали в сжатии итогового ответа.":"Итог может быть неполным."),12));
-        FontDialog.Builder dialog=new FontDialog.Builder(this);dialog.setTitle("Конспекты "+(start+1)+"–"+end+" из "+j.completedBlocks).setView(scroll).setPositiveButton("Закрыть",null);
-        if(end<j.blockNotes.size())dialog.setNeutralButton("Далее",(d,n)->showBlockNotes(j,end));
-        if(start>0)dialog.setNegativeButton("Назад",(d,n)->showBlockNotes(j,Math.max(0,start-20)));
+        if(isFinishing()||isDestroyed()||!j.matches(archive,compareArchive))return;
+        final java.util.List<String> notes=new java.util.ArrayList<>(j.blockNotes);
+        if(notes.isEmpty())return;
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(8),dp(12),dp(8));
+        root.addView(text("Поиск по конспектам, а не всему тексту. #123 — точная цитата. Оригинал откроется в переписке.",12));
+        EditText query=new EditText(this);ViewerUi.styleInput(query,palette);query.setSingleLine(true);
+        query.setHint("Тема, имя, дата или #ID");query.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(160)});
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);root.addView(query,new LinearLayout.LayoutParams(-1,-2));
+        CheckBox only=new CheckBox(this);only.setText("Только блоки с источниками");only.setTextColor(palette.text);root.addView(only);
+        Button apply=button("Найти по блокам");root.addView(apply);
+        TextView count=text("",13);root.addView(count);
+        ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);
+        int maxHeight=Math.max(dp(112),Math.min(dp(320),getResources().getDisplayMetrics().heightPixels/3));
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,maxHeight));
+        LinearLayout nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);root.addView(nav);
+        Button prev=button("Назад"),next=button("Далее");nav.addView(prev,new LinearLayout.LayoutParams(0,-2,1f));nav.addView(next,new LinearLayout.LayoutParams(0,-2,1f));
+        final class Browser{
+            int offset=start;
+            java.util.List<Integer> visible=AnalystBlockNavigator.filter(notes,"",false);
+            void filter(){visible=AnalystBlockNavigator.filter(notes,query.getText().toString(),only.isChecked());offset=0;render();}
+            void render(){
+                offset=AnalystBlockNavigator.start(offset,visible.size());int end=AnalystBlockNavigator.end(offset,visible.size());
+                body.removeAllViews();
+                count.setText(visible.isEmpty()?"Совпадений нет · всего "+notes.size():(offset+1)+"–"+end+" из "+visible.size()+" · всего "+notes.size());
+                if(j.completedBlocks>notes.size())body.addView(text("Сохранены "+notes.size()+" из "+j.completedBlocks+" конспектов. Поиск ограничен ими.",12));
+                if(visible.isEmpty())body.addView(text("Измени запрос или отключи фильтр.",14));
+                for(int i=offset;i<end;i++){
+                    String note=notes.get(visible.get(i));
+                    TextView value=text(note,14);value.setTextIsSelectable(true);value.setPadding(dp(8),dp(8),dp(8),dp(4));
+                    body.addView(value);
+                    java.util.Set<Long> ids=AnalystBlockNavigator.references(note);
+                    if(!ids.isEmpty()){
+                        Button original=button("Оригиналы блока · "+ids.size()+"  ›");body.addView(original);
+                        original.setOnClickListener(v->showBlockOriginals(j,ids));
+                    }
+                }
+                prev.setEnabled(offset>0);next.setEnabled(end<visible.size());scroll.scrollTo(0,0);
+            }
+        }
+        Browser browser=new Browser();
+        apply.setOnClickListener(v->browser.filter());
+        query.setOnEditorActionListener((v,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){browser.filter();return true;}return false;});
+        only.setOnCheckedChangeListener((v,checked)->browser.filter());
+        prev.setOnClickListener(v->{browser.offset-=AnalystBlockNavigator.PAGE_SIZE;browser.render();});
+        next.setOnClickListener(v->{browser.offset+=AnalystBlockNavigator.PAGE_SIZE;browser.render();});
+        browser.render();
+        android.app.AlertDialog dialog=new FontDialog.Builder(this).setTitle("Выводы по блокам").setView(root).setPositiveButton("Закрыть",null).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    private void showBlockOriginals(AnalystBackgroundService.Job j,java.util.Set<Long> ids){
+        if(isFinishing()||isDestroyed()||!j.matches(archive,compareArchive)||j.compare!=null||ids.isEmpty())return;
+        java.util.List<Long> refs=new java.util.ArrayList<>(ids);
+        java.util.Map<Long,DeepChatContext.Source> previews=new java.util.HashMap<>();
+        for(DeepChatContext.Source src:j.sources)previews.put(src.id,src);
+        String[] labels=new String[refs.size()];
+        for(int i=0;i<refs.size();i++){
+            long id=refs.get(i);DeepChatContext.Source src=previews.get(id);
+            labels[i]="[#"+id+"] "+(src==null?"Открыть сообщение":src.author+" · "+src.date);
+        }
+        android.app.AlertDialog dialog=new FontDialog.Builder(this).setTitle("Оригиналы блока").setItems(labels,(d,index)->{
+            if(!j.matches(archive,compareArchive)||index<0||index>=refs.size())return;
+            setResult(RESULT_OK,new Intent().putExtra("archive",j.archive).putExtra("message",refs.get(index)));finish();
+        }).setNegativeButton("Назад",null).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     private void scanBehavior(){
         if(busy||AnalystBackgroundService.running())return;busy("Сканирую всю переписку…");results.removeAllViews();

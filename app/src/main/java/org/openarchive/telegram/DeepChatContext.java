@@ -77,10 +77,19 @@ final class DeepChatContext {
             // First prefer the intersection, then backfill individual terms. Never treat
             // a synonym match as proof of an actual event.
             List<OfflineSynonymSearch.Plan> plans=OfflineSynonymSearch.analystPlans(question);
+            List<Long> middle=new ArrayList<>();
+            boolean firstPlan=true;
             for(OfflineSynonymSearch.Plan plan:plans){
                 if(cancelled.get()||picked.size()>=MAX_DIRECT_HITS)break;
-                collect(db,plan.fts,Math.min(4,MAX_DIRECT_HITS-picked.size()),picked,cancelled,false);
-                if(picked.size()<MAX_DIRECT_HITS)collect(db,plan.fts,Math.min(4,MAX_DIRECT_HITS-picked.size()),picked,cancelled,true);
+                // Keep early and late matches, but reserve a bounded slice of
+                // the direct-hit budget for matches inside a long archive.
+                boolean distributed=firstPlan&&total>=64;
+                firstPlan=false;
+                int edgeLimit=distributed?3:4;
+                collect(db,plan.fts,Math.min(edgeLimit,MAX_DIRECT_HITS-picked.size()),picked,cancelled,false);
+                if(picked.size()<MAX_DIRECT_HITS)collect(db,plan.fts,Math.min(edgeLimit,MAX_DIRECT_HITS-picked.size()),picked,cancelled,true);
+                if(distributed&&!cancelled.get()&&picked.size()<MAX_DIRECT_HITS)
+                    middle.addAll(collectMiddleMatches(db,plan.fts,picked,cancelled));
                 if(plans.size()==1){
                     int n=0;for(String term:plan.terms){
                         if(cancelled.get()||n++>=7||picked.size()>=MAX_DIRECT_HITS)break;
@@ -92,6 +101,7 @@ final class DeepChatContext {
                     }
                 }
             }
+            if(!middle.isEmpty())method+=" + совпадения из середины архива (по порядку импорта)";
             // Some Android FTS versions differ in handling expanded expressions.
             // Recover literal topic hits before resolving reply edges, rather than
             // immediately falling back to unrelated first/last messages.
@@ -176,6 +186,7 @@ final class DeepChatContext {
             if(!direct.isEmpty())priority.add(direct.get(0));
             if(!linked.isEmpty())priority.add(linked.get(0));
             if(temporal)for(long id:timeline)if(!priority.contains(id)&&priority.size()<4)priority.add(id);
+            if(!temporal)for(long id:middle)if(direct.contains(id)&&!priority.contains(id)&&priority.size()<3)priority.add(id);
             for(long id:direct)if(!priority.contains(id))priority.add(id);
             for(long id:linked)if(!priority.contains(id))priority.add(id);
             return new DeepChatContext(sources,total,facts.toString(),method,priority,!direct.isEmpty()||temporal&&!sources.isEmpty());
@@ -217,6 +228,37 @@ final class DeepChatContext {
                 add(c,picked,cancel);
             }
         }
+    }
+    /** Three disjoint interior FTS docid probes, without deep OFFSET or a text scan.
+     * Each returns at most one row. A device without compatible FTS range
+     * constraints retains the ordinary edge matches. */
+    private static List<Long> collectMiddleMatches(SQLiteDatabase db,String match,Map<Long,Source> rows,AtomicBoolean cancel){
+        List<Long> added=new ArrayList<>();
+        if(cancel.get())return added;
+        try{
+            long first,last;
+            try(Cursor c=db.rawQuery("SELECT MIN(id),MAX(id) FROM messages",null)){
+                if(!c.moveToFirst()||c.isNull(0)||c.isNull(1))return added;
+                first=c.getLong(0);last=c.getLong(1);
+            }
+            if(first<=0||last<=first)return added;
+            long span=last-first;
+            int[] starts={50,25,75},ends={75,50,90};
+            for(int i=0;i<starts.length;i++){
+                if(cancel.get()||rows.size()>=MAX_DIRECT_HITS)break;
+                long lo=first+(span/100)*starts[i]+(span%100)*starts[i]/100;
+                long hi=first+(span/100)*ends[i]+(span%100)*ends[i]/100;
+                if(hi<=lo)continue;
+                try(Cursor c=db.rawQuery("SELECT m.id,m.author,m.date_text,m.body FROM messages_fts JOIN messages m ON m.id=messages_fts.docid WHERE messages_fts MATCH ? AND messages_fts.docid>=? AND messages_fts.docid<? ORDER BY messages_fts.docid LIMIT 1",
+                    new String[]{match,Long.toString(lo),Long.toString(hi)})){
+                    if(!cancel.get()&&c.moveToFirst()){
+                        long id=c.getLong(0);
+                        if(!rows.containsKey(id)){rows.put(id,new Source(id,c.getString(1),c.getString(2),c.getString(3)));added.add(id);}
+                    }
+                }
+            }
+        }catch(android.database.sqlite.SQLiteException incompatible){/* edge retrieval remains available */}
+        return added;
     }
     private static void collect(SQLiteDatabase db,String match,int limit,Map<Long,Source> rows,AtomicBoolean cancel,boolean recent){
         try(Cursor c=db.rawQuery("SELECT m.id,m.author,m.date_text,m.body FROM messages_fts JOIN messages m ON m.id=messages_fts.docid WHERE messages_fts MATCH ? ORDER BY m.id "+(recent?"DESC":"ASC")+" LIMIT "+limit,new String[]{match})){add(c,rows,cancel);}
