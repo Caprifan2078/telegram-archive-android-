@@ -30,6 +30,19 @@ public class DeepChatContextTest {
         for(int i=1;i<=16;i++)assertTrue("Source missing: "+i,DeepChatContext.sentSource(prompt,i));
         assertEquals(Collections.singletonList(999L),DeepChatContext.unknownCitations("[#1] [#999]",prompt));
     }
+    @Test public void expandedPromptKeepsSpeakerHeadersForAllRetrievedSources(){
+        List<DeepChatContext.Source> rows=new ArrayList<>();
+        for(int i=1;i<=28;i++)rows.add(new DeepChatContext.Source(i,"Участник "+i,"2026-01-01 10:00",
+            String.join("",Collections.nCopies(320,"текст "))));
+        DeepChatContext ctx=new DeepChatContext(rows,500000,"В переписке много сообщений от 28 участников","Полный локальный индекс");
+        String prompt=ctx.prompt("Кто о чём договаривался?");
+        assertTrue(prompt.length()<=DeepChatContext.MAX_PROMPT_CHARS);
+        for(int i=1;i<=28;i++){
+            assertTrue("Missing message ID "+i,DeepChatContext.sentSource(prompt,i));
+            assertTrue("Missing actual speaker "+i,prompt.contains("Участник "+i+" |"));
+        }
+        assertTrue(prompt.contains("единственный источник авторства"));
+    }
     @Test public void directQueryMatchesOutrankGenericTopicCues(){
         Map<Long,DeepChatContext.Source> candidates=new LinkedHashMap<>();
         candidates.put(1L,new DeepChatContext.Source(1,"А","","Прости, я был неправ"));

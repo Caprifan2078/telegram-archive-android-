@@ -7,11 +7,12 @@ public class AnalystAutoModelTest {
     private final AnalystDeviceFit plenty=new AnalystDeviceFit(12_000_000_000L,16_000_000_000L,false);
     @Test public void sizeBoundariesAndManualConsent(){
         assertEquals(8,AnalystAutoModel.sizeCandidate(10_000));
-        assertEquals(0,AnalystAutoModel.sizeCandidate(10_001));
-        assertEquals(0,AnalystAutoModel.sizeCandidate(100_000));
+        assertEquals(1,AnalystAutoModel.sizeCandidate(10_001));
+        assertEquals(1,AnalystAutoModel.sizeCandidate(100_000));
         assertEquals(10,AnalystAutoModel.sizeCandidate(100_001));
         assertEquals(8,AnalystAutoModel.choose(10_000,true,false,plenty,dir));
-        assertEquals(0,AnalystAutoModel.choose(50_000,true,false,plenty,dir));
+        assertEquals(1,AnalystAutoModel.choose(50_000,true,false,plenty,dir));
+        assertEquals(10,AnalystAutoModel.choose(50_000,false,false,plenty,dir));
         assertEquals(10,AnalystAutoModel.choose(2_000_000,true,false,plenty,dir));
         assertEquals(10,AnalystAutoModel.choose(10_000,false,false,plenty,dir));
         assertEquals(10,AnalystAutoModel.choose(10_000,true,true,plenty,dir));

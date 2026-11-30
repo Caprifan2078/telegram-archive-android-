@@ -57,8 +57,10 @@ public class AnalystBackgroundSearchUiTest {
             SQLiteDatabase sql=db.getWritableDatabase();
             db.stage(sql,"Анна","2026-01-01 10:00","Встреча в 17:45",null,"");
             db.publishStaged(sql);db.close();
-            Intent intent=new Intent(ctx,DeepAnalystActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("archive",key).putExtra("question","Встреча");
+            Intent intent=new Intent(ctx,DeepAnalystActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("archive",key).putExtra("question","Встреча");
             ctx.startActivity(intent);
+            UiObject2 title=device.wait(Until.findObject(By.text("Глубокий анализ")),15000);
+            assertNotNull("Fresh analyst activity must replace any previous test screen",title);
             // Wait for the asynchronous scope calculation, not merely the first accessibility node.
             UiObject2 scope=device.wait(Until.findObject(By.textStartsWith("Текст переписки:")),15000);
             if(scope==null)capture(ctx,device,"scope");

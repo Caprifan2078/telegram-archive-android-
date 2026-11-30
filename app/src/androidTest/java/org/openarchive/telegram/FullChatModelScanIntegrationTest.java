@@ -22,8 +22,12 @@ public class FullChatModelScanIntegrationTest {
             long third=db.stage(sql,"А","2026-01-03","😀конец",null,"");
             db.publishStaged(sql);
             List<Long> completed=new ArrayList<>();
+            boolean[] speakersSeen={false,false,false};
             FullChatModelScan.Report report=FullChatModelScan.read(ctx.getDatabasePath(DeepChatContext.dbName(key)),"Что произошло?",true,new AtomicBoolean(),p->{
                 assertTrue(p.length()<=1300);
+                if(p.contains("[#"+first+"] А |"))speakersSeen[0]=true;
+                if(p.contains("[#"+second+"] Б |"))speakersSeen[1]=true;
+                if(p.contains("[#"+third+"] А |"))speakersSeen[2]=true;
                 StringBuilder note=new StringBuilder();for(Long id:FullChatModelScan.ids(p))note.append("[#").append(id).append("] ");
                 return note.toString();
             },new FullChatModelScan.Progress(){
@@ -32,6 +36,9 @@ public class FullChatModelScanIntegrationTest {
             });
             assertTrue(report.complete);assertEquals(20006,report.totalChars);assertEquals(report.totalChars,report.chars);
             assertEquals(3,report.rows);assertEquals(3,report.blocks);
+            assertTrue("First speaker must stay attached to its message ID",speakersSeen[0]);
+            assertTrue("Second speaker must stay attached to its message ID",speakersSeen[1]);
+            assertTrue("Third speaker must stay attached to its message ID",speakersSeen[2]);
             assertEquals(Arrays.asList(1L,2L,3L),completed);
             assertEquals(new LinkedHashSet<>(Arrays.asList(first,second,third)),FullChatModelScan.ids(report.notes));
             assertEquals(3,report.sources.size());assertEquals(3,db.totalMessages());

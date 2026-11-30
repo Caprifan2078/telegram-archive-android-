@@ -110,3 +110,53 @@ jobs:
             app/build/ui-audit/
 
 
+
+  stable_handoff:
+    if: github.event.repository.private == false && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'qa/physical-device-polish-20261130'
+    needs: viewer_regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Build persistent side-by-side migration APK when signing secrets exist
+        env:
+          ARCHIVE_QA_KEYSTORE_B64: ${{ secrets.ARCHIVE_QA_KEYSTORE_B64 }}
+          ARCHIVE_QA_STORE_PASSWORD: ${{ secrets.ARCHIVE_QA_STORE_PASSWORD }}
+          ARCHIVE_QA_KEY_ALIAS: ${{ secrets.ARCHIVE_QA_KEY_ALIAS }}
+          ARCHIVE_QA_KEY_PASSWORD: ${{ secrets.ARCHIVE_QA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ARCHIVE_QA_KEYSTORE_B64:-}" || -z "${ARCHIVE_QA_STORE_PASSWORD:-}" || -z "${ARCHIVE_QA_KEY_ALIAS:-}" || -z "${ARCHIVE_QA_KEY_PASSWORD:-}" ]]; then
+            echo "Stable migration APK not built: configure the four ARCHIVE_QA_* repository Actions secrets described in docs/QA_STABLE_SIGNING_RU.md." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          printf '%s' "$ARCHIVE_QA_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/archive-qa.jks"
+          export ARCHIVE_QA_KEYSTORE="$RUNNER_TEMP/archive-qa.jks"
+          gradle --no-daemon --max-workers=2 assembleStableQa testStableQaUnitTest -PqaLocalModel=true
+          apk=app/build/outputs/apk/stableQa/app-stableQa.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='org.openarchive.telegram.qa.previewstable'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "versionCode='52' versionName='0.52'"
+          sha256sum "$apk" > stable-apk.sha256
+          echo "Stable migration APK built and signature verified. This package installs beside the old QA build; import a verified full backup once, then future 0.53+ builds can update in place." >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload stable migration APK
+        if: success() && hashFiles('app/build/outputs/apk/stableQa/app-stableQa.apk') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: telegram-archive-viewer-0.52-stable-migration
+          retention-days: 14
+          path: |
+            app/build/outputs/apk/stableQa/app-stableQa.apk
+            stable-apk.sha256

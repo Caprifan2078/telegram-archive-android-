@@ -5208,6 +5208,25 @@ public class MainActivity extends Activity {
         int token=++loadToken;
         if(home){screen="chat";showPage();return;}
         prepareRelationshipScreen("Хронология","События, периоды и воспоминания");
+        final MessageDb overviewDb=db;final String overviewKey=activeKey;
+        TextView overviewStats=text("События · —   Этапы · —   Периоды · —",12,SUB);
+        overviewStats.setGravity(Gravity.CENTER);overviewStats.setPadding(px(10),px(7),px(10),px(7));
+        overviewStats.setBackground(glass(PANEL,12));
+        LinearLayout.LayoutParams overviewBounds=p(-1,44);
+        overviewBounds.setMargins(px(6),px(1),px(6),px(5));list.addView(overviewStats,overviewBounds);
+        overviewStats.setContentDescription("Сводка личной хронологии: количество событий, этапов и календарных периодов");
+        worker.execute(()->{
+            try{
+                int events=overviewDb.relationshipEventCount();
+                int stages=overviewDb.periods().size();
+                int periods=overviewDb.calendarPeriods().size();
+                runOnUiThread(()->{
+                    if(!sameScreenRequest(overviewDb,overviewKey,token)||!"relationships".equals(screen))return;
+                    overviewStats.setText("События "+events+" · Этапы "+stages+" · Периоды "+periods);
+                    overviewStats.setContentDescription("История в цифрах. События "+events+", этапы "+stages+", периоды "+periods);
+                });
+            }catch(Exception ignored){}
+        });
         // Find old user-authored events directly, regardless of the current 20-item page.
         // Searching never traverses the private message text or modifies annotations.
         LinearLayout eventSearch=row();eventSearch.setGravity(Gravity.CENTER_VERTICAL);
