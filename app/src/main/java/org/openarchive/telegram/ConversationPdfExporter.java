@@ -20,8 +20,6 @@ final class ConversationPdfExporter {
     private final PdfDocument document=new PdfDocument();
     private final TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint graphics=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-    private final String title;
-    private String displayTitle;
     private final ArrayList<Bitmap> pageBitmaps=new ArrayList<>();
     private PdfDocument.Page page;
     private int pageCount,y,previews,missing;
@@ -32,7 +30,7 @@ final class ConversationPdfExporter {
         final int pages,previews,missing;
         Result(int p,int v,int m){pages=p;previews=v;missing=m;}
     }
-    private ConversationPdfExporter(String title){this.title=title==null||title.trim().isEmpty()?"Переписка":title;}
+    private ConversationPdfExporter(String title){}
     private void finishPage(){
         if(page==null)return;
         Canvas c=page.getCanvas();
@@ -132,7 +130,8 @@ final class ConversationPdfExporter {
                             if(center!=raw)raw.recycle();raw=center;
                         }
                         int maxEdge=Math.max(raw.getWidth(),raw.getHeight());
-                        if(maxEdge>480){Bitmap scaled=Bitmap.createScaledBitmap(raw,Math.max(1,raw.getWidth()*480/maxEdge),Math.max(1,raw.getHeight()*480/maxEdge),true);if(scaled!=raw)raw.recycle();raw=scaled;}
+                        int targetEdge="image".equals(kind)?768:480;
+                        if(maxEdge>targetEdge){Bitmap scaled=Bitmap.createScaledBitmap(raw,Math.max(1,raw.getWidth()*targetEdge/maxEdge),Math.max(1,raw.getHeight()*targetEdge/maxEdge),true);if(scaled!=raw)raw.recycle();raw=scaled;}
                         long bytes=raw.getAllocationByteCount();
                         if(bytes<=MAX_PREVIEW_BYTES-previewBytes){bitmap=raw;previewBytes+=bytes;}else raw.recycle();
                     }
