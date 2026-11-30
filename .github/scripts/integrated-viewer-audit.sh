@@ -5,7 +5,7 @@ case "${1:-}" in
   menu_tour) classes=(UiMenuTourRegressionTest) ;;
   visual_audit) classes=(QaVisualAuditScreenshotsTest) ;;
   navigation) classes=(ViewerThemeRegressionTest UiMenuTourRegressionTest UiChromeOverlapRegressionTest ChronologyHubRegressionTest ChatVisualConsistencyRegressionTest MultiConversationHomeRegressionTest HistoryEventSearchRegressionTest QaVisualAuditScreenshotsTest) ;;
-  media) classes=(MediaFastScrollRegressionTest MediaInfiniteGalleryRegressionTest FloatingRoundReattachRegressionTest FloatingRoundLifecycleRegressionTest RoundPlayerActivityTest MediaPlaybackTest MediaUpgradeRegressionTest Qa00MediaLifecycleTest VoiceSeekUiRegressionTest MusicRecoveryRegressionTest PlaybackLifecycleTest) ;;
+  media) classes=(RoundRingContinuityTest MediaFastScrollRegressionTest MediaInfiniteGalleryRegressionTest FloatingRoundReattachRegressionTest FloatingRoundLifecycleRegressionTest RoundPlayerActivityTest MediaPlaybackTest MediaUpgradeRegressionTest Qa00MediaLifecycleTest VoiceSeekUiRegressionTest MusicRecoveryRegressionTest PlaybackLifecycleTest) ;;
   protected) classes=(ProtectedArchiveSessionTest) ;;
   backup) classes=(BackupDryRunRegressionTest BackupIntegrityAndroid15RegressionTest BackupSafReadbackRegressionTest FullBackupCustomAssetSafetyRegressionTest FullBackupSourceAccessRegressionTest) ;;
   recovery) classes=(PortableRestoreRegressionTest RestoreRecoveryTest ImportRollbackRegressionTest DuplicateTelegramIdSafetyTest) ;;
@@ -64,6 +64,15 @@ if [[ "${1:-}" == visual_audit || "${1:-}" == menu_tour || "${1:-}" == navigatio
     echo "Missing synthetic chat screenshots from visual audit" >&2
     if [[ "$result" == 0 ]]; then result=4; fi
   fi
+fi
+if [[ "${1:-}" == media ]]; then
+  for name in round-ring-inline round-ring-floating; do
+    adb pull "/sdcard/Download/$name.png" "app/build/ui-audit/$name.png" || true
+    if [[ ! -s "app/build/ui-audit/$name.png" && "$result" == 0 ]]; then
+      echo "Missing actual round screenshot: $name" >&2
+      result=4
+    fi
+  done
 fi
 grep -E 'AnalystPerf:|TG_ARCHIVE_BENCH' app/build/ui-audit/logcat.txt | tail -n 40 || true
 if [[ "$result" != 0 ]]; then
