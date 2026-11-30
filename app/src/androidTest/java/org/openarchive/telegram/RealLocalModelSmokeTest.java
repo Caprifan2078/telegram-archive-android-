@@ -267,9 +267,9 @@ public final class RealLocalModelSmokeTest {
                 for(int i=0;i<3;i++){
                     android.util.Log.i("ModelSmoke","Strict reuse "+i+": "+strictReused[i]);
                     android.util.Log.i("ModelSmoke","Strict fresh "+i+": "+strictFresh[i]);
-                    for(String answer:new String[]{strictReused[i],strictFresh[i]}){
-                        if(!answer.contains(codes[i])||!FullChatModelScan.ids(answer).equals(java.util.Collections.singleton(ids[i])))defects.add("strict: wrong independent source "+i);
-                        for(int k=0;k<3;k++)if(k!=i&&answer.contains(codes[k]))defects.add("strict: leaked independent context "+i);
+                    for(String strictAnswer:new String[]{strictReused[i],strictFresh[i]}){
+                        if(!strictAnswer.contains(codes[i])||!FullChatModelScan.ids(strictAnswer).equals(java.util.Collections.singleton(ids[i])))defects.add("strict: wrong independent source "+i);
+                        for(int k=0;k<3;k++)if(k!=i&&strictAnswer.contains(codes[k]))defects.add("strict: leaked independent context "+i);
                     }
                 }
                 for(int i=0;i<3;i++){
