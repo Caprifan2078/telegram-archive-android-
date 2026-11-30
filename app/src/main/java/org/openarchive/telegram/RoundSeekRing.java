@@ -10,7 +10,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.SeekBar;
 
 /** A native, accessible circular timeline. Center taps pass through to video. */
-final class RoundSeekRing extends SeekBar {
+final class RoundSeekRing extends androidx.appcompat.widget.AppCompatSeekBar {
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF arc=new RectF();
     private final float density;
