@@ -79,14 +79,22 @@ public final class ChronologyHubRegressionTest {
                 put(activity,"screen","relationships");put(activity,"historyEventsExpanded",false);
                 put(activity,"chronologySection","overview");
                 call(activity,"renderRelationshipsPage");
+                assertNotNull("Chronology counts should render while data is loading",
+                    find(activity.getWindow().getDecorView(),"События · —   Этапы · —   Периоды · —"));
                 assertNotNull(find(activity.getWindow().getDecorView(),"События переписки ▾"));
                 assertNull("Event list must be lazy",find(activity.getWindow().getDecorView(),"Лента событий  ·  0"));
                 assertNotNull(find(activity.getWindow().getDecorView(),"Этапы переписки"));
                 assertNotNull(find(activity.getWindow().getDecorView(),"Периоды по датам"));
                 assertNotNull(find(activity.getWindow().getDecorView(),"Сравнение этапов"));
                 assertNotNull(find(activity.getWindow().getDecorView(),"В этот день"));
-                find(activity.getWindow().getDecorView(),"События переписки ▾").performClick();
             }catch(Exception e){throw new AssertionError(e);}});
+            idle(activity);
+            inst.runOnMainSync(()->{
+                assertNotNull("Overview counts must use the local event/stage/calendar tables",
+                    find(activity.getWindow().getDecorView(),"События 0 · Этапы 1 · Периоды 0"));
+                assertNotNull(find(activity.getWindow().getDecorView(),"События переписки ▾"));
+                find(activity.getWindow().getDecorView(),"События переписки ▾").performClick();
+            });
             idle(activity);
             inst.runOnMainSync(()->{
                 assertNotNull(find(activity.getWindow().getDecorView(),"События переписки ▴"));

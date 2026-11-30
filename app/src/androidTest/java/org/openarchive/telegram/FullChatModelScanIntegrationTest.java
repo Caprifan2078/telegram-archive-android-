@@ -22,8 +22,12 @@ public class FullChatModelScanIntegrationTest {
             long third=db.stage(sql,"А","2026-01-03","😀конец",null,"");
             db.publishStaged(sql);
             List<Long> completed=new ArrayList<>();
+            boolean[] speakersSeen={false,false,false};
             FullChatModelScan.Report report=FullChatModelScan.read(ctx.getDatabasePath(DeepChatContext.dbName(key)),"Что произошло?",true,new AtomicBoolean(),p->{
                 assertTrue(p.length()<=1300);
+                if(p.contains("[#"+first+"] А |"))speakersSeen[0]=true;
+                if(p.contains("[#"+second+"] Б |"))speakersSeen[1]=true;
+                if(p.contains("[#"+third+"] А |"))speakersSeen[2]=true;
                 StringBuilder note=new StringBuilder();for(Long id:FullChatModelScan.ids(p))note.append("[#").append(id).append("] ");
                 return note.toString();
             },new FullChatModelScan.Progress(){
@@ -32,9 +36,45 @@ public class FullChatModelScanIntegrationTest {
             });
             assertTrue(report.complete);assertEquals(20006,report.totalChars);assertEquals(report.totalChars,report.chars);
             assertEquals(3,report.rows);assertEquals(3,report.blocks);
+            assertTrue("First speaker must stay attached to its message ID",speakersSeen[0]);
+            assertTrue("Second speaker must stay attached to its message ID",speakersSeen[1]);
+            assertTrue("Third speaker must stay attached to its message ID",speakersSeen[2]);
             assertEquals(Arrays.asList(1L,2L,3L),completed);
             assertEquals(new LinkedHashSet<>(Arrays.asList(first,second,third)),FullChatModelScan.ids(report.notes));
             assertEquals(3,report.sources.size());assertEquals(3,db.totalMessages());
+        }finally{db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));}
+    }
+    @Test public void halfMillionCharactersRetainEvidenceFromThreeParticipantsBeforeLossyMerge()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="qa_500k_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(ctx,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            String[] names={"Анна","Борис","Вера"};
+            String body=String.join("",Collections.nCopies(5000,"я"));
+            long first=0,last=0;
+            for(int i=0;i<100;i++){
+                long id=db.stage(sql,names[i%3],"2026-01-01",body,null,"");
+                if(i==0)first=id;last=id;
+            }
+            db.publishStaged(sql);
+            FullChatModelScan.Report report=FullChatModelScan.read(ctx.getDatabasePath(DeepChatContext.dbName(key)),"Какие участники?",false,new AtomicBoolean(),p->{
+                // Deliberately lossy deterministic reduction. The raw-message
+                // reference ledger must survive even if a merge retains one ID.
+                Set<Long> refs=FullChatModelScan.ids(p);
+                return refs.isEmpty()?"НЕТ":"[#"+refs.iterator().next()+"]";
+            },(a,b,c)->{});
+            assertTrue(report.complete);
+            assertEquals(500000,report.chars);assertEquals(100,report.rows);
+            assertEquals(50,report.blocks);
+            assertEquals(100,report.independentRefs.size());
+            assertEquals(100,report.sources.size());
+            assertFalse(report.sourceLimitReached);
+            final long initial=first,ending=last;
+            assertTrue(report.sources.stream().anyMatch(x->x.id==initial&&x.author.equals("Анна")));
+            assertTrue(report.sources.stream().anyMatch(x->x.id==ending&&x.author.equals("Анна")));
+            for(String name:names)assertTrue(report.sources.stream().anyMatch(x->x.author.equals(name)));
+            assertEquals(100,db.totalMessages());
         }finally{db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));}
     }
     @Test public void embeddedNulAndEmojiDoNotTruncateFullScanOrCharacterCount()throws Exception{

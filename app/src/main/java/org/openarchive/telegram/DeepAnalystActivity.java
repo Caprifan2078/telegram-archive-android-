@@ -248,7 +248,7 @@ public final class DeepAnalystActivity extends Activity {
         if(automaticChoice!=AnalystAutoModel.NONE)setSelectedModel(automaticChoice);
     }
     private boolean autoUnavailable(){return autoModel&&archiveChars>=0&&automaticChoice==AnalystAutoModel.NONE;}
-    private void showModelPicker(){showModelPicker(3);}
+    private void showModelPicker(){showModelPicker(0);}
     private void showModelPicker(int mode){
         if(busy)return;
         AnalystDeviceFit fit=deviceFit();
@@ -263,9 +263,9 @@ public final class DeepAnalystActivity extends Activity {
         safeAuto.setOnClickListener(v->{picker.dismiss();setAutomatic(false);});
         Button sizeAuto=button((autoModel&&autoExperimental?"✓ ":"")+"Автоподбор · по размеру чата");choices.addView(sizeAuto);
         sizeAuto.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Лёгкие модели для небольших чатов?")
-            .setMessage("До 10 000 знаков — компактная Qwen, до 100 000 — обычная Qwen, крупнее — Gemma. Qwen может ошибаться в смысле и авторстве. Сложный анализ и сравнение используют Gemma. Если памяти недостаточно, останется поиск без ИИ.")
+            .setMessage("До 10 000 знаков — Qwen3 0.6B INT4, до 100 000 — Qwen3 1.7B (экспериментальная), крупнее — Gemma 4 E2B. Обе Qwen могут ошибаться в смысле и авторстве. Для сложного анализа приоритет у Gemma. Если памяти недостаточно, останется точный поиск без ИИ.")
             .setNegativeButton("Отмена",null).setPositiveButton("Включить",(d,n)->{picker.dismiss();setAutomatic(true);}).show());
-        String[] filters={"Рекомендуемые","Подходят по памяти","С ослабленными ограничениями","Все модели","Резервные"};
+        String[] filters={"Основные модели","Подходят по памяти","Экспериментальные","Все модели","Резервные"};
         Button filter=button("Показать: "+filters[mode]+"  ▾");choices.addView(filter);
         filter.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Фильтр моделей").setSingleChoiceItems(filters,mode,(d,n)->{d.dismiss();picker.dismiss();showModelPicker(n);}).show());
         if(mode==2)choices.addView(text("*Сторонние модификации с ослабленными ограничениями; отсутствие отказов и качество не гарантированы.",12));
@@ -293,9 +293,12 @@ public final class DeepAnalystActivity extends Activity {
         picker.show();
     }
     private String customGroup(int i){
-        if(i==10)return "Рекомендуемая";
+        if(i==10)return "Основная · глубокий анализ";
+        if(i==1)return "Средняя · экспериментальная";
+        if(i==8)return "Лёгкая · экспериментальная";
+        if(i==2)return "Альтернатива Gemma · экспериментальная";
         if(i==AnalystModelCatalog.CUSTOM)return "Своя модель";
-        return "Другие модели";
+        return "Дополнительные кандидаты";
     }
     private void readArchiveScope(){
         worker.execute(()->{

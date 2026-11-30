@@ -13,15 +13,13 @@ import java.util.*;
 
 /** Offline visual export. Every message is streamed from SQLite; original media are never modified. */
 final class ConversationPdfExporter {
-    private static final int WIDTH=595,HEIGHT=842,MARGIN=34,TOP=80,BOTTOM=800;
+    private static final int WIDTH=595,HEIGHT=842,MARGIN=30,TOP=36,BOTTOM=794;
     static final int MAX_PAGES=2000;
     private static final long MAX_PREVIEW_BYTES=128L*1024*1024;
     private static final int INK=0xff172b3d,MUTED=0xff536879,BLUE=0xff286d9b;
     private final PdfDocument document=new PdfDocument();
     private final TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint graphics=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-    private final String title;
-    private String displayTitle;
     private final ArrayList<Bitmap> pageBitmaps=new ArrayList<>();
     private PdfDocument.Page page;
     private int pageCount,y,previews,missing;
@@ -32,15 +30,14 @@ final class ConversationPdfExporter {
         final int pages,previews,missing;
         Result(int p,int v,int m){pages=p;previews=v;missing=m;}
     }
-    private ConversationPdfExporter(String title){this.title=title==null||title.trim().isEmpty()?"Переписка":title;}
+    private ConversationPdfExporter(String title){}
     private void finishPage(){
         if(page==null)return;
         Canvas c=page.getCanvas();
         graphics.setColor(0xffdbe6ed);c.drawLine(MARGIN,814,WIDTH-MARGIN,814,graphics);
-        plain(c,"Telegram Archive • локальный экспорт",MARGIN,829,9,MUTED,false);
-        String n="Страница "+pageCount;
-        paint.setTextSize(9);paint.setTypeface(Typeface.DEFAULT);
-        plain(c,n,WIDTH-MARGIN-paint.measureText(n),829,9,MUTED,false);
+        String n=Integer.toString(pageCount);
+        paint.setTextSize(10);paint.setTypeface(Typeface.DEFAULT);
+        plain(c,n,(WIDTH-paint.measureText(n))/2,827,10,MUTED,false);
         document.finishPage(page);page=null;
         // Do not recycle bitmap pixels referenced by the native PDF document.
         // Drop Java references after completing the page; total decoded pixels are budgeted.
@@ -51,11 +48,6 @@ final class ConversationPdfExporter {
         if(pageCount>=MAX_PAGES)throw new IOException("Более "+MAX_PAGES+" страниц. Экспорт не завершён.");
         page=document.startPage(new PdfDocument.PageInfo.Builder(WIDTH,HEIGHT,++pageCount).create());
         Canvas c=page.getCanvas();c.drawColor(Color.WHITE);
-        graphics.setColor(BLUE);c.drawRoundRect(MARGIN,25,MARGIN+5,59,2,2,graphics);
-        if(displayTitle==null)displayTitle=android.text.TextUtils.ellipsize(title,configured(16,INK,true),WIDTH-2*MARGIN-19,android.text.TextUtils.TruncateAt.END).toString();
-        plain(c,displayTitle,MARGIN+15,42,16,INK,true);
-        plain(c,"Хронология сообщений • офлайн",MARGIN+15,58,9,MUTED,false);
-        graphics.setColor(0xffdbe6ed);c.drawLine(MARGIN,69,WIDTH-MARGIN,69,graphics);
         y=TOP;
     }
     private TextPaint configured(float size,int color,boolean bold){
@@ -104,7 +96,7 @@ final class ConversationPdfExporter {
         }
         ensure(46);
         bubbleColor=(author.hashCode()&1)==0?0xffedf4f8:0xfff1f5f1;
-        paragraph((author.isEmpty()?"Неизвестный отправитель":author)+"  •  "+date,10,true,INK,true);
+        paragraph((author.isEmpty()?"Неизвестный отправитель":author)+"  •  "+date,11,true,INK,true);
     }
     private static String kindLabel(String kind){
         switch(kind){
@@ -138,7 +130,8 @@ final class ConversationPdfExporter {
                             if(center!=raw)raw.recycle();raw=center;
                         }
                         int maxEdge=Math.max(raw.getWidth(),raw.getHeight());
-                        if(maxEdge>480){Bitmap scaled=Bitmap.createScaledBitmap(raw,Math.max(1,raw.getWidth()*480/maxEdge),Math.max(1,raw.getHeight()*480/maxEdge),true);if(scaled!=raw)raw.recycle();raw=scaled;}
+                        int targetEdge="image".equals(kind)?768:480;
+                        if(maxEdge>targetEdge){Bitmap scaled=Bitmap.createScaledBitmap(raw,Math.max(1,raw.getWidth()*targetEdge/maxEdge),Math.max(1,raw.getHeight()*targetEdge/maxEdge),true);if(scaled!=raw)raw.recycle();raw=scaled;}
                         long bytes=raw.getAllocationByteCount();
                         if(bytes<=MAX_PREVIEW_BYTES-previewBytes){bitmap=raw;previewBytes+=bytes;}else raw.recycle();
                     }
@@ -151,7 +144,7 @@ final class ConversationPdfExporter {
             return;
         }
         boolean round="round".equals(kind);
-        float maxW=round?134:WIDTH-2*MARGIN-24,maxH=round?134:210;
+        float maxW=round?158:WIDTH-2*MARGIN-24,maxH=round?158:420;
         float factor=Math.min(maxW/bitmap.getWidth(),maxH/bitmap.getHeight());
         float bw=bitmap.getWidth()*factor,bh=bitmap.getHeight()*factor;
         if(round){bw=bh=Math.min(bw,bh);}
@@ -159,7 +152,7 @@ final class ConversationPdfExporter {
         paragraph(label+(video?" • кадры без звука":""),10,true,BLUE,true);
         ensure((int)Math.ceil(bh)+10);
         background((int)Math.ceil(bh)+10,bubbleColor);
-        Canvas c=page.getCanvas();float left=MARGIN+12,top=y+5;
+        Canvas c=page.getCanvas();float left=MARGIN+12+(WIDTH-2*MARGIN-24-bw)/2,top=y+5;
         RectF dest=new RectF(left,top,left+bw,top+bh);
         c.save();
         Path mask=new Path();if(round)mask.addOval(dest,Path.Direction.CW);else mask.addRoundRect(dest,6,6,Path.Direction.CW);
@@ -173,11 +166,15 @@ final class ConversationPdfExporter {
         return write(db,title,output,null,null,false).pages;
     }
     static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include)throws IOException{
+        return write(db,title,output,context,folder,include,null);
+    }
+    interface Progress {void update(int processed,int total,String phase);}
+    static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress)throws IOException{
         ConversationPdfExporter e=new ConversationPdfExporter(title);
         try{
             e.nextPage();
-            e.paragraph(include?"Фото и кадры видео встраиваются в PDF. Воспроизведение видео и звука — в исходном архиве.":"Текстовая версия • вложения обозначены по имени.",10,false,MUTED,false);e.y+=8;
-            int count=0;
+            int count=0,total=db.totalMessages();
+            if(progress!=null)progress.update(0,total,"Подготовка страниц");
             android.database.sqlite.SQLiteDatabase sql=db.getReadableDatabase();
             // A second ordered cursor keeps multi-attachment messages complete without N+1 queries.
             try(Cursor rows=sql.rawQuery("SELECT id,author,date_text,body,media,media_type FROM messages ORDER BY id",null);
@@ -186,7 +183,7 @@ final class ConversationPdfExporter {
                 while(rows.moveToNext()){
                     long id=rows.getLong(0);String author=rows.isNull(1)?"":rows.getString(1),date=rows.isNull(2)?"":rows.getString(2);
                     String body=rows.isNull(3)?"":rows.getString(3);
-                    e.messageHeader(author,date);e.paragraph(body,11,false,INK,true);
+                    e.messageHeader(author,date);e.paragraph(body,12,false,INK,true);
                     while(has&&attachments.getLong(0)<id)has=attachments.moveToNext();
                     boolean found=false;
                     while(has&&attachments.getLong(0)==id){
@@ -194,13 +191,15 @@ final class ConversationPdfExporter {
                         found=true;has=attachments.moveToNext();
                     }
                     if(!found&&!rows.isNull(4)&&!rows.getString(4).isEmpty())e.attachment(context,folder,rows.getString(4),rows.getString(5),include);
-                    e.y+=7;count++;
+                    e.y+=5;count++;
+                    if(progress!=null&&(count==total||count%10==0))progress.update(count,total,"Подготовка страниц");
                 }
             }
             if(count==0)e.paragraph("В переписке нет сообщений.",11,false,INK,false);
             if(include&&e.missing>0){
                 e.y+=8;e.paragraph("Превью не удалось встроить: "+e.missing+". Возможные причины: файл отсутствует, формат не поддерживается или достигнут лимит памяти PDF. Все сообщения сохранены.",10,false,MUTED,false);
             }
+            if(progress!=null)progress.update(count,total,"Запись PDF");
             e.finishPage();e.document.writeTo(output);output.flush();return new Result(e.pageCount,e.previews,e.missing);
         }catch(OutOfMemoryError memory){throw new IOException("Недостаточно памяти для PDF. Попробуй текстовый экспорт. Исходная переписка сохранена.",memory);}
         finally{try{e.finishPage();}finally{e.document.close();}}

@@ -6,7 +6,7 @@ import java.io.File;
  * Small models failed semantic attribution QA; never silently substitute one
  * for a verified model on a large archive, or select a RAM-incompatible model. */
 final class AnalystAutoModel {
-    static final int SMALL=8,MEDIUM=0,LARGE=10,NONE=-1;
+    static final int SMALL=8,MEDIUM=1,LARGE=10,NONE=-1;
     static final long SMALL_MAX=10_000,MEDIUM_MAX=100_000;
     static int sizeCandidate(long chars){
         if(chars<0)return LARGE;
@@ -40,7 +40,7 @@ final class AnalystAutoModel {
     }
     static String range(int i){
         if(i==SMALL)return "Небольшие чаты · до 10 000 знаков";
-        if(i==MEDIUM)return "Средние чаты · до 100 000 знаков";
+        if(i==MEDIUM)return "Средние чаты · до 100 000 знаков · Qwen 1.7B экспериментальная";
         if(i==LARGE)return "Большие чаты · от 100 000 знаков и сложный анализ";
         if(i==AnalystModelCatalog.CUSTOM)return "Объём неизвестен";
         return "Ручной выбор · подходящий объём ещё не проверен";

@@ -29,9 +29,11 @@ public class ConversationPdfExporterTest {
                 +"Emoji 😀; unicode и кириллица.",null,"");
             db.publishStaged(sql);
             int pages;
+            java.util.ArrayList<Integer> updates=new java.util.ArrayList<>();
             try(FileOutputStream out=new FileOutputStream(file)){
-                pages=ConversationPdfExporter.write(db,"Синтетическая переписка",out);
+                pages=ConversationPdfExporter.write(db,"DO_NOT_PRINT_ARCHIVE.zip",out,null,null,false,(done,total,phase)->{assertEquals(150,total);assertTrue(updates.isEmpty()||done>=updates.get(updates.size()-1));updates.add(done);}).pages;
             }
+            assertEquals(Integer.valueOf(0),updates.get(0));assertEquals(Integer.valueOf(150),updates.get(updates.size()-1));assertTrue(updates.size()>2);
             assertTrue("Long conversation must span multiple pages",pages>1);
             assertTrue("PDF should contain data",file.length()>1000);
             // This fixture contains synthetic text only. Emit bounded chunks so

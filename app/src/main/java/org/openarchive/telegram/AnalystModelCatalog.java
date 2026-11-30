@@ -60,18 +60,15 @@ final class AnalystModelCatalog {
     static int safeIndex(int index){return index>=0&&index<=CUSTOM?index:0;}
     static final String CUSTOM_KEY="custom";
     // Stable indices are storage identities, not presentation order.
-    static int[] pickerOrder(){return new int[]{10,8,0,9,3,1,4,5,2,6,7,CUSTOM};}
-    // Keep the old stable catalog IDs for upgrades, but do not advertise eight downloads.
+    static int[] pickerOrder(){return new int[]{10,1,8,2,0,9,3,4,5,6,7,CUSTOM};}
+    // A compact four-model ladder; weaker/failed candidates remain available under "Все модели".
     static boolean recommended(int index){return index==10;}
+    static boolean featured(int index){return index==10||index==1||index==8||index==2;}
     static int[] focusedPickerOrder(File directory,int selected){
         java.util.ArrayList<Integer> items=new java.util.ArrayList<>();
-        items.add(10);
-        for(int i:pickerOrder()){
-            if(i==CUSTOM||recommended(i))continue;
-            if(i==selected||file(directory,i).exists())items.add(i);
-        }
-        items.add(CUSTOM);
-        return items.stream().mapToInt(Integer::intValue).toArray();
+        for(int i:new int[]{10,1,8,2})items.add(i);
+        for(int i:pickerOrder()){if(i==CUSTOM||featured(i))continue;if(i==selected||file(directory,i).exists())items.add(i);}
+        items.add(CUSTOM);return items.stream().mapToInt(Integer::intValue).toArray();
     }
     static int[] filteredPickerOrder(File dir,int selected,int mode,AnalystDeviceFit fit){
         if(mode==0)return focusedPickerOrder(dir,selected);
@@ -86,17 +83,21 @@ final class AnalystModelCatalog {
     }
     static String focusedGroup(int index){
         if(index==CUSTOM)return "Дополнительно";
-        if(index==10)return "Глубокий анализ · строгие синтетические тесты пройдены";
-        if(index==8||index==0)return "Экспериментальные Qwen · точность не подтверждена";
+        if(index==10)return "Основная · глубокий анализ";
+        if(index==1)return "Средняя · экспериментальная";
+        if(index==8)return "Лёгкая · экспериментальная";
+        if(index==2)return "Альтернатива Gemma · экспериментальная";
         return "Ранее выбранные или скачанные";
     }
     static String group(int index){
         if(index==CUSTOM)return "Локальный файл";
         if(MODELS[index].reserve())return "Резервные кандидаты";
-        if(index==10)return "Модифицированная · проверена на Android 11/15";
-        if(index==0||index==8)return "Экспериментальные Qwen · не прошли строгую проверку";
+        if(index==10)return "Основная · проверена на Android 11/15";
+        if(index==1)return "Средняя · экспериментальная, точность не подтверждена";
+        if(index==8||index==0)return "Компактные Qwen · экспериментальные";
+        if(index==2)return "Альтернатива Gemma · экспериментальная";
         if(MODELS[index].modified())return "Сторонние модификации";
-        return index==0||index==3?"Компактные":"Экспериментальные альтернативы";
+        return index==3?"Компактные":"Экспериментальные альтернативы";
     }
     static String key(int index){return index>=0&&index<CUSTOM?MODELS[index].key:CUSTOM_KEY;}
     static int initialSelection(String storedKey,int legacyIndex,boolean customExists){
