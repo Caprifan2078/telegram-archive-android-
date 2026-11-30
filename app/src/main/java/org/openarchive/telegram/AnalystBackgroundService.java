@@ -152,6 +152,9 @@ public final class AnalystBackgroundService extends Service {
         check(j);
     }
     private void execute(Job j){
+        // Only this worker writes the buffer. The UI sees notes after publication.
+        final AnalystNoteBuffer completedNotes=new AnalystNoteBuffer(FullChatModelScan.MAX_VISIBLE_NOTES);
+        final AnalystProgressThrottle progressThrottle=new AnalystProgressThrottle();
         try{
             check(j);
             File model=AnalystModelCatalog.file(getNoBackupFilesDir(),j.model);
@@ -174,15 +177,16 @@ public final class AnalystBackgroundService extends Service {
                                 if(Build.VERSION.SDK_INT>=29){PowerManager p=getSystemService(PowerManager.class);if(p!=null&&p.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE)stopForHeat(j);}
                             }
                             public void detail(long chars,long total,long blocks,long passes){
-                                updateProgress(j,chars,total,blocks);
+                                if(progressThrottle.allow(SystemClock.elapsedRealtime()))
+                                    updateProgress(j,chars,total,blocks);
                             }
                             public void block(long index,String note){
                                 j.completedBlocks=index;
-                                if(index<=FullChatModelScan.MAX_VISIBLE_NOTES){java.util.ArrayList<String> copy=new java.util.ArrayList<>(j.blockNotes);copy.add(note);j.blockNotes=copy;}
+                                completedNotes.add(index,note);
                             }
                         });
                     j.answer=(report.complete?"Вся переписка прочитана":"Неполный проход")+" · "+AnalystTextScope.number(report.chars)+" из "+AnalystTextScope.number(report.totalChars)+" знаков · "+report.rows+" из "+report.total+" сообщений.\nБлоков: "+report.blocks+" · запросов модели: "+report.passes+"\n\nИтоговый ответ (сжатие может пропускать детали):\n"+report.notes;
-                    j.blockNotes=new java.util.ArrayList<>(report.blockNotes);j.completedBlocks=report.blocks;
+                    j.completedBlocks=report.blocks;
                     if(!report.complete&&!j.cancel.get())throw new IOException("Incomplete full scan");
                     if(report.unverified)j.answer+="\nЧасть выводов требует проверки цитат.";
                     if(report.mergeStepsWithLostRefs>0)j.answer+="\nСжатие теряло ссылки на "+report.mergeStepsWithLostRefs+" этапах; исходные конспекты восстановлены на "+report.mergeFallbacks+" из них. Проверь выводы по оригиналам.";
@@ -225,11 +229,13 @@ public final class AnalystBackgroundService extends Service {
         }catch(Exception|LinkageError|OutOfMemoryError error){
             android.util.Log.w("AnalystJob","task failed kind="+j.kind+" type="+error.getClass().getSimpleName());
             j.status=j.thermalStop?"Анализ остановлен: телефон перегрелся. Дай устройству остыть.":j.cancel.get()?"Операция отменена или остановлена":error instanceof OutOfMemoryError?"Недостаточно памяти для задачи. Попробуй поиск без ИИ.":"Не удалось завершить задачу. Проверь память, модель или архив.";
-            if(FULL.equals(j.kind)&&!j.blockNotes.isEmpty()&&j.answer.isEmpty()){
+            if(FULL.equals(j.kind)&&!completedNotes.isEmpty()&&j.answer.isEmpty()){
                 j.answer="Итог не сформирован. Завершено блоков: "+j.completedBlocks+". Доступные конспекты сохранены до закрытия процесса приложения.";
             }
         }
         finally{
+            // Publish before the volatile done flag. No UI reader sees a mutable list.
+            j.blockNotes=completedNotes.seal();
             j.phase=j.success?AnalystWorkPhase.COMPLETE:AnalystWorkPhase.STOPPED;
             j.finishedAt=SystemClock.elapsedRealtime();
             j.done=true;
