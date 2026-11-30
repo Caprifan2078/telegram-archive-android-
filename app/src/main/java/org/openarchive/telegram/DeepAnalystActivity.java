@@ -560,13 +560,14 @@ public final class DeepAnalystActivity extends Activity {
             try{
                 verifyModelForRun(10,visual);MediaVisionInput.Sample sample=MediaVisionInput.read(this,local,video,taskCancel);
                 String prompt=(video?"На изображении "+sample.frames+" отдельных кадров видео слева направо. Не делай выводов о том, что между кадрами или в звуке. ":"Это одно фото. ")+
-                    "Опиши только видимые детали по-русски. Если не видно, скажи об этом. Не угадывай личности. "+(request.isEmpty()?"Что видно?":request);
+                    "Отвечай по-русски только по видимым деталям. Если сведений недостаточно, скажи об этом. Не угадывай личности. Соблюдай запрошенный формат ответа. Вопрос: "+(request.isEmpty()?"Что видно?":request);
                 String answer=(String)Class.forName("org.openarchive.telegram.LocalLlmRuntime").getMethod("generateVision",String.class,byte[].class,String.class,AtomicBoolean.class)
                     .invoke(null,visual.getAbsolutePath(),sample.jpeg,prompt,taskCancel);
                 if(taskCancel.get())throw new IOException("Cancelled");
                 runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();results.addView(text("Описание медиа · экспериментально",18));
                     results.addView(text(video?"Проанализировано кадров: "+sample.frames+". Звук и остальная часть видео не анализировались.":"Проанализировано одно фото.",13));
-                    results.addView(text(answer==null||answer.trim().isEmpty()?"Модель не вернула описание":answer,15));
+                    TextView description=text(answer==null||answer.trim().isEmpty()?"Модель не вернула описание":answer,15);
+                    description.setContentDescription("Ответ визуальной модели: "+description.getText());results.addView(description);
                     if(message>0){Button link=button("Открыть исходное сообщение");results.addView(link);link.setOnClickListener(v->{setResult(RESULT_OK,new Intent().putExtra("archive",archive).putExtra("message",message));finish();});}revealResults();});
             }catch(Exception|LinkageError|OutOfMemoryError error){runOnUiThread(()->{if(!stopped.get()){busy=false;refresh();status.setText(modelFailure(error,"Не удалось разобрать медиа. Возможно, модель или формат не поддерживается либо не хватило памяти."));}});}
         });
