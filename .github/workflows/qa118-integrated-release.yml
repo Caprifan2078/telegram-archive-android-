@@ -15,12 +15,14 @@ jobs:
       max-parallel: 2
       matrix:
         api: [35]
-        suite: [integrated_release, integrated_native_ui]
+        suite: [integrated_release, integrated_native_ui, background_search]
         include:
           - api: 30
             suite: integrated_native_ui
           - api: 30
             suite: reading
+          - api: 30
+            suite: background_search
     name: Android ${{ matrix.api }} / ${{ matrix.suite }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
