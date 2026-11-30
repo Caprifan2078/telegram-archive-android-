@@ -118,17 +118,17 @@ final class DeepChatContext {
                 }
                 if(!picked.isEmpty())method="Резервный буквальный поиск: ранние и поздние сообщения";
             }
-            // Fetch a bounded excerpt around a matching term when the original message was truncated.
-            LinkedHashSet<String> terms=new LinkedHashSet<>();
-            for(OfflineSynonymSearch.Plan plan:plans)terms.addAll(plan.terms);
-            terms.addAll(cues);
+            // Locate the match inside the original text in SQLite, then transfer
+            // only a short excerpt, even when the hit is past the first 32K chars.
+            LinkedHashSet<String> terms=new LinkedHashSet<>(),variants=new LinkedHashSet<>();
+            for(OfflineSynonymSearch.Plan plan:plans){terms.addAll(plan.terms);variants.addAll(plan.searchTerms);}
+            terms.addAll(cues);variants.removeAll(terms);
             for(long id:picked.keySet()){
                 if(cancelled.get())break;
                 Source src=picked.get(id);
                 if(src==null||!src.body.endsWith("…"))continue;
-                try(Cursor c=db.rawQuery("SELECT substr(body,1,32768) FROM messages WHERE id=?",new String[]{Long.toString(id)})){
-                    if(c.moveToFirst())picked.put(id,new Source(id,src.author,src.date,matchingExcerpt(c.getString(0),terms)));
-                }
+                String excerpt=databaseExcerpt(db,id,terms,variants,cancelled);
+                if(excerpt!=null)picked.put(id,new Source(id,src.author,src.date,excerpt));
             }
             // Prefer exact query words over generic thematic cues; ties retain retrieval order.
             LinkedHashSet<String> queryTerms=new LinkedHashSet<>();
@@ -274,7 +274,7 @@ final class DeepChatContext {
             }
             if(cancel.get())break;
             if(id<lo||id>=hi||rows.containsKey(id))continue;
-            try(Cursor c=db.rawQuery("SELECT id,author,date_text,body FROM messages WHERE id=?",new String[]{Long.toString(id)})){
+            try(Cursor c=db.rawQuery("SELECT id,author,date_text,substr(body,1,321) FROM messages WHERE id=?",new String[]{Long.toString(id)})){
                 if(!cancel.get()&&c.moveToFirst()){
                     rows.put(id,new Source(id,c.getString(1),c.getString(2),c.getString(3)));added.add(id);
                 }
@@ -283,7 +283,7 @@ final class DeepChatContext {
         return added;
     }
     private static void collect(SQLiteDatabase db,String match,int limit,Map<Long,Source> rows,AtomicBoolean cancel,boolean recent){
-        try(Cursor c=db.rawQuery("SELECT m.id,m.author,m.date_text,m.body FROM messages_fts JOIN messages m ON m.id=messages_fts.docid WHERE messages_fts MATCH ? ORDER BY m.id "+(recent?"DESC":"ASC")+" LIMIT "+limit,new String[]{match})){add(c,rows,cancel);}
+        try(Cursor c=db.rawQuery("SELECT m.id,m.author,m.date_text,substr(m.body,1,321) FROM messages_fts JOIN messages m ON m.id=messages_fts.docid WHERE messages_fts MATCH ? ORDER BY m.id "+(recent?"DESC":"ASC")+" LIMIT "+limit,new String[]{match})){add(c,rows,cancel);}
     }
     private static void add(Cursor c,Map<Long,Source> rows,AtomicBoolean cancel){
         while(!cancel.get()&&rows.size()<MAX_SOURCES&&c.moveToNext()){
@@ -342,6 +342,46 @@ final class DeepChatContext {
         }
         order.sort(Comparator.comparingInt((Long id)->scores.get(id)).reversed());
         return order;
+    }
+    /** A bounded set of literal probes for each selected long source. SQLite
+     * instr/substr use code-point offsets, unlike Java UTF-16 indices. Verify
+     * that the returned excerpt actually contains the selected term: case-fold
+     * expansion or inconsistent legacy body_fold must not misplace evidence. */
+    private static String databaseExcerpt(SQLiteDatabase db,long id,Collection<String> terms,
+            Collection<String> variants,AtomicBoolean cancel){
+        if(cancel.get())return null;
+        String excerpt=probeExcerpt(db,id,terms,cancel);
+        return excerpt!=null||cancel.get()?excerpt:probeExcerpt(db,id,variants,cancel);
+    }
+    private static String probeExcerpt(SQLiteDatabase db,long id,Collection<String> terms,AtomicBoolean cancel){
+        if(cancel.get()||terms.isEmpty())return null;
+        StringBuilder sql=new StringBuilder("SELECT ");
+        List<String> args=new ArrayList<>();
+        for(String raw:terms){
+            if(raw==null||raw.length()<3||args.size()>=12)continue;
+            String term=raw.toLowerCase(Locale.ROOT);
+            if(!args.isEmpty())sql.append(",");
+            sql.append("instr(COALESCE(body_fold,''),?)");
+            args.add(term);
+        }
+        if(args.isEmpty())return null;
+        int count=args.size();args.add(Long.toString(id));sql.append(" FROM messages WHERE id=?");
+        long best=Long.MAX_VALUE;String matched=null;
+        try(Cursor c=db.rawQuery(sql.toString(),args.toArray(new String[0]))){
+            if(c.moveToFirst())for(int i=0;i<count;i++){
+                long at=c.getLong(i);if(at>0&&at<best){best=at;matched=args.get(i);}
+            }
+        }
+        if(matched==null||cancel.get())return null;
+        long from=best<=100?1:best-45;
+        try(Cursor c=db.rawQuery("SELECT substr(body,?,321) FROM messages WHERE id=?",new String[]{Long.toString(from),Long.toString(id)})){
+            if(!cancel.get()&&c.moveToFirst()){
+                String body=c.getString(0);
+                if(body!=null&&body.toLowerCase(Locale.ROOT).contains(matched))
+                    return from==1?clip(body,320):"…"+clip(body,318);
+            }
+        }
+        return null;
     }
     static String matchingExcerpt(String raw,Collection<String> terms){
         if(raw==null)return "";
