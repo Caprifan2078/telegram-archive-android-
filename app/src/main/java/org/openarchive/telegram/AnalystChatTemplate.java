@@ -31,5 +31,16 @@ final class AnalystChatTemplate {
         if(prompt==null)throw new IllegalArgumentException("Missing prompt");
         return prompt+"\n/no_think";
     }
+    // Keep instructions independent of the synthetic fixtures: no expected names or IDs.
+    private static final String ATTRIBUTION=" Имя автора и номер источника должны относиться к одной и той же реплике. Не путай действие и реакцию собеседника. Пиши имена как в источнике; номер в квадратных скобках со знаком #.";
+    static String attributed(String prompt){
+        if(prompt==null||!prompt.contains("[#")||prompt.endsWith(ATTRIBUTION))return prompt;
+        return prompt+"\n"+ATTRIBUTION;
+    }
+    // The Qwen2 export has the same ChatML delimiter family as Qwen2.5.
+    static final String QWEN2_TEXT=QWEN25;
+    static boolean lfmMemoryProbe(String name){
+        return "analyst-lfm12int4probe.litertlm".equals(name)||"analyst-lfm12int8probe.litertlm".equals(name);
+    }
     private AnalystChatTemplate(){}
 }
