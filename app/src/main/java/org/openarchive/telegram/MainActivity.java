@@ -197,6 +197,7 @@ public class MainActivity extends Activity {
     private volatile int playbackGeneration=0;
     private Runnable progressUpdater;private MessageDb.Attachment playingAttachment;private LinearLayout playerStrip;private TextView playerText;private Button playerPause;private FrameLayout inlineHolder;private int floatingStart=0;
     private RoundControls activeRound;
+    private boolean roundDecoderPrepared;
     private String roundPlaybackArchive="";
     // Remember the original message tile when a playing round video floats away.
     // It must be restored when the user scrolls back, not left as a grey placeholder.
@@ -2545,8 +2546,7 @@ public class MainActivity extends Activity {
 
         if(floatingPanel!=null){
             // Auto-floating is reversible; a manually opened bubble stays where it is.
-            if(!autoFloating||autoFloatSourceHolder==null||!autoFloatSourceHolder.isAttachedToWindow()||player==null)return;
-            try{if(player.getDuration()<=0)return;}catch(RuntimeException notReady){return;}
+            if(!autoFloating||autoFloatSourceHolder==null||!autoFloatSourceHolder.isAttachedToWindow()||player==null||!roundDecoderPrepared)return;
             int[] tile=new int[2];
             autoFloatSourceHolder.getLocationOnScreen(tile);
             if(!RoundPlaybackTarget.isMostlyVisible(tile[1],
@@ -2571,8 +2571,8 @@ public class MainActivity extends Activity {
             startRoundPlayback(attachment,sourceHolder,sourcePoster,sourceOverlay,resumeMs,resumePlaying);
             return;
         }
-        if(player==null||inlineHolder==null)return;
-        try{if(!player.isPlaying())return;}catch(Exception badState){return;}
+        if(player==null||inlineHolder==null||!roundDecoderPrepared)return;
+        // A paused round remains controllable and can move to the bubble too.
         // A chat rebuild can detach the original round view before another
         // scroll callback arrives. Keep the active video visible by floating it.
         boolean attached=inlineHolder.isAttachedToWindow();
@@ -2585,7 +2585,7 @@ public class MainActivity extends Activity {
     }
     private boolean floatInlineRoundIfReady(){
         if(home||!"chat".equals(screen)||!activeKey.equals(roundPlaybackArchive)||
-            floatingPanel!=null||inlineHolder==null||player==null||playingAttachment==null||
+            floatingPanel!=null||inlineHolder==null||player==null||!roundDecoderPrepared||playingAttachment==null||
             !"round".equals(playingAttachment.kind))return false;
         RoundControls controls=inlineHolder.getTag() instanceof RoundControls?(RoundControls)inlineHolder.getTag():null;
         if(controls==null||controls.preview==null||controls.overlay==null||controls.dragging)return false;
@@ -6673,19 +6673,19 @@ public class MainActivity extends Activity {
         ring.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             @Override public void onStartTrackingTouch(SeekBar bar){
                 controls.dragging=true;controls.wasPlaying=false;
-                try{if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
+                try{if(player!=null&&roundDecoderPrepared&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
                     controls.wasPlaying=player.isPlaying();if(controls.wasPlaying)player.pause();
                 }}catch(Exception ignored){}
             }
             @Override public void onProgressChanged(SeekBar bar,int value,boolean user){
                 if(!user||controls.timer==null)return;
-                try{if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
+                try{if(player!=null&&roundDecoderPrepared&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
                     int length=Math.max(0,player.getDuration());
                     controls.timer.setText(formatTime(Math.round(length*value/1000f)/1000)+" / "+formatTime(length/1000));
                 }}catch(Exception ignored){}
             }
             @Override public void onStopTrackingTouch(SeekBar bar){
-                try{if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
+                try{if(player!=null&&roundDecoderPrepared&&RoundPlaybackTarget.isSameTarget(playingPath,a.path,inlineHolder,holder)){
                     int length=Math.max(0,player.getDuration());
                     int wanted=Math.min(Math.max(0,length-1),Math.round(length*bar.getProgress()/1000f));
                     try{player.seekTo((long)wanted,MediaPlayer.SEEK_CLOSEST);}catch(RuntimeException unsupported){player.seekTo(wanted);}
@@ -7350,6 +7350,7 @@ public class MainActivity extends Activity {
     }
     private void stopPlayback(){
         ++playbackGeneration; // invalidate any unresolved media callbacks from the previous tab
+        roundDecoderPrepared=false;
         if(progressUpdater!=null){handler.removeCallbacks(progressUpdater);progressUpdater=null;}
         if(playerStrip!=null)playerStrip.setVisibility(View.GONE);
         inlineHolder=null;playingAttachment=null;activeAudioButton=null;
@@ -7369,7 +7370,7 @@ public class MainActivity extends Activity {
         if(activeRound!=null){
             activeRound.preview.setVisibility(View.VISIBLE);
             activeRound.overlay.setVisibility(View.VISIBLE);
-            if(activeRound.seek!=null){activeRound.seek.setProgress(0);activeRound.seek.setVisibility(View.GONE);}
+            if(activeRound.seek!=null){activeRound.seek.setEnabled(false);activeRound.seek.setProgress(0);activeRound.seek.setVisibility(View.GONE);}
             activeRound.dragging=false;
             activeRound=null;
         }
@@ -7386,6 +7387,7 @@ public class MainActivity extends Activity {
         // A repeated Telegram MP4 path does not identify a specific message.
         // Only tapping the active tile toggles the current decoder.
         if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,path,inlineHolder,holder)){
+            if(!roundDecoderPrepared)return;
             try{
                 if(player.isPlaying()){player.pause();overlay.setVisibility(View.VISIBLE);}
                 else{player.start();overlay.setVisibility(View.GONE);}
@@ -7397,7 +7399,7 @@ public class MainActivity extends Activity {
         final int generation=playbackGeneration;
         inlineHolder=holder;
         RoundControls controls=holder.getTag() instanceof RoundControls?(RoundControls)holder.getTag():null;
-        if(controls!=null){activeRound=controls;if(controls.seek!=null){controls.seek.setVisibility(View.VISIBLE);controls.seek.bringToFront();}}
+        if(controls!=null){activeRound=controls;if(controls.seek!=null){controls.seek.setEnabled(false);controls.seek.setVisibility(View.VISIBLE);controls.seek.bringToFront();}}
         resolveMedia(path,uri->{
             if(generation!=playbackGeneration||!holder.isAttachedToWindow()||isFinishing())return;
             playingPath=path;
@@ -7417,7 +7419,9 @@ public class MainActivity extends Activity {
                         p.setSurface(screenSurface);screenSurface.release();
                         p.setDataSource(MainActivity.this,uri);p.setLooping(true);
                         p.setOnPreparedListener(mp->{
-                            if(mp!=player)return;
+                            if(mp!=player||generation!=playbackGeneration)return;
+                            roundDecoderPrepared=true;
+                            if(controls!=null&&controls.seek!=null)controls.seek.setEnabled(true);
                             Matrix transform=new Matrix();
                             float vw=Math.max(1,mp.getVideoWidth()),vh=Math.max(1,mp.getVideoHeight());
                             float scale=Math.max(w/vw,h/vh);
@@ -7461,6 +7465,7 @@ public class MainActivity extends Activity {
                                 }
                             };
                             handler.post(diagnose[0]);
+                            if(!home&&"chat".equals(screen))scheduleFloatingCheck();
                             if(controls!=null){
                                 if(controls.timer!=null)controls.timer.setText("0:00 / "+formatTime(Math.max(0,mp.getDuration()/1000)));
                                 progressUpdater=new Runnable(){
@@ -7939,7 +7944,7 @@ public class MainActivity extends Activity {
         }
     }
     private void toggleActivePlayback(){
-        if(player==null)return;
+        if(player==null||(activeRound!=null&&!roundDecoderPrepared))return;
         try{
             if(player.isPlaying())player.pause();else player.start();
             boolean playing=player.isPlaying();
