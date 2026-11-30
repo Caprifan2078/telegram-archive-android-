@@ -221,9 +221,9 @@ public final class AnalystBackgroundService extends Service {
             }
             check(j);j.success=true;j.status="Готово";
             android.util.Log.i("AnalystJob","success kind="+j.kind+" sources="+j.sources.size());
-        }catch(Exception|LinkageError error){
+        }catch(Exception|LinkageError|OutOfMemoryError error){
             android.util.Log.w("AnalystJob","task failed kind="+j.kind+" type="+error.getClass().getSimpleName());
-            j.status=j.thermalStop?"Анализ остановлен: телефон перегрелся. Дай устройству остыть.":j.cancel.get()?"Операция отменена или остановлена":"Не удалось завершить задачу. Проверь память, модель или архив.";
+            j.status=j.thermalStop?"Анализ остановлен: телефон перегрелся. Дай устройству остыть.":j.cancel.get()?"Операция отменена или остановлена":error instanceof OutOfMemoryError?"Недостаточно памяти для задачи. Попробуй поиск без ИИ.":"Не удалось завершить задачу. Проверь память, модель или архив.";
             if(FULL.equals(j.kind)&&!j.blockNotes.isEmpty()&&j.answer.isEmpty()){
                 j.answer="Итог не сформирован. Завершено блоков: "+j.completedBlocks+". Доступные конспекты сохранены до закрытия процесса приложения.";
             }
