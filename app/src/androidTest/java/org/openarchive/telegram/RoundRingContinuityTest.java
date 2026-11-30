@@ -1,0 +1,125 @@
+package org.openarchive.telegram;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.sqlite.SQLiteDatabase;
+import android.graphics.Rect;
+import android.os.SystemClock;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ScrollView;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.*;
+import java.io.*;
+import java.lang.reflect.Field;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class RoundRingContinuityTest {
+    private final UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+    private static Object field(Object object,String name)throws Exception{
+        Field f=object.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(object);
+    }
+    private static RoundSeekRing ring(View v){
+        if(v instanceof RoundSeekRing)return (RoundSeekRing)v;
+        if(v instanceof android.view.ViewGroup){
+            android.view.ViewGroup group=(android.view.ViewGroup)v;
+            for(int i=0;i<group.getChildCount();i++){RoundSeekRing r=ring(group.getChildAt(i));if(r!=null)return r;}
+        }
+        return null;
+    }
+    private void awaitPlayer(ActivityScenario<MainActivity> scenario,boolean floating)throws Exception{
+        long deadline=SystemClock.uptimeMillis()+20000;
+        AtomicBoolean ready=new AtomicBoolean();
+        while(!ready.get()&&SystemClock.uptimeMillis()<deadline){
+            scenario.onActivity(a->{try{
+                android.media.MediaPlayer p=(android.media.MediaPlayer)field(a,"player");
+                View strip=(View)field(a,"playerStrip");
+                View panel=(View)field(a,"floatingPanel");
+                View tile=(View)field(a,"inlineHolder");
+                RoundSeekRing seek=tile==null?null:ring(tile);
+                ready.set(p!=null&&p.isPlaying()&&strip.isShown()&&(panel!=null)==floating&&seek!=null&&seek.isShown());
+            }catch(IllegalStateException preparing){}catch(Exception e){throw new AssertionError(e);}});
+            if(!ready.get())SystemClock.sleep(150);
+        }
+        assertTrue("Actual round decoder, ring and persistent strip must be present; floating="+floating,ready.get());
+    }
+    @Test public void clockwiseRingMapsCardinalPointsAndRejectsCenter(){
+        assertEquals(0,RoundSeekRing.progressAt(50,0,50,50));
+        assertEquals(250,RoundSeekRing.progressAt(100,50,50,50));
+        assertEquals(500,RoundSeekRing.progressAt(50,100,50,50));
+        assertEquals(750,RoundSeekRing.progressAt(0,50,50,50));
+        assertFalse(RoundSeekRing.edge(50,50,50,50,43,10));
+        assertTrue(RoundSeekRing.edge(93,50,50,50,43,10));
+    }
+    @Test public void actualRoundKeepsPlayerWhenScrollingAndRebuildingChat()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="round_ring_"+UUID.randomUUID().toString().replace("-","");
+        File folder=new File(ctx.getCacheDir(),key);assertTrue(folder.mkdirs());
+        File clip=new File(folder,"short-round.mp4");
+        try(InputStream in=InstrumentationRegistry.getInstrumentation().getContext().getAssets().open("short-round.mp4");OutputStream out=new FileOutputStream(clip)){
+            byte[] buffer=new byte[16384];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+        }
+        String name=new ComponentName(ctx,MainActivity.class).getShortClassName();if(name.startsWith("."))name=name.substring(1);
+        SharedPreferences prefs=ctx.getSharedPreferences(name,Context.MODE_PRIVATE);
+        String registry=prefs.getString("archive_registry",null),active=prefs.getString("active_archive",null);
+        try{
+            MessageDb db=new MessageDb(ctx,key);
+            try{
+                SQLiteDatabase sql=db.getWritableDatabase();
+                long first=db.stage(sql,"Synthetic","2026-01-01 12:00","",null,"");
+                db.stageAttachment(sql,first,"short-round.mp4","round");
+                for(int i=0;i<100;i++)db.stage(sql,"Synthetic","2026-01-01 12:01","Round scroll marker "+i,null,"");
+                db.publishStaged(sql);
+            }finally{db.close();}
+            String entry=new JSONArray().put(new JSONObject().put("key",key).put("name","QA ring chat").put("tree","local:"+folder.getAbsolutePath())).toString();
+            assertTrue(prefs.edit().putString("archive_registry",entry).putString("active_archive",key).commit());
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                UiObject2 chat=device.wait(Until.findObject(By.text("QA ring chat")),15000);assertNotNull(chat);chat.click();
+                UiObject2 tile=device.wait(Until.findObject(By.descStartsWith("Видеосообщение ·")),15000);assertNotNull(tile);tile.click();
+                awaitPlayer(scenario,false);
+                device.executeShellCommand("screencap -p /sdcard/Download/round-ring-inline.png");
+                UiObject2 viewport=device.wait(Until.findObject(By.clazz("android.widget.ScrollView")),5000);assertNotNull(viewport);
+                Rect bounds=viewport.getVisibleBounds();
+                // Gesture on the empty side of the chat, outside the seek ring.
+                int x=bounds.right-12;
+                for(int i=0;i<4;i++){device.swipe(x,bounds.bottom-40,x,bounds.top+40,20);SystemClock.sleep(250);}
+                awaitPlayer(scenario,true);
+                device.executeShellCommand("screencap -p /sdcard/Download/round-ring-floating.png");
+                scenario.onActivity(a->{try{
+                    java.lang.reflect.Method method=MainActivity.class.getDeclaredMethod("showPage");method.setAccessible(true);method.invoke(a);
+                }catch(Exception e){throw new AssertionError(e);}});
+                // A reload may return the original source into view; either target
+                // is valid but the player strip and exact attachment must survive.
+                long deadline=SystemClock.uptimeMillis()+20000;AtomicBoolean retained=new AtomicBoolean();
+                while(!retained.get()&&SystemClock.uptimeMillis()<deadline){
+                    scenario.onActivity(a->{try{
+                        View strip=(View)field(a,"playerStrip");
+                        MessageDb.Attachment playing=(MessageDb.Attachment)field(a,"playingAttachment");
+                        android.media.MediaPlayer p=(android.media.MediaPlayer)field(a,"player");
+                        retained.set(strip.isShown()&&playing!=null&&"short-round.mp4".equals(playing.path)&&p!=null&&p.isPlaying());
+                    }catch(IllegalStateException preparing){}catch(Exception e){throw new AssertionError(e);}});
+                    if(!retained.get())SystemClock.sleep(150);
+                }
+                assertTrue("Same-chat rebuild must retain round and visible transport",retained.get());
+                scenario.onActivity(a->{try{
+                    android.widget.Button pause=(android.widget.Button)field(a,"playerPause");pause.performClick();
+                    assertFalse(((android.media.MediaPlayer)field(a,"player")).isPlaying());
+                    assertTrue(((View)field(a,"playerStrip")).isShown());
+                }catch(Exception e){throw new AssertionError(e);}});
+            }
+        }finally{
+            SharedPreferences.Editor edit=prefs.edit();
+            if(registry==null)edit.remove("archive_registry");else edit.putString("archive_registry",registry);
+            if(active==null)edit.remove("active_archive");else edit.putString("active_archive",active);
+            edit.remove("read_offset_"+key).remove("read_id_"+key).remove("read_top_"+key);edit.commit();
+            ctx.deleteDatabase("telegram_"+key+".db");clip.delete();folder.delete();
+        }
+    }
+}
