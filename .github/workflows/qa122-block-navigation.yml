@@ -1,7 +1,7 @@
-name: QA123 block navigation and distributed retrieval
+name: QA124 calendar axis and analyst regression
 on:
   push:
-    branches: [qa/analyst-block-navigation-20261130]
+    branches: [qa/analyst-block-navigation-20261130, qa/calendar-stage-axis-20261130]
 permissions:
   contents: read
 concurrency:
@@ -64,7 +64,7 @@ jobs:
           ram-size: 8192M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.DeepChatContextIntegrationTest,org.openarchive.telegram.FullChatModelScanIntegrationTest
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.DeepChatContextIntegrationTest,org.openarchive.telegram.FullChatModelScanIntegrationTest,org.openarchive.telegram.ChronologyHubRegressionTest
       - name: Preserve Android reports
         if: always()
         uses: actions/upload-artifact@v4
