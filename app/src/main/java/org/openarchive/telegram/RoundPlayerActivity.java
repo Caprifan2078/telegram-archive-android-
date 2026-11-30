@@ -42,19 +42,31 @@ public class RoundPlayerActivity extends Activity {
     private boolean controlsVisible=true;
     private float speed=1f;
     private int restoredPosition;
+    private int displayedSecond=-1,displayedDuration=-1;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final Runnable update=new Runnable(){@Override public void run(){
-        if(!isFinishing()&&video!=null&&prepared){
-            try{
-                int duration=Math.max(0,video.getDuration());
-                int progress=Math.max(0,video.getCurrentPosition());
-                if(!scrubbing){timeline.setMax(Math.max(1,duration));timeline.setProgress(Math.min(duration,progress));}
-                time.setText(clock(progress)+" / "+clock(duration));
-                playPause.setText(video.isPlaying()?"Ⅱ":"▶");
-                playPause.setContentDescription(video.isPlaying()?"Пауза":"Воспроизвести");
-            }catch(Exception ignored){}
-        }
-        if(!isFinishing())ui.postDelayed(this,350);
+        if(isFinishing()||!foreground||!prepared||video==null)return;
+        try{
+            int duration=Math.max(0,video.getDuration());
+            int progress=Math.max(0,video.getCurrentPosition());
+            if(!scrubbing){
+                int max=Math.max(1,duration),value=Math.min(duration,progress);
+                if(timeline.getMax()!=max)timeline.setMax(max);
+                if(timeline.getProgress()!=value)timeline.setProgress(value);
+                // Seconds are sufficient for the displayed clock. Avoid formatting
+                // and layout work on every poll when the displayed second is unchanged.
+                int second=progress/1000,end=duration/1000;
+                if(second!=displayedSecond||end!=displayedDuration){
+                    time.setText(clock(progress)+" / "+clock(duration));
+                    displayedSecond=second;displayedDuration=end;
+                }
+            }
+            boolean playing=video.isPlaying();
+            String symbol=playing?"Ⅱ":"▶",label=playing?"Пауза":"Воспроизвести";
+            if(!android.text.TextUtils.equals(playPause.getText(),symbol))playPause.setText(symbol);
+            if(!android.text.TextUtils.equals(playPause.getContentDescription(),label))playPause.setContentDescription(label);
+        }catch(Exception ignored){}
+        if(!isFinishing()&&foreground&&prepared)ui.postDelayed(this,350);
     }};
     private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private GradientDrawable glass(int radius){
@@ -121,7 +133,7 @@ public class RoundPlayerActivity extends Activity {
         title.setGravity(Gravity.CENTER_VERTICAL);title.setPadding(dp(14),0,0,0);
         title.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
         topBar.addView(title,new LinearLayout.LayoutParams(0,-1,1));
-        Button speedButton=button("1×",54);speedButton.setContentDescription("Скорость видео");topBar.addView(speedButton);
+        Button speedButton=button(String.format(Locale.ROOT,"%s×",new java.text.DecimalFormat("0.##",java.text.DecimalFormatSymbols.getInstance(Locale.ROOT)).format(speed)),54);speedButton.setContentDescription("Скорость видео");topBar.addView(speedButton);
         speedButton.setOnClickListener(v->chooseSpeed(speedButton));
         Button pip=button("⊞",48);pip.setContentDescription("Плавающий экран Picture-in-Picture");topBar.addView(pip);
         pip.setOnClickListener(v->enterPip());
@@ -133,7 +145,7 @@ public class RoundPlayerActivity extends Activity {
         timeline=new SeekBar(this);timeline.setContentDescription("Перемотка видео");bottomBar.addView(timeline,new LinearLayout.LayoutParams(-1,dp(40)));
         timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             @Override public void onStartTrackingTouch(SeekBar b){scrubbing=true;}
-            @Override public void onStopTrackingTouch(SeekBar b){seekVideoTo(b.getProgress());scrubbing=false;}
+            @Override public void onStopTrackingTouch(SeekBar b){seekVideoTo(b.getProgress());scrubbing=false;displayedSecond=-1;}
             @Override public void onProgressChanged(SeekBar b,int p,boolean byUser){if(byUser)time.setText(clock(p)+" / "+clock(video.getDuration()));}
         });
         LinearLayout bottomControls=new LinearLayout(this);bottomControls.setGravity(Gravity.CENTER_VERTICAL|Gravity.CENTER_HORIZONTAL);
@@ -169,7 +181,7 @@ public class RoundPlayerActivity extends Activity {
         root.requestApplyInsets();
     }
     private void loadVideo(){
-        prepared=false;released=false;currentPlayer=null;time.setText("Подготовка видео…");
+        prepared=false;released=false;currentPlayer=null;displayedSecond=-1;displayedDuration=-1;time.setText("Подготовка видео…");
         ui.removeCallbacks(prepareTimeout);video.setVideoURI(sourceUri);ui.postDelayed(prepareTimeout,15000);
     }
     private void chooseSpeed(Button control){
@@ -239,7 +251,7 @@ public class RoundPlayerActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();foreground=true;if(released)loadVideo();if(prepared){ui.removeCallbacks(update);ui.post(update);}}
     @Override protected void onPause(){
-        foreground=false;
+        foreground=false;ui.removeCallbacks(update);
         if(!isInPictureInPictureMode()){
             playWhenReady=false;
             if(prepared)try{restoredPosition=video.getCurrentPosition();video.pause();}catch(Exception ignored){}
