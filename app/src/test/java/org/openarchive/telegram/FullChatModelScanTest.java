@@ -186,4 +186,49 @@ public class FullChatModelScanTest {
         assertTrue(published.get(1).contains("[#2]"));
         assertFalse(report.complete);
     }
+
+    @Test public void exactRepeatedMergeReusesOnlyCompleteCitationPreservingAnswer()throws Exception{
+        FullChatModelScan.Report r=new FullChatModelScan.Report();
+        java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(r,"Вопрос",false,cancel,p->"[#1] [#2]",(a,b,c)->{});
+        assertEquals("[#1] [#2]",s.merge("[#1] A","[#2] B"));
+        assertEquals("[#1] [#2]",s.merge("[#1] A","[#2] B"));
+        assertEquals(1,r.passes);assertEquals(1,r.memoHits);
+        s.merge("[#1] A","[#2] Changed");
+        assertEquals(2,r.passes);assertEquals(1,r.memoHits);
+        cancel.set(true);
+        try{s.merge("[#1] A","[#2] B");fail("Cancellation must beat cache hit");}
+        catch(InterruptedException expected){}
+        assertEquals(1,r.memoHits);
+    }
+    @Test public void lostOrFabricatedReferencesNeverEnterMemo()throws Exception{
+        FullChatModelScan.Report r=new FullChatModelScan.Report();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(r,"Вопрос",false,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] [#999]",(a,b,c)->{});
+        s.merge("[#1] A","[#2] B");s.merge("[#1] A","[#2] B");
+        assertEquals(2,r.passes);assertEquals(0,r.memoHits);assertTrue(r.unverified);
+    }
+    @Test public void separateSessionsNeverShareMemo()throws Exception{
+        for(int i=0;i<2;i++){
+            FullChatModelScan.Report r=new FullChatModelScan.Report();
+            FullChatModelScan.Session s=new FullChatModelScan.Session(r,"Вопрос",false,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] [#2]",(a,b,c)->{});
+            s.merge("[#1] A","[#2] B");
+            assertEquals(1,r.passes);assertEquals(0,r.memoHits);
+        }
+    }
+    @Test public void memoNeverExceedsMemoryBudgetAndEvictsLeastRecentlyUsed(){
+        ScanPromptMemo m=new ScanPromptMemo();
+        m.put("first","value");
+        for(int i=0;i<31;i++)m.put("key"+i,"v");
+        assertEquals("value",m.get("first"));
+        m.put("newest","v");
+        assertNull(m.get("key0"));assertEquals("value",m.get("first"));
+        m.put("oversize","я".repeat(ScanPromptMemo.MAX_CHARS));
+        assertNull(m.get("oversize"));
+        for(int i=0;i<5000;i++){
+            m.put("large"+i,"я".repeat(4000));
+            assertTrue(m.size()<=ScanPromptMemo.MAX_ENTRIES);
+            assertTrue(m.chars()<=ScanPromptMemo.MAX_CHARS);
+        }
+        assertNotNull(m.get("large4999"));assertNull(m.get("large0"));
+    }
 }
