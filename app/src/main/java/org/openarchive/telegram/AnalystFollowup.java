@@ -13,13 +13,17 @@ final class AnalystFollowup {
     /** Preserve the latest clarification in a compact model's question budget.
      * Explicit ellipses show shortened context instead of silently dropping the follow-up. */
     static String compactQuestion(String question){
+        return compactQuestion(question,180);
+    }
+    static String compactQuestion(String question,int budget){
+        if(budget<8)throw new IllegalArgumentException("Invalid question budget");
         String q=question==null?"":question;
-        if(q.length()<=180)return q;
+        if(q.length()<=budget)return q;
         int split=q.lastIndexOf('\n');
-        if(split<0)return DeepChatContext.clip(q,179);
+        if(split<0)return DeepChatContext.clip(q,budget-1);
         String topic=q.substring(0,split).trim(),last=q.substring(split+1).trim();
-        if(last.length()>=175)return DeepChatContext.clip(last,179);
-        int room=179-last.length()-1;
+        if(last.length()>=budget-5)return DeepChatContext.clip(last,budget-1);
+        int room=budget-1-last.length()-1;
         return DeepChatContext.clip(topic,Math.max(1,room))+"\n"+last;
     }
     boolean matches(String a,String b){

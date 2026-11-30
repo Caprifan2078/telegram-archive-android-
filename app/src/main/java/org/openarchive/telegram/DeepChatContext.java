@@ -124,7 +124,7 @@ final class DeepChatContext {
                 for(String term:terms){
                     if(cancelled.get()||searched++>=4||!picked.isEmpty())break;
                     if(term.length()<3)continue;
-                    String sql="SELECT id,author,date_text,body FROM messages WHERE instr(COALESCE(body_fold,''),?)>0 OR instr(body,?)>0 ORDER BY id ";
+                    String sql="SELECT id,author,date_text,substr(body,1,321) FROM messages WHERE instr(COALESCE(body_fold,''),?)>0 OR instr(body,?)>0 ORDER BY id ";
                     try(Cursor c=db.rawQuery(sql+"ASC LIMIT 2",new String[]{term,term})){add(c,picked,cancelled);}
                     try(Cursor c=db.rawQuery(sql+"DESC LIMIT 2",new String[]{term,term})){add(c,picked,cancelled);}
                 }
@@ -162,7 +162,7 @@ final class DeepChatContext {
             for(Source hit:hits){
                 if(cancelled.get()||picked.size()>=MAX_SOURCES-2||links>=4)break;
                 int before=picked.size();
-                try(Cursor c=db.rawQuery("SELECT m.id,m.author,m.date_text,m.body FROM message_replies r JOIN messages m ON m.id=r.target_message_id WHERE r.message_id=? LIMIT 1",new String[]{Long.toString(hit.id)})){
+                try(Cursor c=db.rawQuery("SELECT m.id,m.author,m.date_text,substr(m.body,1,321) FROM message_replies r JOIN messages m ON m.id=r.target_message_id WHERE r.message_id=? LIMIT 1",new String[]{Long.toString(hit.id)})){
                     if(c.moveToFirst()){replyEvidence=true;long id=c.getLong(0);
                         if(!cancelled.get()&&picked.size()<MAX_SOURCES&&!picked.containsKey(id))
                             picked.put(id,new Source(id,c.getString(1),c.getString(2),c.getString(3)));
@@ -171,7 +171,7 @@ final class DeepChatContext {
                 if(picked.size()>before)links++;
                 if(picked.size()>=MAX_SOURCES-2||links>=4)break;
                 before=picked.size();
-                try(Cursor c=db.rawQuery("SELECT m.id,m.author,m.date_text,m.body FROM message_replies r JOIN messages m ON m.id=r.message_id WHERE r.target_message_id=? ORDER BY m.id LIMIT 1",new String[]{Long.toString(hit.id)})){add(c,picked,cancelled);}
+                try(Cursor c=db.rawQuery("SELECT m.id,m.author,m.date_text,substr(m.body,1,321) FROM message_replies r JOIN messages m ON m.id=r.message_id WHERE r.target_message_id=? ORDER BY m.id LIMIT 1",new String[]{Long.toString(hit.id)})){add(c,picked,cancelled);}
                 if(picked.size()>before)links++;
             }
             if(links>0||replyEvidence)method+=" + связанные ответы Telegram";
@@ -191,13 +191,13 @@ final class DeepChatContext {
             for(int i=0;i<hits.size();i++){
                 if(cancelled.get()||picked.size()>=MAX_SOURCES)break;
                 Source hit=hits.get(i%2==0?i/2:hits.size()-1-i/2);
-                try(Cursor c=db.rawQuery("SELECT id,author,date_text,body FROM messages WHERE id<? ORDER BY id DESC LIMIT 1",new String[]{Long.toString(hit.id)})){add(c,picked,cancelled);}
-                try(Cursor c=db.rawQuery("SELECT id,author,date_text,body FROM messages WHERE id>? ORDER BY id LIMIT 1",new String[]{Long.toString(hit.id)})){add(c,picked,cancelled);}
+                try(Cursor c=db.rawQuery("SELECT id,author,date_text,substr(body,1,321) FROM messages WHERE id<? ORDER BY id DESC LIMIT 1",new String[]{Long.toString(hit.id)})){add(c,picked,cancelled);}
+                try(Cursor c=db.rawQuery("SELECT id,author,date_text,substr(body,1,321) FROM messages WHERE id>? ORDER BY id LIMIT 1",new String[]{Long.toString(hit.id)})){add(c,picked,cancelled);}
             }
             if(picked.isEmpty()&&!cancelled.get()){
                 method="Тематических совпадений нет; ограниченная выборка начала и конца импорта";
-                try(Cursor c=db.rawQuery("SELECT id,author,date_text,body FROM messages ORDER BY id LIMIT 4",null)){add(c,picked,cancelled);}
-                try(Cursor c=db.rawQuery("SELECT id,author,date_text,body FROM messages ORDER BY id DESC LIMIT 4",null)){add(c,picked,cancelled);}
+                try(Cursor c=db.rawQuery("SELECT id,author,date_text,substr(body,1,321) FROM messages ORDER BY id LIMIT 4",null)){add(c,picked,cancelled);}
+                try(Cursor c=db.rawQuery("SELECT id,author,date_text,substr(body,1,321) FROM messages ORDER BY id DESC LIMIT 4",null)){add(c,picked,cancelled);}
             }
             ArrayList<Source> sources=new ArrayList<>(picked.values());sources.sort(Comparator.comparingLong(x->x.id));
             // One direct match plus a linked reply, then other direct matches and context.
@@ -229,7 +229,7 @@ final class DeepChatContext {
         for(long id:ids){
             if(cancel.get()||picked.size()>=cap)break;
             if(picked.containsKey(id))continue;
-            try(Cursor c=db.rawQuery("SELECT id,author,date_text,body FROM messages WHERE id=?",new String[]{Long.toString(id)})){add(c,picked,cancel);}
+            try(Cursor c=db.rawQuery("SELECT id,author,date_text,substr(body,1,321) FROM messages WHERE id=?",new String[]{Long.toString(id)})){add(c,picked,cancel);}
         }
     }
     private static void addTimelineSamples(SQLiteDatabase db,Map<Long,Source> picked,AtomicBoolean cancel){
@@ -243,7 +243,7 @@ final class DeepChatContext {
         for(int position:positions){
             if(cancel.get()||picked.size()>=MAX_SOURCES)break;
             long target=first+((last-first)/100)*position+((last-first)%100)*position/100;
-            try(Cursor c=db.rawQuery("SELECT id,author,date_text,body FROM messages WHERE id>=? ORDER BY id LIMIT 1",new String[]{Long.toString(target)})){
+            try(Cursor c=db.rawQuery("SELECT id,author,date_text,substr(body,1,321) FROM messages WHERE id>=? ORDER BY id LIMIT 1",new String[]{Long.toString(target)})){
                 add(c,picked,cancel);
             }
         }

@@ -70,6 +70,19 @@ public class DeepAnalystOfflineUiTest {
             UiObject2 prepared=device.wait(Until.findObject(By.clazz("android.widget.EditText").textContains("Кто написал первым?")),5000);
             assertNotNull("Question must preserve explicit topic and clarification",prepared);
             assertTrue(prepared.getText().contains("Признания в любви"));
+            UiObject2 history=device.findObject(By.textStartsWith("История анализа · "));
+            if(history==null){
+                new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(new UiSelector().textStartsWith("История анализа · "));
+                history=device.wait(Until.findObject(By.textStartsWith("История анализа · ")),5000);
+            }
+            assertNotNull("Completed offline result must remain available",history);history.click();
+            assertNotNull(device.wait(Until.findObject(By.text("История текущего сеанса")),5000));
+            UiObject2 previous=device.wait(Until.findObject(By.textContains("Какие признания в любви встречались?")),5000);
+            assertNotNull(previous);previous.click();
+            assertNotNull(device.wait(Until.findObject(By.text("Предыдущий результат")),5000));
+            UiObject2 restore=device.wait(Until.findObject(By.text("Вернуть вопрос")),5000);
+            assertNotNull(restore);restore.click();
+            assertNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText").text("Какие признания в любви встречались?")),5000));
 
         }finally{
             device.pressBack();

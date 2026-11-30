@@ -33,6 +33,8 @@ final class FullChatModelScan {
         void flush()throws Exception{if(block.length()==0)return;sink.accept(block.toString());block.setLength(0);}
     }
     static final int LOGICAL_BLOCK=10000, MAX_VISIBLE_NOTES=1000, MAX_SOURCE_PREVIEWS=128;
+    static final int MAX_BLOCK_FRAGMENTS=256, SOURCE_BATCH=32;
+    private static final Pattern REFERENCE=Pattern.compile("\\[#(\\d{1,18})\\]");
     static final class Report {
         long rows,total,blocks,passes,chars,totalChars,mergeStepsWithLostRefs,mergeFallbacks;boolean complete,unverified;
         String notes="";
@@ -83,7 +85,7 @@ final class FullChatModelScan {
         }
         Session(Report report,String question,boolean small,boolean preserveCitedNotes,AtomicBoolean cancel,Generator generator,Progress progress){
             this.report=report;this.small=small;this.preserveCitedNotes=preserveCitedNotes;this.cancel=cancel;this.generator=generator;this.progress=progress;
-            this.question=safe(DeepChatContext.clip(question==null?"":question,small?140:220));
+            this.question=safe(AnalystFollowup.compactQuestion(question,small?140:220));
             microLimit=small?480:BLOCK;partLimit=small?280:PART;noteLimit=small?280:720;
             all=new Reducer(this);current=new Reducer(this);
         }
@@ -109,7 +111,7 @@ final class FullChatModelScan {
             if(small&&noFacts(next)){report.unverified=true;return "НЕТ";}
             Set<Long> allowed=ids(data),claimed=ids(next);
             if((claimed.isEmpty()&&!allowed.isEmpty())||!allowed.containsAll(claimed))report.unverified=true;
-            Matcher m=Pattern.compile("\\[#(\\d{1,18})\\]").matcher(next);StringBuffer clean=new StringBuffer();
+            Matcher m=REFERENCE.matcher(next);StringBuffer clean=new StringBuffer();
             while(m.find())m.appendReplacement(clean,Matcher.quoteReplacement(allowed.contains(Long.parseLong(m.group(1)))?m.group():"[неизвестный источник]"));
             m.appendTail(clean);
             String result=clean.toString().trim();
@@ -159,7 +161,11 @@ final class FullChatModelScan {
             check();
             String raw=body==null?"":body;
             String prefix="[#"+id+"] "+safe(DeepChatContext.clip(author==null?"":author,small?36:60))+" | "+(small?"Отправлено: ":"")+safe(DeepChatContext.clip(date==null?"":date,small?24:45))+" | ";
-            if(raw.isEmpty()){append(prefix+"[Нет текста]\n",0);logicalRows++;return;}
+            if(raw.isEmpty()){
+                append(prefix+"[Нет текста]\n",0);logicalRows++;
+                if(logicalRows>=MAX_BLOCK_FRAGMENTS)finishBlock();
+                return;
+            }
             for(int from=0;from<raw.length();){
                 check();
                 int remaining=LOGICAL_BLOCK-logicalChars;
@@ -172,7 +178,7 @@ final class FullChatModelScan {
                 int chars=part.codePointCount(0,part.length());
                 append(prefix+safe(part)+"\n",chars);
                 logicalChars+=chars;from=to;logicalRows++;
-                if(logicalChars>=LOGICAL_BLOCK)finishBlock();
+                if(logicalChars>=LOGICAL_BLOCK||logicalRows>=MAX_BLOCK_FRAGMENTS)finishBlock();
             }
         }
         private void append(String line,int chars)throws Exception{
@@ -231,12 +237,20 @@ final class FullChatModelScan {
             for(String block:r.blockNotes)refs.addAll(ids(block));
             refs.addAll(r.independentRefs);
             if(refs.size()>MAX_SOURCE_PREVIEWS)r.sourceLimitReached=true;
-            for(Long id:refs){
-                if(r.sources.size()>=MAX_SOURCE_PREVIEWS)break;
-                try(Cursor c=db.rawQuery("SELECT id,author,date_text,body FROM messages WHERE id=?",new String[]{Long.toString(id)})){
-                    if(c.moveToFirst())r.sources.add(new DeepChatContext.Source(c.getLong(0),c.getString(1),c.getString(2),c.getString(3)));
-                    else r.unverified=true;
+            List<Long> selected=new ArrayList<>(refs);
+            if(selected.size()>MAX_SOURCE_PREVIEWS)selected=new ArrayList<>(selected.subList(0,MAX_SOURCE_PREVIEWS));
+            // Resolve up to 128 original previews with four bounded SQL calls, not
+            // 128 separate full-body cursor reads. Preserve the reference order.
+            for(int start=0;start<selected.size();start+=SOURCE_BATCH){
+                List<Long> batch=selected.subList(start,Math.min(selected.size(),start+SOURCE_BATCH));
+                String[] args=new String[batch.size()];
+                for(int i=0;i<args.length;i++)args[i]=Long.toString(batch.get(i));
+                String marks=String.join(",",Collections.nCopies(args.length,"?"));
+                Map<Long,DeepChatContext.Source> found=new HashMap<>();
+                try(Cursor c=db.rawQuery("SELECT id,author,date_text,substr(body,1,321) FROM messages WHERE id IN ("+marks+")",args)){
+                    while(c.moveToNext())found.put(c.getLong(0),new DeepChatContext.Source(c.getLong(0),c.getString(1),c.getString(2),c.getString(3)));
                 }
+                for(long id:batch){DeepChatContext.Source src=found.get(id);if(src!=null)r.sources.add(src);else r.unverified=true;}
             }
         }
         return r;
@@ -258,7 +272,7 @@ final class FullChatModelScan {
     private static String decodeBody(byte[] bytes){return new String(bytes,java.nio.charset.StandardCharsets.UTF_8);}
     static Set<Long> ids(String text){
         Set<Long> ids=new LinkedHashSet<>();
-        Matcher m=Pattern.compile("\\[#(\\d{1,18})\\]").matcher(text);
+        Matcher m=REFERENCE.matcher(text==null?"":text);
         while(m.find())ids.add(Long.parseLong(m.group(1)));return ids;
     }
 }
