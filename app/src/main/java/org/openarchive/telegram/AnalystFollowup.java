@@ -10,6 +10,18 @@ final class AnalystFollowup {
     AnalystFollowup(String archive,String compare,String previous){
         this.archive=archive;this.compare=compare;this.previous=previous==null?"":previous.trim();
     }
+    /** Preserve the latest clarification in a compact model's question budget.
+     * Explicit ellipses show shortened context instead of silently dropping the follow-up. */
+    static String compactQuestion(String question){
+        String q=question==null?"":question;
+        if(q.length()<=180)return q;
+        int split=q.lastIndexOf('\n');
+        if(split<0)return DeepChatContext.clip(q,179);
+        String topic=q.substring(0,split).trim(),last=q.substring(split+1).trim();
+        if(last.length()>=175)return DeepChatContext.clip(last,179);
+        int room=179-last.length()-1;
+        return DeepChatContext.clip(topic,Math.max(1,room))+"\n"+last;
+    }
     boolean matches(String a,String b){
         return archive!=null&&Objects.equals(archive,a)&&Objects.equals(compare,b);
     }

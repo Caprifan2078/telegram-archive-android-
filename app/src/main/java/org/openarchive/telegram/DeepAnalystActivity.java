@@ -66,7 +66,12 @@ public final class DeepAnalystActivity extends Activity {
     private TextView autoState;
     private LinearLayout modelMaintenance,advancedPanel;
     private int dp(int n){return ViewerUi.dp(this,n);}
-    private TextView text(String value,int size){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(palette.text);t.setPadding(dp(4),dp(5),dp(4),dp(5));return t;}
+    private TextView text(String value,int size){
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(size<=12?palette.muted:palette.text);
+        t.setPadding(dp(4),dp(5),dp(4),dp(5));t.setLineSpacing(dp(2),1f);
+        if(size>=18){t.setTypeface(null,android.graphics.Typeface.BOLD);if(android.os.Build.VERSION.SDK_INT>=28)t.setAccessibilityHeading(true);}
+        return t;
+    }
     private Button button(String value){Button b=new Button(this);b.setText(value);ViewerUi.styleButton(b,palette.raised,palette.text,palette.light);return b;}
     private boolean runtimeAvailable(){try{Class.forName("org.openarchive.telegram.LocalLlmRuntime",false,getClassLoader());return true;}catch(ClassNotFoundException|LinkageError e){return false;}}
     @Override public void onCreate(Bundle state){
@@ -122,6 +127,8 @@ public final class DeepAnalystActivity extends Activity {
         question=new EditText(this);ViewerUi.styleInput(question,palette);question.setHint("Например, о чём договаривались насчёт встречи?");
         question.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(360)});
         question.setMaxLines(5);question.setGravity(android.view.Gravity.TOP|android.view.Gravity.START);
+        question.setMinHeight(dp(82));question.setPadding(dp(14),dp(12),dp(14),dp(12));
+        question.setLineSpacing(dp(2),1f);
         question.setText(getIntent().getStringExtra("question"));LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-1,-2);qlp.topMargin=dp(12);qlp.bottomMargin=dp(8);panel.addView(question,qlp);
         // Keep the primary background action above asynchronously changing model/scope labels.
         // Its touch target must not move when archive size or model availability is resolved.
@@ -489,6 +496,7 @@ public final class DeepAnalystActivity extends Activity {
         if(sources.isEmpty())return;
         java.util.List<DeepChatContext.Source> ordered=AnalystSourcePages.order(sources,cited,src->src.id);
         long available=ordered.stream().filter(src->cited.contains(src.id)).count();
+        TextView sourceHeading=text("Исходные сообщения",18);sourceHeading.setTextColor(palette.accent);results.addView(sourceHeading);
         if(modelAnswer){
             results.addView(text("Источники · "+available+" с номерами в ответе из "+ordered.size()+" доступных",13));
             results.addView(text("Номер в ответе не гарантирует истинность вывода. Открой оригинал для проверки.",12));
@@ -501,7 +509,11 @@ public final class DeepAnalystActivity extends Activity {
     private void addSourceButton(LinearLayout parent,DeepChatContext.Source src,java.util.Set<Long> cited,
             java.util.Map<Long,DualAnalystContext.Link> links){
         Button source=button("[#"+src.id+"] "+(cited.contains(src.id)?"В ответе · ":"")+src.author+" · "+src.date+"\n"+src.body);
-        source.setAllCaps(false);source.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);parent.addView(source);
+        source.setAllCaps(false);source.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
+        ViewerUi.styleButton(source,cited.contains(src.id)?palette.chip:palette.raised,palette.text,palette.light);
+        source.setTextSize(14);source.setLineSpacing(dp(3),1f);source.setPadding(dp(12),dp(10),dp(12),dp(10));
+        LinearLayout.LayoutParams sourceParams=new LinearLayout.LayoutParams(-1,-2);sourceParams.bottomMargin=dp(6);
+        parent.addView(source,sourceParams);
         source.setOnClickListener(v->{DualAnalystContext.Link link=links.get(src.id);setResult(RESULT_OK,new Intent().putExtra("archive",link==null?archive:link.archive).putExtra("message",link==null?src.id:link.messageId));finish();});
     }
     private void showSourceBrowser(java.util.List<DeepChatContext.Source> sources,java.util.Set<Long> cited,
@@ -877,6 +889,10 @@ public final class DeepAnalystActivity extends Activity {
                     results.addView(text("Это найденные сообщения, а не готовый смысловой вывод. Проверь контекст каждой цитаты.",14));
                     results.addView(text(context.method+" · "+context.sources.size()+" выдержек из "+context.total+" сообщений",13));
                     if(context.sources.isEmpty())results.addView(text("Подходящих сообщений нет.",14));
+                    else if(!context.hasTopicEvidence){
+                        TextView notice=text("Прямые совпадения не найдены. Ниже — только резервная выборка, не подтверждение темы.",14);
+                        notice.setTextColor(palette.accent);results.addView(notice);
+                    }
                     appendSourcePreview(context.sources,java.util.Collections.emptySet(),
                         dual==null?java.util.Collections.emptyMap():dual.links,false);
                     if(!context.sources.isEmpty())appendFollowup(archive,compareArchive,q);
