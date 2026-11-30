@@ -150,6 +150,12 @@ public final class LocalLlmRuntime {
                 return infer(engine,grounded,outputLimit,cancel,false);
             }
         }
+        if(name.equals("analyst-gemmae2baltprobe.litertlm")){
+            String prepared=GemmaCitationContract.prepare(prompt);
+            try(Engine engine=open(path,contextTokens(prepared,outputLimit))){
+                return infer(engine,prepared,outputLimit,cancel,false);
+            }
+        }
         boolean compactLegacy=name.equals("analyst-qwen06.litertlm")||name.equals("analyst-qwen17.litertlm");
         // Qwen 1.7B returned reasoning about a literal closing think marker when
         // the runtime injected a disabled-thinking template. Honor its own template.
@@ -208,7 +214,7 @@ public final class LocalLlmRuntime {
         if(cancel.get())throw new InterruptedException();
         try(Engine engine=open(path,4096)){
             return FullChatModelScan.read(new java.io.File(dbPath),question,false,true,cancel,
-                prompt->infer(engine,prompt,512,cancel,false),progress);
+                prompt->infer(engine,GemmaCitationContract.prepare(prompt),512,cancel,false),progress);
         }
     }
     private static void requireGemmaProbe(String path){
@@ -221,7 +227,7 @@ public final class LocalLlmRuntime {
         if(cancel.get())throw new InterruptedException();
         String[] answers=new String[prompts.length];
         try(Engine engine=open(path,4096)){
-            for(int i=0;i<prompts.length;i++)answers[i]=infer(engine,prompts[i],512,cancel,false);
+            for(int i=0;i<prompts.length;i++)answers[i]=infer(engine,GemmaCitationContract.prepare(prompts[i]),512,cancel,false);
         }
         return answers;
     }
