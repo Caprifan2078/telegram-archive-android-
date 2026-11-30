@@ -94,8 +94,8 @@ public final class DeepAnalystActivity extends Activity {
         panel.setPadding(dp(16),dp(10),dp(16),dp(24));panel.setBackgroundColor(palette.background);pageScroll.addView(panel);setContentView(pageScroll);
         TextView title=text(relationships?"Взаимоотношения":compareArchive==null?"Глубокий анализ":"Сравнение двух переписок",22);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setPadding(0,dp(4),0,dp(4));if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);panel.addView(title);
         panel.addView(text(relationships?"Поступки, взаимность, забота и конфликты. Выводы только по сообщениям, не оценка личности.":compareArchive==null?"Локальный ИИ · быстрый вопрос или полный проход. Ответы могут ошибаться.":"Локальный ИИ · отдельные выборки А и Б. Сравнение по цитатам, не полный проход.",14));
-        status=text("",13);panel.addView(status);
-        archiveScope=text("Считаю объём текста…",12);archiveScope.setTextColor(palette.muted);panel.addView(archiveScope);
+        status=text("",13);
+        archiveScope=text("Считаю объём текста…",12);archiveScope.setTextColor(palette.muted);
         modelCard=new LinearLayout(this);modelCard.setOrientation(LinearLayout.VERTICAL);
         modelCard.setPadding(dp(12),dp(10),dp(12),dp(12));
         modelCard.setBackground(ViewerUi.surface(this,palette.surface,ViewerUi.CARD,palette.light,false));
@@ -123,6 +123,10 @@ public final class DeepAnalystActivity extends Activity {
         question.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(360)});
         question.setMaxLines(5);question.setGravity(android.view.Gravity.TOP|android.view.Gravity.START);
         question.setText(getIntent().getStringExtra("question"));LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-1,-2);qlp.topMargin=dp(12);qlp.bottomMargin=dp(8);panel.addView(question,qlp);
+        // Keep the primary background action above asynchronously changing model/scope labels.
+        // Its touch target must not move when archive size or model availability is resolved.
+        backgroundAction=button("Работать в фоне  ›");panel.addView(backgroundAction);
+        panel.addView(status);panel.addView(archiveScope);
         ask=button("Спросить");ViewerUi.styleButton(ask,palette.chip,palette.accent,palette.light);panel.addView(ask);
         Button presets=button(relationships?"80 вопросов об отношениях  ›":"Идеи вопросов  ›");panel.addView(presets);
         presets.setOnClickListener(v->showQuestionLibrary());
@@ -137,7 +141,6 @@ public final class DeepAnalystActivity extends Activity {
             public void onTextChanged(CharSequence s,int start,int before,int count){updateAsk();}
             public void afterTextChanged(android.text.Editable s){}
         });
-        backgroundAction=button("Работать в фоне  ›");panel.addView(backgroundAction);
         backgroundStatus=text("",12);backgroundStatus.setVisibility(android.view.View.GONE);panel.addView(backgroundStatus);
         stageRow=new LinearLayout(this);stageRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
         stageRow.setPadding(dp(8),dp(3),dp(8),dp(3));stageRow.setBackground(ViewerUi.surface(this,palette.surface,ViewerUi.CONTROL,palette.light,false));
@@ -382,14 +385,16 @@ public final class DeepAnalystActivity extends Activity {
         renderBackground();restartBackgroundPoll();
     }
     private void backgroundMenu(){
+        android.util.Log.i("AnalystJob","background menu clicked; foregroundBusy="+busy+" backgroundRunning="+AnalystBackgroundService.running());
         if(AnalystBackgroundService.running()){
             new FontDialog.Builder(this).setTitle("Фоновая задача").setMessage("Можно закрыть этот экран. Операция продолжится, пока Android разрешает работу.")
                 .setNegativeButton("Закрыть",null).setPositiveButton("Отменить задачу",(d,n)->AnalystBackgroundService.cancel()).show();
             return;
         }
-        if(busy)return;
+        if(busy){new FontDialog.Builder(this).setTitle("Операция выполняется").setMessage("Заверши текущую операцию или отмени её перед запуском фоновой задачи.").setPositiveButton("Понятно",null).show();return;}
         String q=question.getText().toString().trim();
-        if(q.isEmpty()){question.setError("Введи вопрос");return;}
+        if(q.isEmpty()){question.setError("Введи вопрос");question.requestFocus();return;}
+        ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(question.getWindowToken(),0);
         java.util.ArrayList<String> labels=new java.util.ArrayList<>(),kinds=new java.util.ArrayList<>();
         labels.add("Найти сообщения");kinds.add(AnalystBackgroundService.SEARCH);
         if(runtimeAvailable()&&AnalystModelCatalog.installed(model,selectedModel)){
@@ -397,6 +402,7 @@ public final class DeepAnalystActivity extends Activity {
             if(compareArchive==null){labels.add("Прочитать весь чат по частям");kinds.add(AnalystBackgroundService.FULL);}
         }
         new FontDialog.Builder(this).setTitle("Работать в фоне").setItems(labels.toArray(new String[0]),(d,i)->startBackground(kinds.get(i),q)).setNegativeButton("Отмена",null).show();
+        android.util.Log.i("AnalystJob","background menu shown; options="+labels.size());
     }
     private boolean renderBackground(){
         AnalystBackgroundService.Job j=AnalystBackgroundService.current();
@@ -560,13 +566,14 @@ public final class DeepAnalystActivity extends Activity {
             try{
                 verifyModelForRun(10,visual);MediaVisionInput.Sample sample=MediaVisionInput.read(this,local,video,taskCancel);
                 String prompt=(video?"На изображении "+sample.frames+" отдельных кадров видео слева направо. Не делай выводов о том, что между кадрами или в звуке. ":"Это одно фото. ")+
-                    "Опиши только видимые детали по-русски. Если не видно, скажи об этом. Не угадывай личности. "+(request.isEmpty()?"Что видно?":request);
+                    "Отвечай по-русски только по видимым деталям. Если сведений недостаточно, скажи об этом. Не угадывай личности. Соблюдай запрошенный формат ответа. Вопрос: "+(request.isEmpty()?"Что видно?":request);
                 String answer=(String)Class.forName("org.openarchive.telegram.LocalLlmRuntime").getMethod("generateVision",String.class,byte[].class,String.class,AtomicBoolean.class)
                     .invoke(null,visual.getAbsolutePath(),sample.jpeg,prompt,taskCancel);
                 if(taskCancel.get())throw new IOException("Cancelled");
                 runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();results.addView(text("Описание медиа · экспериментально",18));
                     results.addView(text(video?"Проанализировано кадров: "+sample.frames+". Звук и остальная часть видео не анализировались.":"Проанализировано одно фото.",13));
-                    results.addView(text(answer==null||answer.trim().isEmpty()?"Модель не вернула описание":answer,15));
+                    TextView description=text(answer==null||answer.trim().isEmpty()?"Модель не вернула описание":answer,15);
+                    description.setContentDescription("Ответ визуальной модели: "+description.getText());results.addView(description);
                     if(message>0){Button link=button("Открыть исходное сообщение");results.addView(link);link.setOnClickListener(v->{setResult(RESULT_OK,new Intent().putExtra("archive",archive).putExtra("message",message));finish();});}revealResults();});
             }catch(Exception|LinkageError|OutOfMemoryError error){runOnUiThread(()->{if(!stopped.get()){busy=false;refresh();status.setText(modelFailure(error,"Не удалось разобрать медиа. Возможно, модель или формат не поддерживается либо не хватило памяти."));}});}
         });

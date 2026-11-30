@@ -3876,14 +3876,23 @@ public class MainActivity extends Activity {
                             }
                         });
                     }
-                    // Short chats may never emit a scroll event. Initialize their anchor after layout.
+                    // A single-message chat already has an unambiguous reading ID
+                    // before layout. Persist it as soon as its own rows are bound,
+                    // rather than racing accessibility and an optional pre-draw.
                     if("chat".equals(tab)&&messages!=null&&!messages.isEmpty()
                             &&getPreferences(MODE_PRIVATE).getLong("read_id_"+archive,-1)<=0){
+                        final long seededId=messages.size()==1?messages.get(0).id:-1;
+                        if(seededId>0&&archive.equals(renderedReadingArchive)&&renderedMessageViews.containsKey(seededId)){
+                            getPreferences(MODE_PRIVATE).edit().putLong("read_id_"+archive,seededId)
+                                .putInt("read_offset_"+archive,pos).putInt("read_top_"+archive,0).apply();
+                        }
                         list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
                             @Override public boolean onPreDraw(){
                                 if(list.getViewTreeObserver().isAlive())list.getViewTreeObserver().removeOnPreDrawListener(this);
-                                if(token==loadToken&&!home&&"chat".equals(screen)&&archive.equals(activeKey)
-                                        &&getPreferences(MODE_PRIVATE).getLong("read_id_"+archive,-1)<=0)saveReadingProgress();
+                                if(token==loadToken&&!home&&"chat".equals(screen)&&archive.equals(activeKey)){
+                                    long saved=getPreferences(MODE_PRIVATE).getLong("read_id_"+archive,-1);
+                                    if(saved<=0||(seededId>0&&saved==seededId))saveReadingProgress();
+                                }
                                 return true;
                             }
                         });

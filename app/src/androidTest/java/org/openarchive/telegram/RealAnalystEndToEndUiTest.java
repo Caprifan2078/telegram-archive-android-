@@ -53,16 +53,34 @@ public class RealAnalystEndToEndUiTest {
             android.util.Log.i("NativeUiQA","Text answer passed via real UI");
             device.pressBack();
             device.wait(Until.gone(By.text("Глубокий анализ")),10000);
-            Bitmap image=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888);
-            try{image.eraseColor(Color.RED);try(FileOutputStream out=new FileOutputStream(photo)){assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out));}}finally{image.recycle();}
-            Intent visual=new Intent(base).putExtra("vision_uri",Uri.fromFile(photo).toString())
-                .putExtra("vision_video",false).putExtra("question","Какого цвета это изображение? Ответь одним словом.");
-            ctx.startActivity(visual);
-            UiObject2 action=require(device,By.text("Фото и видео · Gemma · экспериментально"),20000,"Visual action missing");
-            action.click();
-            require(device,By.text("Описание медиа · экспериментально"),180000,"Real visual UI answer did not return");
-            require(device,By.textContains("красн"),10000,"Visual native output did not identify red");
-            android.util.Log.i("NativeUiQA","Visual answer passed via real UI");
+            for(boolean reverse:new boolean[]{false,true}){
+                Bitmap image=Bitmap.createBitmap(512,256,Bitmap.Config.ARGB_8888);
+                try{
+                    android.graphics.Canvas canvas=new android.graphics.Canvas(image);
+                    canvas.drawColor(reverse?Color.BLUE:Color.RED);
+                    android.graphics.Paint paint=new android.graphics.Paint();
+                    paint.setColor(reverse?Color.RED:Color.BLUE);
+                    canvas.drawRect(256,0,512,256,paint);
+                    try(FileOutputStream out=new FileOutputStream(photo)){
+                        assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out));
+                    }
+                }finally{image.recycle();}
+                Intent visual=new Intent(base).putExtra("vision_uri",Uri.fromFile(photo).toString())
+                    .putExtra("vision_video",false).putExtra("question","Какого цвета левая половина изображения? Ответь одним словом по-русски.");
+                ctx.startActivity(visual);
+                require(device,By.text("Фото и видео · Gemma · экспериментально"),20000,"Visual action missing").click();
+                require(device,By.text("Описание медиа · экспериментально"),180000,"Real visual UI answer did not return");
+                UiObject2 description=require(device,By.descStartsWith("Ответ визуальной модели:"),10000,"Actual visual response not accessible");
+                String response=description.getText();
+                assertNotNull("Visual response missing",response);
+                String value=response.trim().toLowerCase(java.util.Locale.ROOT);
+                android.util.Log.i("NativeUiQA","Synthetic vision reverse="+reverse+" answer="+value);
+                assertTrue("Wrong or ambiguous left-side color: "+value,
+                    reverse?value.contains("син")&&!value.contains("красн"):value.contains("красн")&&!value.contains("син"));
+                device.pressBack();
+                assertTrue("Visual activity did not close",device.wait(Until.gone(By.text("Глубокий анализ")),10000));
+            }
+            android.util.Log.i("NativeUiQA","Both counterbalanced visual answers passed via real UI");
             MessageDb check=new MessageDb(ctx,key);
             try{assertEquals("Native UI must not modify synthetic archive",3,check.totalMessages());}finally{check.close();}
         }finally{
