@@ -55,13 +55,44 @@ public final class QaVisualAuditScreenshotsTest {
         inst.waitForIdleSync();
         Thread.sleep(250);
     }
+    private void awaitPackage(MainActivity a,boolean picker){
+        long deadline=android.os.SystemClock.uptimeMillis()+15000;
+        while(android.os.SystemClock.uptimeMillis()<deadline){
+            String pkg=device.getCurrentPackageName();
+            boolean ready=picker?pkg!=null&&(pkg.contains("documentsui")||pkg.contains("intentresolver")||pkg.contains("resolver")):a.getPackageName().equals(pkg);
+            if(ready){device.waitForIdle();android.os.SystemClock.sleep(350);return;}
+            android.os.SystemClock.sleep(150);
+        }
+        fail("Wrong foreground window, picker="+picker+" actual="+device.getCurrentPackageName());
+    }
+    private void awaitText(String text){
+        assertNotNull("Expected visible content before capture: "+text,
+            device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains(text)),20000));
+        device.waitForIdle();
+    }
+    private void rejectPinkScreen(File png)throws Exception{
+        android.graphics.Bitmap image=android.graphics.BitmapFactory.decodeFile(png.getAbsolutePath());
+        assertNotNull("Invalid screenshot",image);
+        try{
+            long pink=0,total=0;
+            for(int y=image.getHeight()/10;y<image.getHeight()*9/10;y+=4)
+                for(int x=0;x<image.getWidth();x+=4){
+                    int p=image.getPixel(x,y),r=android.graphics.Color.red(p),g=android.graphics.Color.green(p),b=android.graphics.Color.blue(p);
+                    if(r>=145&&b>=100&&r-g>=55&&b-g>=35)pink++;
+                    total++;
+                }
+            assertTrue("Unexpected saturated pink/magenta area: "+pink+"/"+total,pink*100<total*3);
+        }finally{image.recycle();}
+    }
     private void shot(MainActivity a,String name)throws Exception{
         idle(a);
+        awaitPackage(a,name.equals("02-import"));
         File folder=a.getExternalFilesDir("visual-audit");
         assertNotNull(folder);assertTrue(folder.isDirectory()||folder.mkdirs());
         File png=new File(folder,name+".png");
         assertTrue("Screenshot failed: "+name,device.takeScreenshot(png));
         assertTrue("Screenshot too small: "+name,png.length()>12000);
+        if(!name.equals("02-import"))rejectPinkScreen(png);
         // Scoped storage hides Android/data from host ADB. Publish ONLY synthetic
         // emulator captures to MediaStore Pictures, which survives test-app uninstall.
         android.content.ContentValues values=new android.content.ContentValues();
@@ -150,15 +181,15 @@ public final class QaVisualAuditScreenshotsTest {
             });
             shot(a,"01-home");
             ui(a,"chooseFolder");shot(a,"02-import");
-            device.pressBack();inst.waitForIdleSync();
-            ui(a,"showSideMenu");shot(a,"03-drawer");
+            device.pressBack();awaitPackage(a,false);inst.waitForIdleSync();
+            ui(a,"showSideMenu");awaitText("Telegram Archive");shot(a,"03-drawer");
             device.pressBack();inst.waitForIdleSync();
             ui(a,"renderHome");
             inst.runOnMainSync(()->{
                 try{method(a,"showChatActions",new Class<?>[]{String.class,String.class},key,"Семья и друзья");}
                 catch(Exception e){throw new AssertionError(e);}
             });
-            shot(a,"04-chat-actions");
+            awaitText("Переименовать");shot(a,"04-chat-actions");
             device.pressBack();inst.waitForIdleSync();
             inst.runOnMainSync(()->{
                 try{put(a,"home",false);put(a,"screen","chat");method(a,"showPage",new Class<?>[0]);}
@@ -167,8 +198,17 @@ public final class QaVisualAuditScreenshotsTest {
             assertNotNull("Chat must actually finish loading before a visual capture",
                 device.wait(androidx.test.uiautomator.Until.findObject(
                     androidx.test.uiautomator.By.text("Мария")),20000));
+            awaitText("Медиа — по названию чата");
+            // A stale accessibility author can survive one transition; require a visible actual message body.
+            long deadline=android.os.SystemClock.uptimeMillis()+20000;
+            boolean body=false;
+            while(android.os.SystemClock.uptimeMillis()<deadline&&!body){
+                for(String line:lines)if(device.hasObject(androidx.test.uiautomator.By.textContains(line))){body=true;break;}
+                if(!body)android.os.SystemClock.sleep(150);
+            }
+            assertTrue("No actual message body visible before capture",body);
             shot(a,"05-chat");
-            ui(a,"showConversationInfo");shot(a,"06-chat-info");
+            ui(a,"showConversationInfo");device.waitForIdle();shot(a,"06-chat-info");
             device.pressBack();inst.waitForIdleSync();
             inst.runOnMainSync(()->{
                 try{View anchor=(View)get(a,"headerActions");method(a,"showConversationMenu",new Class<?>[]{View.class},anchor);}
