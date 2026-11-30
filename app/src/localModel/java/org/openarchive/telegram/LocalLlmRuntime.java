@@ -28,7 +28,7 @@ public final class LocalLlmRuntime {
         verifySamplerAbi();
         Engine.Companion.setNativeMinLogSeverity(LogSeverity.ERROR);
         String modelName=new java.io.File(path).getName();
-        int threads=memorySensitive(modelName)&&!modelName.equals("analyst-qwen17.litertlm")?1:2;
+        int threads=(memorySensitive(modelName)&&!modelName.equals("analyst-qwen17.litertlm")||AnalystChatTemplate.lfmMemoryProbe(modelName))?1:2;
         Backend cpu=new Backend.CPU(threads,null);
         try{return initialize(path,contextTokens,vision,cpu);}
         catch(RuntimeException failure){
@@ -128,12 +128,27 @@ public final class LocalLlmRuntime {
                 return infer(engine,completePrompt,budget,cancel,true,null,AnalystChatTemplate.QWEN25);
             }
         }
+        // QA-only candidate: embedded Qwen2 template concatenates a string with a text sequence.
+        if(name.equals("analyst-qwen205probe.litertlm")){
+            String prepared=AnalystChatTemplate.text(AnalystChatTemplate.attributed(prompt));
+            int budget=Math.min(outputLimit,384);
+            try(Engine engine=open(path,AnalystChatTemplate.qwen25Context(prepared,budget))){
+                return infer(engine,prepared,budget,cancel,true,null,AnalystChatTemplate.QWEN2_TEXT);
+            }
+        }
+        // QA-only LFM candidates: limit context and threads, retaining every input character.
+        if(AnalystChatTemplate.lfmMemoryProbe(name)){
+            int budget=Math.min(outputLimit,256);
+            try(Engine engine=open(path,AnalystChatTemplate.qwen25Context(prompt,budget))){
+                return infer(engine,prompt,budget,cancel,true);
+            }
+        }
         if(name.equals("analyst-qwen17.litertlm")){
             // The pinned model returned the same greeting for unrelated prompts.
             // Explicit text-only role template tests whether the embedded template
             // discarded the actual question. No fabricated answer or fallback.
             try(Engine engine=open(path,4096)){
-                return infer(engine,AnalystChatTemplate.text(prompt),Math.max(768,outputLimit),cancel,true,null,AnalystChatTemplate.QWEN17_TEXT);
+                return infer(engine,AnalystChatTemplate.text(AnalystChatTemplate.attributed(prompt)),Math.max(768,outputLimit),cancel,true,null,AnalystChatTemplate.QWEN17_TEXT);
             }
         }
         if(memorySensitive(name)&&!name.equals("analyst-qwen17.litertlm")){
@@ -186,6 +201,9 @@ public final class LocalLlmRuntime {
         }
         if(name.equals("analyst-qwen17.litertlm")){
             return FullChatModelScan.read(db,question,true,cancel,prompt->single(path,AnalystChatTemplate.finalOnly(prompt),768,cancel),progress);
+        }
+        if(name.equals("analyst-qwen205probe.litertlm")||AnalystChatTemplate.lfmMemoryProbe(name)){
+            return FullChatModelScan.read(db,question,true,true,cancel,prompt->single(path,prompt,384,cancel),progress);
         }
         if(name.equals("analyst-qwen2515.litertlm")){
             return FullChatModelScan.read(db,question,true,cancel,prompt->single(path,prompt,256,cancel),progress);
