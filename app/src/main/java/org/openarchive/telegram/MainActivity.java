@@ -5889,11 +5889,42 @@ public class MainActivity extends Activity {
                         for(ConversationPeriods.Stats st:stats.values())
                             for(long n:st.bins)peak=Math.max(peak,n);
                         final long maximum=peak;
+                        final StageCalendarAxis axis=StageCalendarAxis.of(stats.values());
+                        if(axis.days>0){
+                            LinearLayout overview=analyticsCard("Общая шкала этапов");
+                            analyticsText(overview,axis.first+" — "+axis.last+" · "+axis.days+" календ. дн.",ACCENT,13);
+                            analyticsText(overview,"Все полосы ниже используют один масштаб. Полоса показывает диапазон дат сообщений этапа, а не непрерывное общение.",SUB,12);
+                        }
                         int order=0;
                         for(ConversationPeriods.Chapter chapter:chapters){
                             final ConversationPeriods.Stats st=stats.get(chapter.id);
                             LinearLayout card=analyticsCard((++order)+". "+chapter.name);
                             analyticsText(card,st.firstDate+" — "+st.lastDate+"  ·  "+st.messages+" сообщений",ACCENT,12);
+                            StageCalendarAxis.Span span=axis.span(st);
+                            if(span!=null){
+                                View band=new View(this){
+                                    private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                                    @Override protected void onDraw(android.graphics.Canvas canvas){
+                                        super.onDraw(canvas);
+                                        float width=getWidth(),height=getHeight();
+                                        if(width<=0||height<=0)return;
+                                        paint.setColor(SUB);paint.setAlpha(55);
+                                        canvas.drawRoundRect(0,0,width,height,height/2,height/2,paint);
+                                        float left=(float)(width*(double)span.before/axis.days);
+                                        float right=(float)(width*(double)(span.before+span.inside)/axis.days);
+                                        // Keep a one-day stage visible without changing its numerical dates.
+                                        right=Math.min(width,Math.max(right,left+px(2)));
+                                        left=Math.max(0,Math.min(left,right-px(2)));
+                                        paint.setColor(ACCENT);
+                                        canvas.drawRoundRect(left,0,right,height,height/2,height/2,paint);
+                                    }
+                                };
+                                band.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                                LinearLayout.LayoutParams bandParams=p(-1,8);bandParams.setMargins(px(2),px(6),px(2),px(4));
+                                card.addView(band,bandParams);
+                                analyticsText(card,"Длительность по датам: "+span.inside+" дн. · активных: "+st.activeDays,FG,12);
+                            }else analyticsText(card,"Нет достоверных дат для шкалы.",SUB,12);
+                            if(st.messages>st.dated)analyticsText(card,"Без достоверной даты: "+(st.messages-st.dated),SUB,12);
                             Button expand=btn("Подробнее об этапе  ▾");card.addView(expand,p(-1,43));
                             LinearLayout details=column();details.setVisibility(View.GONE);card.addView(details,p(-1,-2));
                             expand.setOnClickListener(v->{

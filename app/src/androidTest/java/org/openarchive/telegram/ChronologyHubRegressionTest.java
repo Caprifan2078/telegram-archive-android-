@@ -129,6 +129,8 @@ public final class ChronologyHubRegressionTest {
             idle(activity);
             inst.runOnMainSync(()->{
                 View root=activity.getWindow().getDecorView();
+                assertNotNull("Stage uses a common calendar axis",find(root,"Общая шкала этапов"));
+                assertNotNull("Single-day stage must show its real duration",find(root,"Длительность по датам: 1 дн. · активных: 1"));
                 assertNull("Collapsed stage must not pre-render media rows",find(root,"Показать ещё вложения"));
                 assertNotNull(find(root,"Подробнее об этапе  ▾"));
                 find(root,"Подробнее об этапе  ▾").performClick();
