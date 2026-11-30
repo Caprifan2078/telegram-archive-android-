@@ -108,15 +108,34 @@ final class DeepChatContext {
             if(picked.isEmpty()&&!cancelled.get()){
                 LinkedHashSet<String> terms=new LinkedHashSet<>();
                 for(OfflineSynonymSearch.Plan plan:plans)terms.addAll(plan.terms);
+                // FTS4 implementations can differ on parenthesized OR queries.
+                // Independently probe exact indexed variants before a literal scan.
+                int probes=0;
+                for(OfflineSynonymSearch.Plan plan:plans){
+                    for(String variant:plan.singleTermQueries()){
+                        if(cancelled.get()||probes++>=12||!picked.isEmpty())break;
+                        collect(db,variant,2,picked,cancelled,false);
+                        if(!picked.isEmpty())collect(db,variant,2,picked,cancelled,true);
+                    }
+                    if(!picked.isEmpty()||probes>=12||cancelled.get())break;
+                }
+                if(!picked.isEmpty())method="Резервный индексный поиск: отдельные варианты слов";
                 int searched=0;
                 for(String term:terms){
-                    if(cancelled.get()||searched++>=4||picked.size()>=12)break;
+                    if(cancelled.get()||searched++>=4||!picked.isEmpty())break;
                     if(term.length()<3)continue;
                     String sql="SELECT id,author,date_text,body FROM messages WHERE instr(COALESCE(body_fold,''),?)>0 OR instr(body,?)>0 ORDER BY id ";
                     try(Cursor c=db.rawQuery(sql+"ASC LIMIT 2",new String[]{term,term})){add(c,picked,cancelled);}
                     try(Cursor c=db.rawQuery(sql+"DESC LIMIT 2",new String[]{term,term})){add(c,picked,cancelled);}
                 }
-                if(!picked.isEmpty())method="Резервный буквальный поиск: ранние и поздние сообщения";
+                if(!picked.isEmpty()&&!method.startsWith("Резервный индексный"))method="Резервный буквальный поиск: ранние и поздние сообщения";
+                if(picked.isEmpty()&&!cancelled.get()){
+                    LinkedHashSet<String> variants=new LinkedHashSet<>();
+                    for(OfflineSynonymSearch.Plan plan:plans)if(!plan.singleTermQueries().isEmpty())
+                        for(String variant:plan.searchTerms)if(variant.length()>=4&&!terms.contains(variant)&&variants.size()<8)variants.add(variant);
+                    literalExtremes(db,new ArrayList<>(variants),picked,8,cancelled);
+                    if(!picked.isEmpty())method="Резервный буквальный поиск по вариантам слов";
+                }
             }
             // Locate the match inside the original text in SQLite, then transfer
             // only a short excerpt, even when the hit is past the first 32K chars.
@@ -414,7 +433,7 @@ final class DeepChatContext {
             Source row=ranked.get(i);
             out.append("[#").append(row.id).append("] ").append(data(row.author,32)).append(" | ").append(data(row.body,140)).append("\n");
         }
-        return out.append("Вопрос: ").append(data(question,180)).append("\nИтог:").toString();
+        return out.append("Вопрос: ").append(data(AnalystFollowup.compactQuestion(question),180)).append("\nИтог:").toString();
     }
     static boolean sentSource(String prompt,long id){return prompt.contains("\n[#"+id+"] ");}
     static List<Long> unknownCitations(String answer,String prompt){

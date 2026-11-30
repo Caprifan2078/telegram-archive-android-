@@ -237,6 +237,14 @@ final class OfflineSynonymSearch {
                 safe.put(e.getKey(),Collections.unmodifiableList(new ArrayList<>(e.getValue())));
             this.typoSuggestions=Collections.unmodifiableMap(safe);this.fuzzy=!safe.isEmpty();
         }
+        /** Compatibility fallback for a single conceptual term, preserving each
+         * exact/prefix variant. Multi-term intersections must not be widened here. */
+        List<String> singleTermQueries(){
+            if(alternatives.size()!=1)return Collections.emptyList();
+            List<String> result=new ArrayList<>();
+            for(Variant v:alternatives.get(0))result.add(v.fts());
+            return Collections.unmodifiableList(result);
+        }
         /** Explains EACH required term. This is evidence, not an AI assertion. */
         String sourceMatch(String body){
             if(body==null||body.isEmpty())return "Совпадение в индексе (текст пуст)";

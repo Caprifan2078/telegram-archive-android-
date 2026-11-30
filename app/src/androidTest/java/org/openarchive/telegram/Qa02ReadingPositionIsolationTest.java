@@ -74,6 +74,30 @@ public class Qa02ReadingPositionIsolationTest {
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 visible("Мои переписки");
                 click("QA02 Альфа");
+                // The home preview contains the same text. Require the actual
+                // measured message row in the selected archive, then observe the
+                // automatic save; do not call saveReadingProgress to pass the test.
+                long deadline=android.os.SystemClock.uptimeMillis()+12000;
+                java.util.concurrent.atomic.AtomicBoolean bound=new java.util.concurrent.atomic.AtomicBoolean();
+                do{
+                    scenario.onActivity(current->{
+                        try{
+                            java.lang.reflect.Field archive=MainActivity.class.getDeclaredField("renderedReadingArchive");
+                            java.lang.reflect.Field views=MainActivity.class.getDeclaredField("renderedMessageViews");
+                            java.lang.reflect.Field list=MainActivity.class.getDeclaredField("list");
+                            archive.setAccessible(true);views.setAccessible(true);list.setAccessible(true);
+                            android.widget.LinearLayout rows=(android.widget.LinearLayout)list.get(current);
+                            java.util.Map<?,?> map=(java.util.Map<?,?>)views.get(current);
+                            if(a.equals(archive.get(current)))for(int i=0;i<rows.getChildCount();i++){
+                                android.view.View row=rows.getChildAt(i);
+                                if(row.getTag() instanceof Long&&map.get(row.getTag())==row&&row.getHeight()>0){bound.set(true);break;}
+                            }
+                        }catch(Exception e){throw new AssertionError(e);}
+                    });
+                    if(bound.get()&&pref.getLong("read_id_"+a,-1)>0)break;
+                    android.os.SystemClock.sleep(100);
+                }while(android.os.SystemClock.uptimeMillis()<deadline);
+                assertTrue("Actual message row never bound",bound.get());
                 visible("QA02_ALPHA_ONLY");
                 // Even a one-message chat without a scroll event must persist its own ID.
                 assertTrue("Visible short chat has no initial reading anchor",pref.getLong("read_id_"+a,-1)>0);
