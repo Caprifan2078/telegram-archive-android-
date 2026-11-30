@@ -32,9 +32,9 @@ public final class DeepAnalystActivity extends Activity {
     private Button backgroundAction;
     private final Runnable backgroundPoll=new Runnable(){public void run(){
         if(stopped.get()||!activityVisible)return;
-        renderBackground();
-        AnalystBackgroundService.Job j=AnalystBackgroundService.current();
-        if(AnalystWorkPhase.pollAgain(j!=null,j==null||j.done))backgroundUi.postDelayed(this,800);
+        // Use the state actually rendered, not a second read of a concurrently
+        // finishing job. A running snapshot must get one more polling turn.
+        if(renderBackground())backgroundUi.postDelayed(this,800);
     }};
     private void restartBackgroundPoll(){
         backgroundUi.removeCallbacks(backgroundPoll);
@@ -398,9 +398,9 @@ public final class DeepAnalystActivity extends Activity {
         }
         new FontDialog.Builder(this).setTitle("Работать в фоне").setItems(labels.toArray(new String[0]),(d,i)->startBackground(kinds.get(i),q)).setNegativeButton("Отмена",null).show();
     }
-    private void renderBackground(){
+    private boolean renderBackground(){
         AnalystBackgroundService.Job j=AnalystBackgroundService.current();
-        if(j==null){stageRow.setVisibility(android.view.View.GONE);return;}
+        if(j==null){stageRow.setVisibility(android.view.View.GONE);return false;}
         boolean running=!j.done;
         boolean relevant=j.matches(archive,compareArchive)||AnalystBackgroundService.DOWNLOAD.equals(j.kind);
         stageRow.setVisibility(relevant?android.view.View.VISIBLE:android.view.View.GONE);
@@ -410,24 +410,25 @@ public final class DeepAnalystActivity extends Activity {
             if(!android.text.TextUtils.equals(stageCaption.getText(),caption))stageCaption.setText(caption);
             stageIndicator.showPhase(j.phase);
         }
-        backgroundStatus.setVisibility(android.view.View.VISIBLE);
-        String label=j.status+(j.percent>=0&&running?" · "+j.percent+"%":"");
+        backgroundStatus.setVisibility(relevant||running?android.view.View.VISIBLE:android.view.View.GONE);
+        String label=!relevant&&running?"В другом архиве выполняется задача":j.status+(j.percent>=0&&running?" · "+j.percent+"%":"");
         if(!android.text.TextUtils.equals(backgroundStatus.getText(),label))backgroundStatus.setText(label);
         String action=running?"Фоновая задача  ›":"Работать в фоне  ›";
         if(!android.text.TextUtils.equals(backgroundAction.getText(),action))backgroundAction.setText(action);
-        boolean known=running&&j.percent>=0;
+        boolean known=relevant&&running&&j.percent>=0;
         backgroundProgress.setVisibility(known?android.view.View.VISIBLE:android.view.View.GONE);
         if(known&&backgroundProgress.getProgress()!=j.percent)
             backgroundProgress.setProgress(Math.min(100,j.percent),ViewerUi.motionDuration(this,160)>0);
         if(running){
             if(!busy){modelSelector.setEnabled(false);download.setEnabled(false);install.setEnabled(false);remove.setEnabled(false);ask.setEnabled(false);evidenceOnly.setEnabled(false);scan.setEnabled(false);full.setEnabled(false);modelCheck.setEnabled(false);}
-            return;
+            return AnalystWorkPhase.pollAgain(true,false,false);
         }
-        if(displayedJob==j||busy)return;
+        if(displayedJob==j)return false;
+        if(busy)return AnalystWorkPhase.pollAgain(true,true,false);
         displayedJob=j;applyAutomatic(false);refresh();
         android.util.Log.i("AnalystJob","render done kind="+j.kind+" match="+j.matches(archive,compareArchive)+" success="+j.success);
-        if(AnalystBackgroundService.DOWNLOAD.equals(j.kind))return;
-        if(!j.matches(archive,compareArchive))return;
+        if(AnalystBackgroundService.DOWNLOAD.equals(j.kind))return false;
+        if(!j.matches(archive,compareArchive))return false;
         results.removeAllViews();results.addView(text("Фоновая задача · "+j.status,18));
         results.addView(text(j.answer,15));
         if(!j.blockNotes.isEmpty()){
@@ -436,6 +437,7 @@ public final class DeepAnalystActivity extends Activity {
         }
         appendSourcePreview(j.sources,FullChatModelScan.ids(j.answer),j.links,!AnalystBackgroundService.SEARCH.equals(j.kind));
         revealResults();
+        return false;
     }
     /** The same bounded source navigator is used in all three analyst modes. */
     private void appendSourcePreview(java.util.List<DeepChatContext.Source> sources,java.util.Set<Long> cited,
