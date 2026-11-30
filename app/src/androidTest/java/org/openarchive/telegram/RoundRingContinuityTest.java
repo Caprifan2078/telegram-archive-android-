@@ -44,7 +44,7 @@ public class RoundRingContinuityTest {
                 View panel=(View)field(a,"floatingPanel");
                 View tile=(View)field(a,"inlineHolder");
                 RoundSeekRing seek=tile==null?null:ring(tile);
-                ready.set(p!=null&&p.isPlaying()&&strip.isShown()&&(panel!=null)==floating&&seek!=null&&seek.isShown());
+                ready.set(Boolean.TRUE.equals(field(a,"roundDecoderPrepared"))&&p!=null&&p.isPlaying()&&strip.isShown()&&(panel!=null)==floating&&seek!=null&&seek.isShown());
             }catch(IllegalStateException preparing){}catch(Exception e){throw new AssertionError(e);}});
             if(!ready.get())SystemClock.sleep(150);
         }
@@ -103,7 +103,7 @@ public class RoundRingContinuityTest {
                         View strip=(View)field(a,"playerStrip");
                         MessageDb.Attachment playing=(MessageDb.Attachment)field(a,"playingAttachment");
                         android.media.MediaPlayer p=(android.media.MediaPlayer)field(a,"player");
-                        retained.set(strip.isShown()&&playing!=null&&"short-round.mp4".equals(playing.path)&&p!=null&&p.isPlaying());
+                        retained.set(Boolean.TRUE.equals(field(a,"roundDecoderPrepared"))&&strip.isShown()&&playing!=null&&"short-round.mp4".equals(playing.path)&&p!=null&&p.isPlaying());
                     }catch(IllegalStateException preparing){}catch(Exception e){throw new AssertionError(e);}});
                     if(!retained.get())SystemClock.sleep(150);
                 }
