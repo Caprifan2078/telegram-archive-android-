@@ -26,7 +26,7 @@ class DocumentFolder {
     };
     static final int MAX_DIRECTORY_ENTRIES=8192;
     private final Map<String,Entry> recentEntries=new LinkedHashMap<String,Entry>(64,0.75f,true){
-        @Override protected boolean removeEldestEntry(Map.Entry<String,Entry> e){return size()>4096;}
+        @Override protected boolean removeEldestEntry(Map.Entry<String,DocumentFolder.Entry> e){return size()>4096;}
     };
     private Entry scanFor(String parent,String name,Map<String,Entry> bounded){
         Uri uri=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parent);
