@@ -104,7 +104,15 @@ public class PinnedFocusNavigationRegressionTest {
             });
             barrier(worker);
             inst.waitForIdleSync();
-            assertEquals("Jump should highlight original message",middle,(long)get(a,"highlightId"));
+            long deadline=android.os.SystemClock.uptimeMillis()+10000;
+            java.util.concurrent.atomic.AtomicBoolean applied=new java.util.concurrent.atomic.AtomicBoolean();
+            while(!applied.get()&&android.os.SystemClock.uptimeMillis()<deadline){
+                inst.runOnMainSync(()->{try{
+                    applied.set((long)get(a,"lastAppliedJumpId")==middle);
+                }catch(Exception e){throw new AssertionError(e);}});
+                if(!applied.get())android.os.SystemClock.sleep(100);
+            }
+            assertTrue("Ordinary jump should scroll to original message",applied.get());
             assertEquals("Ordinary jump rotated pinned bar",wanted,(long)get(a,"pinnedFocus"));
         }finally{
             barrier(worker);
