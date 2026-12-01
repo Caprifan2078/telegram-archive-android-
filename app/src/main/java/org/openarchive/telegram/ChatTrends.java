@@ -211,11 +211,12 @@ final class ChatTrends {
             all.add(time,body);person.add(time,body);
             // A 'session' is an approximate activity burst separated by >=6h of silence;
             // not a directed reply or a claim about who initiated the relationship.
-            if(time!=null&&time.clock!=null&& !"системное сообщение".equals(senderKey)){
-                if(previous==null||Duration.between(previous,time.clock).toMinutes()>=360){
+            if(!"системное сообщение".equals(senderKey)){
+                if(time==null||time.clock==null||"неизвестный отправитель".equals(senderKey)){previous=null;return;}
+                if(previous==null||time.clock.isBefore(previous)||Duration.between(previous,time.clock).toMinutes()>=360){
                     all.sessionsStarted++;person.sessionsStarted++;
                 }
-                if(previous==null||!time.clock.isBefore(previous))previous=time.clock;
+                previous=time.clock;
             }
         }
         Snapshot snapshot(){
