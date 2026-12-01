@@ -24,6 +24,29 @@ class DocumentFolder {
     private final Map<String,Map<String,Entry>> lookupCache = new LinkedHashMap<String,Map<String,Entry>>(4,0.75f,true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,Map<String,DocumentFolder.Entry>> e) { return size()>3; }
     };
+    static final int MAX_DIRECTORY_ENTRIES=8192;
+    private final Map<String,Entry> recentEntries=new LinkedHashMap<String,Entry>(64,0.75f,true){
+        @Override protected boolean removeEldestEntry(Map.Entry<String,DocumentFolder.Entry> e){return size()>4096;}
+    };
+    private Entry scanFor(String parent,String name,Map<String,Entry> bounded){
+        Uri uri=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parent);
+        String[] columns={DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE};
+        Entry result=null;
+        try(Cursor c=resolver.query(uri,columns,null,null,null)){
+            if(c!=null)while(c.moveToNext()){
+                String display=c.getString(1);
+                boolean wanted=name.equals(display);
+                if(wanted||bounded!=null&&bounded.size()<MAX_DIRECTORY_ENTRIES){
+                    Entry e=new Entry(c.getString(0),display,c.getString(2));
+                    if(wanted)result=e;
+                    if(bounded!=null&&bounded.size()<MAX_DIRECTORY_ENTRIES)bounded.put(display,e);
+                }
+                if(result!=null&&(bounded==null||bounded.size()>=MAX_DIRECTORY_ENTRIES))break;
+            }
+        }
+        return result;
+    }
     DocumentFolder(ContentResolver r,Uri uri) {
         resolver=r; tree=uri; localRoot=null;rootId=DocumentsContract.getTreeDocumentId(uri);
         folderIds.put("",rootId);
@@ -56,7 +79,7 @@ class DocumentFolder {
     }
     /** Resolve relative export path on demand; reject directory traversal and external URLs. */
     Uri resolve(String relative) {
-        if(relative==null||relative.isEmpty())return null;
+        if(relative==null||relative.isEmpty()||relative.length()>8192)return null;
         // Split URL decorations before decoding: %23 and %3F can belong to filenames.
         String s;
         try{s=Uri.decode(relative.split("[?#]",2)[0]).replace('\\','/');}
@@ -64,6 +87,7 @@ class DocumentFolder {
         while(s.startsWith("./"))s=s.substring(2);
         if(s.isEmpty()||s.startsWith("/")||s.contains(":")||s.indexOf(0)>=0)return null;
         String[] segments=s.split("/",-1);
+        if(segments.length>65)return null;
         for(String part:segments)if(part.isEmpty()||part.equals(".")||part.equals(".."))return null;
         if(localRoot!=null){try{java.io.File file=new java.io.File(localRoot,s);String base=localRoot.getCanonicalPath()+java.io.File.separator;if(file.isFile()&&file.getCanonicalPath().startsWith(base))return Uri.fromFile(file);}catch(Exception ignored){}return null;}
         String parent=rootId; String prefix="";
@@ -77,18 +101,30 @@ class DocumentFolder {
                 if(cached!=null){parent=cached;continue;}
             }
             Entry match;
+            synchronized(recentEntries){match=recentEntries.get(parent+"\u0000"+part);}
+            if(match==null){
             // Never hold the cache lock while waiting for a provider cursor.
             Map<String,Entry> matches;
             synchronized(lookupCache){matches=lookupCache.get(parent);}
             if(matches==null) {
+                // For huge directories keep only a bounded index. Stream the cursor
+                // directly rather than retaining both an ArrayList and a HashMap.
                 Map<String,Entry> loaded=new HashMap<>();
-                for(Entry e:children(parent))loaded.put(e.name,e);
+                match=scanFor(parent,part,loaded);
                 synchronized(lookupCache){
                     matches=lookupCache.get(parent);
                     if(matches==null){matches=loaded;lookupCache.put(parent,loaded);}
                 }
+            }else{
+                synchronized(lookupCache){match=matches.get(part);}
+                if(match==null&&matches.size()>=MAX_DIRECTORY_ENTRIES){
+                    match=scanFor(parent,part,null);
+                }
             }
-            match=matches.get(part);
+            if(match!=null){
+                synchronized(recentEntries){recentEntries.put(parent+"\u0000"+part,match);}
+            }
+            }
             if(match==null)return null;
             if(folder) {
                 if(!DocumentsContract.Document.MIME_TYPE_DIR.equals(match.mime))return null;
