@@ -130,13 +130,21 @@ final class ChatAnalytics {
                 switchCount,switchCount==0?0.0:switchSeconds/(60.0*switchCount));
         }
         private List<WordCount> rank(boolean excludeCommon){
-            ArrayList<WordCount> ordered=new ArrayList<>();
+            // Retain only the 20 best entries, using the same stable tie order.
+            Comparator<Map.Entry<String,Long>> best=(a,b)->{
+                int n=Long.compare(b.getValue(),a.getValue());
+                return n!=0?n:a.getKey().compareTo(b.getKey());
+            };
+            java.util.PriorityQueue<Map.Entry<String,Long>> heap=new java.util.PriorityQueue<>(20,best.reversed());
             for(Map.Entry<String,Long> e:vocabulary.entrySet()){
                 if(excludeCommon&&COMMON.contains(e.getKey()))continue;
-                ordered.add(new WordCount(e.getKey(),e.getValue()));
+                if(heap.size()<20)heap.add(e);
+                else if(best.compare(e,heap.peek())<0){heap.poll();heap.add(e);}
             }
-            ordered.sort((a,b)->{int n=Long.compare(b.count,a.count);return n!=0?n:a.word.compareTo(b.word);});
-            if(ordered.size()>20)ordered.subList(20,ordered.size()).clear();
+            ArrayList<Map.Entry<String,Long>> entries=new ArrayList<>(heap);
+            entries.sort(best);
+            ArrayList<WordCount> ordered=new ArrayList<>(entries.size());
+            for(Map.Entry<String,Long> e:entries)ordered.add(new WordCount(e.getKey(),e.getValue()));
             return ordered;
         }
     }
