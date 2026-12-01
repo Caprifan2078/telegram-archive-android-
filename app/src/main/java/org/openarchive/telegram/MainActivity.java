@@ -164,7 +164,7 @@ public class MainActivity extends Activity {
     private ChatAnalytics.Snapshot lastAnalytics;
     private MediaPlayer player;private String playingPath="";private TextureView activeTexture;
     private int playbackGeneration=0;
-    private Runnable progressUpdater;private MessageDb.Attachment playingAttachment;private LinearLayout playerStrip;private TextView playerText;private Button playerPause;private FrameLayout inlineHolder;private int floatingStart=0;
+    private Runnable progressUpdater,playbackPrepareTimeout;private MessageDb.Attachment playingAttachment;private LinearLayout playerStrip;private TextView playerText;private Button playerPause;private FrameLayout inlineHolder;private int floatingStart=0;
     private RoundControls activeRound;
     private TextView activeAudioButton;
     private static final class RoundControls {
@@ -4614,11 +4614,22 @@ public class MainActivity extends Activity {
         video.setVideoURI(uri);
         video.requestFocus();
     }
+    private void clearPlaybackPrepareTimeout(){
+        if(playbackPrepareTimeout!=null){handler.removeCallbacks(playbackPrepareTimeout);playbackPrepareTimeout=null;}
+    }
+    private void armPlaybackPrepareTimeout(int generation,Runnable failure){
+        clearPlaybackPrepareTimeout();
+        playbackPrepareTimeout=()->{if(generation==playbackGeneration&&!isDestroyed()&&!isFinishing())failure.run();};
+        handler.postDelayed(playbackPrepareTimeout,15000);
+    }
     private void stopPlayback(){
+        clearPlaybackPrepareTimeout();
         ++playbackGeneration; // invalidate any unresolved media callbacks from the previous tab
         if(progressUpdater!=null){handler.removeCallbacks(progressUpdater);progressUpdater=null;}
         if(playerStrip!=null)playerStrip.setVisibility(View.GONE);
-        inlineHolder=null;playingAttachment=null;activeAudioButton=null;
+        inlineHolder=null;playingAttachment=null;
+        if(activeAudioButton!=null)activeAudioButton.setText("▶");
+        activeAudioButton=null;
         if(player!=null){
             try{player.stop();}catch(Exception ignored){}
             try{player.release();}catch(Exception ignored){}
@@ -4658,6 +4669,10 @@ public class MainActivity extends Activity {
         inlineHolder=holder;
         RoundControls controls=holder.getTag() instanceof RoundControls?(RoundControls)holder.getTag():null;
         if(controls!=null)activeRound=controls;
+        armPlaybackPrepareTimeout(generation,()->{
+            stopPlayback();poster.setVisibility(View.VISIBLE);overlay.setText("▶ Повторить");overlay.setTextSize(16);overlay.setVisibility(View.VISIBLE);
+            toast("Видео долго открывается. Нажми для повтора или открой полноэкранный плеер.");
+        });
         resolveMedia(path,uri->{
             if(generation!=playbackGeneration||!holder.isAttachedToWindow()||isFinishing())return;
             playingPath=path;
@@ -4678,6 +4693,7 @@ public class MainActivity extends Activity {
                         p.setDataSource(MainActivity.this,uri);p.setLooping(true);
                         p.setOnPreparedListener(mp->{
                             if(mp!=player)return;
+                            clearPlaybackPrepareTimeout();
                             Matrix transform=new Matrix();
                             float vw=Math.max(1,mp.getVideoWidth()),vh=Math.max(1,mp.getVideoHeight());
                             float scale=Math.max(w/vw,h/vh);
@@ -4793,12 +4809,17 @@ public class MainActivity extends Activity {
             }catch(Exception ignored){}
             return;
         }
-        stopPlayback();final int request=playbackGeneration;resolveMedia(path,uri->{
+        stopPlayback();final int request=playbackGeneration;
+        armPlaybackPrepareTimeout(request,()->{
+            stopPlayback();play.setText("▶");timer.setText("Долгое открытие · повтори");
+            toast("Аудио долго открывается. Нажми ▶ для повтора.");
+        });
+        resolveMedia(path,uri->{
             if(request!=playbackGeneration||isFinishing()||isDestroyed()||!play.isAttachedToWindow())return;
             try{
                 MediaPlayer p=new MediaPlayer();player=p;playingPath=path;activeAudioButton=play;
                 p.setDataSource(this,uri);
-                p.setOnPreparedListener(mp->{if(mp!=player)return;mp.start();play.setText("❚❚");
+                p.setOnPreparedListener(mp->{if(mp!=player)return;clearPlaybackPrepareTimeout();mp.start();play.setText("❚❚");
                     if(playerPause!=null)playerPause.setText("⏸");
                     progressUpdater=new Runnable(){@Override public void run(){
                         if(mp!=player)return;
