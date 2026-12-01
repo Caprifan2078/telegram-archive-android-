@@ -19,12 +19,12 @@ public final class MediaTranscriptActivity extends Activity {
     private final AtomicBoolean cancel=new AtomicBoolean();
     private static final AtomicBoolean ENGINE_BUSY=new AtomicBoolean();
     private ViewerPalette palette;
-    private Button modelButton,languageButton,download,recognize,stop,save,analyst,copy;
+    private Button modelButton,languageButton,download,recognize,stop,save,analyst,copy,edit;
     private TextView status,result,resultHeading;
     private LinearLayout settingsPanel,actionPanel;
     private Button settingsToggle;
     private ProgressBar taskProgress;
-    private boolean settingsOpen, saving;
+    private boolean settingsOpen, saving, manuallyEdited;
     private String resultModel="",resultLanguage="";
     private String archive,kind,path,language="ru",transcript="";
     private long message,attachment;
@@ -98,6 +98,8 @@ public final class MediaTranscriptActivity extends Activity {
         actionPanel=new LinearLayout(this);actionPanel.setOrientation(LinearLayout.VERTICAL);body.addView(actionPanel);
         analyst=button("Сделать конспект");actionPanel.addView(analyst);
         ViewerUi.styleButton(analyst,palette.chip,palette.accent,palette.light);
+        edit=button("Уточнить текст");actionPanel.addView(edit);
+        edit.setOnClickListener(v->editTranscript());
         LinearLayout secondary=new LinearLayout(this);secondary.setOrientation(LinearLayout.HORIZONTAL);actionPanel.addView(secondary);
         copy=button("Копировать");secondary.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
         save=button("В заметки");secondary.addView(save,new LinearLayout.LayoutParams(0,-2,1));
@@ -138,9 +140,9 @@ public final class MediaTranscriptActivity extends Activity {
         boolean hasText=!transcript.isEmpty(),ready=!busy&&hasText;
         int visibility=hasText?android.view.View.VISIBLE:android.view.View.GONE;
         resultHeading.setVisibility(visibility);result.setVisibility(visibility);
-        resultHeading.setText("Расшифровка · "+resultModel+" · "+resultLanguage+" · проверь по оригиналу");
+        resultHeading.setText((manuallyEdited?"Исправлено вручную":"Автоматическая расшифровка")+" · "+resultModel+" · "+resultLanguage+" · проверь по оригиналу");
         actionPanel.setVisibility(visibility);
-        for(Button b:new Button[]{copy,save,analyst})b.setEnabled(ready);
+        for(Button b:new Button[]{copy,save,analyst,edit})b.setEnabled(ready);
         save.setText(saved?"Сохранено":"В заметки");save.setEnabled(ready&&!saved);
     }
     private void confirmDownload(boolean thenRecognize){
@@ -190,7 +192,8 @@ public final class MediaTranscriptActivity extends Activity {
                         status.setText(transcript.isEmpty()?"Речь не распознана.":"Речь не распознана. Предыдущий текст сохранён.");
                     }else{
                         saved=saved&&transcript.equals(replacement)&&selected.key.equals(resultModel)&&selectedLanguage.equals(resultLanguage);
-                        transcript=replacement;resultModel=selected.key;resultLanguage=selectedLanguage;
+                        if(manuallyEdited)saved=false;
+                        transcript=replacement;resultModel=selected.key;resultLanguage=selectedLanguage;manuallyEdited=false;
                         result.setText(transcript);status.setText("Автоматическая расшифровка готова.");
                     }
                 }else status.setText("Модель установлена, SHA-256 совпал.");
@@ -198,9 +201,27 @@ public final class MediaTranscriptActivity extends Activity {
             });
         });
     }
+    private void editTranscript(){
+        if(busy||transcript.isEmpty())return;
+        EditText editor=new EditText(this);
+        ViewerUi.styleInput(editor,palette);
+        editor.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        editor.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(TranscriptSummary.MAX_CHARS)});
+        editor.setMinLines(4);editor.setMaxLines(12);editor.setGravity(android.view.Gravity.TOP|android.view.Gravity.START);
+        editor.setText(transcript);
+        new FontDialog.Builder(this).setTitle("Уточнить расшифровку").setView(editor)
+            .setNegativeButton("Отмена",null).setPositiveButton("Применить",(d,n)->{
+                String corrected=editor.getText().toString().trim();
+                if(corrected.isEmpty()){status.setText("Пустой текст не заменяет расшифровку.");return;}
+                if(!corrected.equals(transcript)){
+                    transcript=corrected;manuallyEdited=true;saved=false;result.setText(transcript);
+                    status.setText("Исправления применены. Оригинальная аудиозапись не изменена.");refresh();
+                }
+            }).show();
+    }
     private void saveNote(){
         if(busy||saved||transcript.isEmpty())return;
-        final String text="Автоматическая расшифровка (не оригинальная цитата) · сообщение #"+message+" · вложение #"+attachment+"\n\n"+transcript;
+        final String text=(manuallyEdited?"Расшифровка с ручными исправлениями":"Автоматическая расшифровка")+" (не оригинальная цитата) · сообщение #"+message+" · вложение #"+attachment+" · "+resultModel+" · "+resultLanguage+"\n\n"+transcript;
         busy=true;saving=true;cancel.set(false);refresh();
         worker.execute(()->{
             long id=-1;
