@@ -18,7 +18,9 @@ class DocumentFolder {
     private final Uri tree;
     private final java.io.File localRoot;
     private final String rootId;
-    private final Map<String,String> folderIds = new HashMap<>();
+    private final Map<String,String> folderIds = new LinkedHashMap<String,String>(32,0.75f,true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String,String> e) { return size()>256; }
+    };
     private final Map<String,Map<String,Entry>> lookupCache = new LinkedHashMap<String,Map<String,Entry>>(4,0.75f,true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,Map<String,DocumentFolder.Entry>> e) { return size()>3; }
     };
@@ -53,23 +55,20 @@ class DocumentFolder {
         try{return n.isEmpty()?1:Integer.parseInt(n);}catch(Exception e){return Integer.MAX_VALUE;}
     }
     /** Resolve relative export path on demand; reject directory traversal and external URLs. */
-    Uri resolve(String relative) {
+    synchronized Uri resolve(String relative) {
         if(relative==null||relative.isEmpty())return null;
-        // Remove raw URL query and fragment delimiters BEFORE percent decoding.
-        // Encoded filename characters %23 and %3F are not delimiters.
-        String raw=relative.replace('\\','/');
-        int query=raw.indexOf('?'),fragment=raw.indexOf('#'),end=raw.length();
-        if(query>=0)end=Math.min(end,query);
-        if(fragment>=0)end=Math.min(end,fragment);
-        String s=Uri.decode(raw.substring(0,end));
+        // Split URL decorations before decoding: %23 and %3F can belong to filenames.
+        String s;
+        try{s=Uri.decode(relative.split("[?#]",2)[0]).replace('\\','/');}
+        catch(IllegalArgumentException e){return null;}
         while(s.startsWith("./"))s=s.substring(2);
-        if(s.startsWith("/") || s.contains(":") || s.startsWith("//"))return null;
+        if(s.isEmpty()||s.startsWith("/")||s.contains(":")||s.indexOf(0)>=0)return null;
+        String[] segments=s.split("/",-1);
+        for(String part:segments)if(part.isEmpty()||part.equals(".")||part.equals(".."))return null;
         if(localRoot!=null){try{java.io.File file=new java.io.File(localRoot,s);String base=localRoot.getCanonicalPath()+java.io.File.separator;if(file.isFile()&&file.getCanonicalPath().startsWith(base))return Uri.fromFile(file);}catch(Exception ignored){}return null;}
-        String[] segments=s.split("/");
         String parent=rootId; String prefix="";
         for(int i=0;i<segments.length;i++) {
             String part=segments[i];
-            if(part.isEmpty() || part.equals(".") || part.equals(".."))return null;
             boolean folder=i<segments.length-1;
             if(folder) {
                 prefix+=(prefix.isEmpty()?"":"/")+part;
@@ -88,7 +87,7 @@ class DocumentFolder {
             if(folder) {
                 if(!DocumentsContract.Document.MIME_TYPE_DIR.equals(match.mime))return null;
                 parent=match.id;folderIds.put(prefix,parent);
-            } else return uriFor(match.id);
+            } else return DocumentsContract.Document.MIME_TYPE_DIR.equals(match.mime)?null:uriFor(match.id);
         }
         return null;
     }
