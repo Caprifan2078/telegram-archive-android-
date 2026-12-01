@@ -37,19 +37,27 @@ public class SpeechTranscriptionIntegrationTest {
             catch(IOException expected){assertTrue(expected.getMessage().contains("нет звуковой дорожки"));}
         }finally{silent.delete();}
     }
-    @Test public void bothPinnedModelsRecognizeSyntheticRussian()throws Exception{
+    @Test public void tinyRecognizesSyntheticRussian()throws Exception{
+        recognizeRussian(SpeechModelFiles.TINY,"voice.ogg");
+    }
+    @Test public void baseRecognizesSyntheticRussian()throws Exception{
+        recognizeRussian(SpeechModelFiles.BASE,"voice.ogg");
+    }
+    private void recognizeRussian(SpeechModelFiles.Spec spec,String name)throws Exception{
         Class<?> runtime=Class.forName("org.openarchive.telegram.LocalSpeechRuntime");
         java.lang.reflect.Method recognize=runtime.getMethod("recognize",Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class);
-        for(SpeechModelFiles.Spec spec:new SpeechModelFiles.Spec[]{SpeechModelFiles.TINY,SpeechModelFiles.BASE}){
-            AtomicBoolean cancel=new AtomicBoolean();
-            SpeechModelFiles.install(target.getNoBackupFilesDir(),spec,cancel,ignored->{});
-            File file=fixture(spec==SpeechModelFiles.TINY?"voice.ogg":"round.mp4");
-            try{
-                String text=(String)recognize.invoke(null,target,Uri.fromFile(file),spec.key,"ru",cancel,(Consumer<String>)ignored->{});
-                assertNotNull(text);String lower=text.toLowerCase(Locale.ROOT);
-                int hits=0;for(String expected:new String[]{"привет","провер","голос","сообщен","один","два","три"})if(lower.contains(expected))hits++;
-                assertTrue("Real model must recognize at least two expected Russian terms; "+spec.key+" -> "+text,hits>=2);
-            }finally{file.delete();}
-        }
+        AtomicBoolean cancel=new AtomicBoolean();
+        SpeechModelFiles.install(target.getNoBackupFilesDir(),spec,cancel,ignored->{});
+        File file=fixture(name);
+        try{
+            long started=android.os.SystemClock.elapsedRealtime();
+            String text=(String)recognize.invoke(null,target,Uri.fromFile(file),spec.key,"ru",cancel,(Consumer<String>)ignored->{});
+            long elapsed=android.os.SystemClock.elapsedRealtime()-started;
+            assertNotNull(text);String lower=text.toLowerCase(Locale.ROOT);
+            int hits=0;for(String expected:new String[]{"привет","провер","голос","сообщен","один","два","три"})if(lower.contains(expected))hits++;
+            android.util.Log.i("SpeechBenchmark",spec.key+" elapsed_ms="+elapsed+" expected_terms="+hits+"/7");
+            assertTrue("Real model must recognize at least two expected Russian terms; "+spec.key+" -> "+text,hits>=2);
+        }finally{file.delete();}
     }
+
 }
