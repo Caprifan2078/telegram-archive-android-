@@ -50,7 +50,8 @@ public final class MediaTranscriptActivity extends Activity {
             if(source==null||message<=0||attachment<=0||!getDatabasePath(DeepChatContext.dbName(archive)).isFile()){finish();return;}
         }catch(IllegalArgumentException invalid){finish();return;}
         android.content.SharedPreferences prefs=getSharedPreferences("speech_settings",MODE_PRIVATE);
-        spec="tiny".equals(prefs.getString("model","base"))?SpeechModelFiles.TINY:SpeechModelFiles.BASE;
+        String preferred=prefs.getString("model","base");
+        spec="gigaam".equals(preferred)?SpeechModelFiles.GIGA:"tiny".equals(preferred)?SpeechModelFiles.TINY:SpeechModelFiles.BASE;
         language="auto".equals(prefs.getString("language","ru"))?"auto":"ru";
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(14),dp(12),dp(14),dp(20));body.setBackgroundColor(palette.background);
@@ -75,8 +76,8 @@ public final class MediaTranscriptActivity extends Activity {
         languageButton=button(language.equals("ru")?"Язык: русский":"Язык: автоматически");settingsPanel.addView(languageButton);
         settingsPanel.addView(text("Модели скачиваются отдельно. Слова на границах аудиоблоков могут теряться.",13));
         modelButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Модель распознавания")
-            .setSingleChoiceItems(new String[]{"Tiny INT8 · быстрее · ~104 МБ","Base INT8 · качественнее · ~161 МБ"},spec==SpeechModelFiles.TINY?0:1,(d,n)->{
-                spec=n==0?SpeechModelFiles.TINY:SpeechModelFiles.BASE;
+            .setSingleChoiceItems(new String[]{"Whisper Tiny · ~104 МБ","Whisper Base · ~161 МБ","GigaAM v3 · русский · ~170 МБ · эксперимент"},spec==SpeechModelFiles.TINY?0:spec==SpeechModelFiles.BASE?1:2,(d,n)->{
+                spec=n==0?SpeechModelFiles.TINY:n==1?SpeechModelFiles.BASE:SpeechModelFiles.GIGA;
                 prefs.edit().putString("model",spec.key).apply();d.dismiss();refresh();
             }).setNegativeButton("Отмена",null).show());
         languageButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Язык речи")
@@ -147,7 +148,8 @@ public final class MediaTranscriptActivity extends Activity {
     private void refresh(){
         boolean available=runtimeAvailable();
         modelButton.setText(spec.label+(SpeechModelFiles.present(getNoBackupFilesDir(),spec)?" · установлен":" · не скачан"));
-        modelButton.setEnabled(!busy);languageButton.setEnabled(!busy);
+        modelButton.setEnabled(!busy);languageButton.setEnabled(!busy&&spec!=SpeechModelFiles.GIGA);
+        languageButton.setText(spec==SpeechModelFiles.GIGA?"Язык: русский (GigaAM)":language.equals("ru")?"Язык: русский":"Язык: автоматически");
         settingsToggle.setText("Настройки · "+spec.key+" · "+("ru".equals(language)?"RU":"авто")+(settingsOpen?"  ▾":"  ›"));
         settingsPanel.setVisibility(settingsOpen?android.view.View.VISIBLE:android.view.View.GONE);
         download.setEnabled(!busy&&available);recognize.setEnabled(!busy&&available);
@@ -171,7 +173,7 @@ public final class MediaTranscriptActivity extends Activity {
     private void runTask(boolean install,boolean transcribe){
         if(busy||closed||!runtimeAvailable())return;
         if(!ENGINE_BUSY.compareAndSet(false,true)){status.setText("Предыдущая операция ещё завершается.");return;}
-        final SpeechModelFiles.Spec selected=spec;final String selectedLanguage=language;
+        final SpeechModelFiles.Spec selected=spec;final String selectedLanguage=selected==SpeechModelFiles.GIGA?"ru":language;
         busy=true;cancel.set(false);status.setText(install?"Проверяю модель…":"Проверяю файлы и декодирую звук…");refresh();
         // Keep the last successful result until a replacement has succeeded.
         // Cancellation, model failure, or silence must not destroy useful text.
@@ -188,7 +190,7 @@ public final class MediaTranscriptActivity extends Activity {
                     }
                     ActivityManager am=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
                     ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
-                    if(am!=null){am.getMemoryInfo(info);long minimum=selected==SpeechModelFiles.BASE?750L:500L;
+                    if(am!=null){am.getMemoryInfo(info);long minimum=selected==SpeechModelFiles.GIGA?1100L:selected==SpeechModelFiles.BASE?750L:500L;
                         if(info.lowMemory||info.availMem<minimum*1024*1024)throw new IOException("Недостаточно свободной памяти; закрой другие приложения или выбери Tiny");}
                     output=(String)Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class)
                         .invoke(null,this,source,selected.key,selectedLanguage,cancel,progress);
