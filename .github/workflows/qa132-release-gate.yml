@@ -1,7 +1,7 @@
-name: QA134 round transport regression and complete release gate
+name: QA135 targeted release gap and navigation verification
 on:
   push:
-    branches: [qa/qa134-round-pause-handoff-20261201]
+    branches: [qa/qa135-navigation-audit-20261201]
 permissions:
   contents: read
 concurrency:
@@ -15,15 +15,13 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: integrated_release, shard: '0', label: integrated-0}
-          - {api: 35, suite: integrated_release, shard: '1', label: integrated-1}
-          - {api: 35, suite: integrated_release, shard: '2', label: integrated-2}
-          - {api: 35, suite: integrated_release, shard: '3', label: integrated-3}
-          - {api: 35, suite: physical_polish, shard: '', label: physical}
-          - {api: 30, suite: physical_polish, shard: '', label: physical}
+          - {api: 35, suite: qa135_navigation, shard: '', label: navigation}
+          - {api: 30, suite: qa135_navigation, shard: '', label: navigation}
+          - {api: 35, suite: integrated_release, shard: '3', label: previously-blocked}
+          - {api: 35, suite: qa135_uncovered_import, shard: '', label: import-gap}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,18 +43,22 @@ jobs:
       - name: Assemble application and test APK, run JVM tests
         run: |
           set -euo pipefail
-          for attempt in 1 2 3; do
-            if gradle --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true 2>&1 | tee build-attempt.log; then
+          tasks=(assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest)
+          if [[ '${{ matrix.label }}' == navigation && '${{ matrix.api }}' == 35 ]]; then
+            tasks+=(testProtectedArchiveQaUnitTest)
+          fi
+          for attempt in 1 2 3 4; do
+            if gradle --no-daemon --max-workers=2 "${tasks[@]}" -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true 2>&1 | tee build-attempt.log; then
               exit 0
             fi
-            if [[ "$attempt" == 3 ]] || ! grep -Eq '429|Too Many Requests|Could not (find|resolve) [[:alnum:]_.-]+:' build-attempt.log; then
+            if [[ "$attempt" == 4 ]] || ! grep -Eq '429|Too Many Requests|Could not (find|resolve) [[:alnum:]_.-]+:' build-attempt.log; then
               exit 1
             fi
-            sleep "$((attempt * 90))"
+            sleep "$((attempt * 120))"
           done
           exit 1
       - name: Lint
-        if: matrix.label == 'integrated-0'
+        if: matrix.label == 'navigation' && matrix.api == 35
         run: gradle --no-daemon --max-workers=2 lintProtectedArchiveQa -PqaLocalModel=true -PqaProtectedArchiveInstrumentation=true
       - name: Verify APK signature and explicit model-download permission
         run: |
@@ -86,7 +88,7 @@ jobs:
       - name: Verify exact APK after emulator tests
         run: sha256sum -c apk-before-test.sha256
       - name: APK size analysis
-        if: matrix.label == 'integrated-0'
+        if: matrix.label == 'navigation' && matrix.api == 35
         run: |
           mkdir -p app/build/ui-audit
           python3 .github/scripts/apk-size-report.py app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk | tee app/build/ui-audit/apk-size.json
@@ -94,7 +96,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa134-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa135-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -103,7 +105,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa134-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa135-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/

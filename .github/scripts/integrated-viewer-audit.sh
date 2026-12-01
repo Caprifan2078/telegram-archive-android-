@@ -22,6 +22,8 @@ case "$suite" in
   media_export) classes=(ExportMediaFilenameRegressionTest MediaSaveIntegrationTest MediaAssetsRegressionTest MediaClassifierTest MediaGridResponsiveAndroidTest MediaTabsIsolationTest MissingMediaPlaybackRegressionTest OpusSeekDiagnosticTest TgsRenderingIntegrationTest) ;;
   chat_storage) classes=(CollectionsDatabaseTest CustomizationGroupTest MultiConversationRegistryRegressionTest QaTrashRestoreRegressionTest QuoteSavedStoreIntegrationTest TelegramReplyIntegrationTest) ;;
   migrations) classes=(ConversationPeriodsMigrationTest LocalProfileMigrationTest RelationshipsMigrationTest SchemaCollisionMigrationTest) ;;
+  qa135_navigation) classes=(PinnedFocusNavigationRegressionTest) ;;
+  qa135_uncovered_import) classes=(ArchiveImportPathRegressionTest EncryptedZipCodecProbeTest External7ZipRegressionTest) ;;
   reading) classes=(SmoothChatSeekRegressionTest PinnedFocusNavigationRegressionTest Qa01ChatListSizeTest Qa01ReadingPositionTest Qa01TwoChatsTest Qa02MissingAnchorTest Qa02ReadingPositionIsolationTest Qa02ReadingProgressIsolationTest) ;;
   ui_legacy) classes=(InterfaceFunctionRegressionTest SavedWorkspaceRegressionTest Qa00HelpLifecycleTest Qa00MediaFilterTest Qa00NavigationCoreTest Qa00RotationLifecycleTest QaUiChatNavigationRegressionTest ReadableUiTest UiSmokeTest) ;;
   history_export) classes=(ConversationPdfExporterTest GroupTimelineReadOnlyRegressionTest GroupTimelineScreenRegressionTest) ;;

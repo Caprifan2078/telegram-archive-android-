@@ -104,7 +104,15 @@ public class PinnedFocusNavigationRegressionTest {
             });
             barrier(worker);
             inst.waitForIdleSync();
-            assertEquals("Jump should highlight original message",middle,(long)get(a,"highlightId"));
+            long deadline=android.os.SystemClock.uptimeMillis()+10000;
+            java.util.concurrent.atomic.AtomicBoolean applied=new java.util.concurrent.atomic.AtomicBoolean();
+            while(!applied.get()&&android.os.SystemClock.uptimeMillis()<deadline){
+                inst.runOnMainSync(()->{try{
+                    applied.set((long)get(a,"lastAppliedJumpId")==middle);
+                }catch(Exception e){throw new AssertionError(e);}});
+                if(!applied.get())android.os.SystemClock.sleep(100);
+            }
+            assertTrue("Ordinary jump should scroll to original message",applied.get());
             assertEquals("Ordinary jump rotated pinned bar",wanted,(long)get(a,"pinnedFocus"));
         }finally{
             barrier(worker);
@@ -251,7 +259,36 @@ public class PinnedFocusNavigationRegressionTest {
             }catch(Exception e){throw new AssertionError(e);}});
             barrier(worker);inst.waitForIdleSync();barrier(worker);inst.waitForIdleSync();barrier(worker);inst.waitForIdleSync();
             assertEquals("chat",get(a,"screen"));assertEquals("analytics",get(a,"returnScreen"));
-            assertEquals("First message on the exact day",wanted,(long)get(a,"highlightId"));
+            // The navigation acknowledgement must survive temporary highlight expiry,
+            // including the emulator's disabled animation setting.
+            long deadline=android.os.SystemClock.uptimeMillis()+10000;
+            java.util.concurrent.atomic.AtomicBoolean applied=new java.util.concurrent.atomic.AtomicBoolean();
+            while(!applied.get()&&android.os.SystemClock.uptimeMillis()<deadline){
+                inst.runOnMainSync(()->{try{
+                    applied.set((long)get(a,"lastAppliedJumpId")==wanted);
+                }catch(Exception e){throw new AssertionError(e);}});
+                if(!applied.get())android.os.SystemClock.sleep(100);
+            }
+            assertTrue("First message on the exact day must receive an applied scroll",applied.get());
+            inst.runOnMainSync(()->{try{
+                java.util.Map<?,?> rows=(java.util.Map<?,?>)get(a,"renderedMessageViews");
+                android.view.View row=(android.view.View)rows.get(wanted);
+                assertNotNull("Exact calendar target must be rendered",row);
+                android.graphics.Rect visible=new android.graphics.Rect();
+                assertTrue("Calendar target must be visible",row.getGlobalVisibleRect(visible)&&!visible.isEmpty());
+            }catch(Exception e){throw new AssertionError(e);}});
+            // Verify that the highlight does not leave a permanent colored row.
+            deadline=android.os.SystemClock.uptimeMillis()+6000;
+            java.util.concurrent.atomic.AtomicBoolean cleared=new java.util.concurrent.atomic.AtomicBoolean();
+            while(!cleared.get()&&android.os.SystemClock.uptimeMillis()<deadline){
+                inst.runOnMainSync(()->{try{
+                    java.util.Map<?,?> rows=(java.util.Map<?,?>)get(a,"renderedMessageViews");
+                    android.view.View row=(android.view.View)rows.get(wanted);
+                    cleared.set(row!=null&&row.getBackground()==null&&(long)get(a,"highlightId")==-1);
+                }catch(Exception e){throw new AssertionError(e);}});
+                if(!cleared.get())android.os.SystemClock.sleep(100);
+            }
+            assertTrue("Temporary navigation row highlight must clear",cleared.get());
             inst.runOnMainSync(()->{try{
                 Method back=MainActivity.class.getDeclaredMethod("restoreReturn");back.setAccessible(true);back.invoke(a);
             }catch(Exception e){throw new AssertionError(e);}});
