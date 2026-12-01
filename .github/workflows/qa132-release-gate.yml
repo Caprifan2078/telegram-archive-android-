@@ -1,7 +1,7 @@
-name: QA140 speech integrity and transcript workspace gate
+name: QA141 inline transcript persistence and Russian ASR candidate
 on:
   push:
-    branches: [qa/qa140-transcript-workspace-20261201]
+    branches: [qa/qa141-inline-transcripts-20261201]
 permissions:
   contents: read
 concurrency:
@@ -15,9 +15,9 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: qa137_speech, shard: '', label: speech}
-          - {api: 35, suite: qa140_workspace, shard: '', label: workspace}
-          - {api: 30, suite: qa140_workspace, shard: '', label: workspace}
+          - {api: 35, suite: qa141_giga, shard: '', label: speech}
+          - {api: 35, suite: qa141_inline, shard: '', label: inline}
+          - {api: 30, suite: qa141_inline, shard: '', label: inline}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -100,7 +100,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa140-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa141-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -109,7 +109,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa140-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa141-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
