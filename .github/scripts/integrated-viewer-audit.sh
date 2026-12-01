@@ -22,6 +22,8 @@ case "$suite" in
   media_export) classes=(ExportMediaFilenameRegressionTest MediaSaveIntegrationTest MediaAssetsRegressionTest MediaClassifierTest MediaGridResponsiveAndroidTest MediaTabsIsolationTest MissingMediaPlaybackRegressionTest OpusSeekDiagnosticTest TgsRenderingIntegrationTest) ;;
   chat_storage) classes=(CollectionsDatabaseTest CustomizationGroupTest MultiConversationRegistryRegressionTest QaTrashRestoreRegressionTest QuoteSavedStoreIntegrationTest TelegramReplyIntegrationTest) ;;
   migrations) classes=(ConversationPeriodsMigrationTest LocalProfileMigrationTest RelationshipsMigrationTest SchemaCollisionMigrationTest) ;;
+  qa137_speech) classes=(SpeechTranscriptionIntegrationTest) ;;
+  qa137_media_polish) classes=(RoundRingContinuityTest FloatingRoundLifecycleRegressionTest FloatingRoundReattachRegressionTest ChatVisualConsistencyRegressionTest VoiceSeekUiRegressionTest Qa00MediaLifecycleTest UiChromeOverlapRegressionTest PinnedFocusNavigationRegressionTest) ;;
   qa136_media_polish) classes=(RoundRingContinuityTest FloatingRoundLifecycleRegressionTest FloatingRoundReattachRegressionTest ChatVisualConsistencyRegressionTest VoiceSeekUiRegressionTest Qa00MediaLifecycleTest UiChromeOverlapRegressionTest) ;;
   qa135_navigation) classes=(PinnedFocusNavigationRegressionTest) ;;
   qa135_uncovered_import) classes=(ArchiveImportPathRegressionTest EncryptedZipCodecProbeTest External7ZipRegressionTest) ;;
@@ -99,9 +101,9 @@ if [[ ",$selector," == *,org.openarchive.telegram.QaVisualAuditScreenshotsTest,*
   fi
 fi
 if [[ ",$selector," == *,org.openarchive.telegram.RoundRingContinuityTest,* ]]; then
-  for name in round-ring-inline round-ring-floating; do
+  for name in round-ring-inline round-ring-floating round-home-transport; do
     adb pull "/sdcard/Download/$name.png" "app/build/ui-audit/$name.png" || true
-    if [[ ! -s "app/build/ui-audit/$name.png" && "$result" == 0 ]]; then
+    if [[ ! -s "app/build/ui-audit/$name.png" && "$result" == 0 && ( "$name" != round-home-transport || "$suite" == qa137_media_polish ) ]]; then
       echo "Missing actual round screenshot: $name" >&2
       result=4
     fi
