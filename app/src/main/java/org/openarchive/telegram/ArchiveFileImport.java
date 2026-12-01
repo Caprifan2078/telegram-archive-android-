@@ -19,12 +19,26 @@ final class ArchiveFileImport {
     private static final int MAX_FILES=200000;
     static final class Budget {
         long total; int count;
+        private final File destination;
+        private long nextSpaceCheck;
+        Budget(){this(null);}
+        Budget(File destination){this.destination=destination;}
+        private void checkSpace(long bytes)throws IOException{
+            if(destination==null)return;
+            long available=destination.getUsableSpace();
+            // Preserve a small reserve for database publication and ordinary app writes.
+            if(available<64L*1024*1024+bytes)throw new IOException("Недостаточно свободного места для импорта");
+        }
         void next(String name) throws IOException{
             if(++count>MAX_FILES)throw new IOException("Слишком много файлов в архиве");
             if(name.length()>1500)throw new IOException("Очень длинное имя файла в архиве");
+            int depth=0;for(int i=0;i<name.length();i++)if(name.charAt(i)=='/'||name.charAt(i)=='\\')depth++;
+            if(depth>64)throw new IOException("Слишком глубокий каталог архива");
         }
         void add(long count,long fileBytes) throws IOException{
             if(fileBytes>MAX_ENTRY||total>MAX_TOTAL-count)throw new IOException("Лимит безопасной распаковки превышен");
+            if(count<0||fileBytes<0)throw new IOException("Некорректный размер данных");
+            if(total>=nextSpaceCheck){checkSpace(count);nextSpaceCheck=total+4L*1024*1024;}
             total+=count;
         }
     }
@@ -37,7 +51,7 @@ final class ArchiveFileImport {
         if(root.exists())throw new IOException("Папка архива уже существует");
         if(!root.mkdirs())throw new IOException("Не удалось создать папку для распаковки");
         try{
-            Budget budget=new Budget();
+            Budget budget=new Budget(root);
             if("zip".equalsIgnoreCase(suffix)){
                 if(password!=null&&password.length>0)extractZipWithPassword(ctx,uri,root,password,budget,progress);
                 else extractZip(ctx,uri,root,budget,progress);
@@ -78,7 +92,10 @@ final class ArchiveFileImport {
                     String name=entry.getName();
                     budget.next(name==null?"":name);
                     BackupEntryPolicy.requireSafe(name,entry.isDirectory());
-                    if(entry.isDirectory()){zip.closeEntry();continue;}
+                    if(entry.isDirectory()){
+                        if(entry.getSize()>0||zip.read()!=-1)throw new IOException("ZIP-каталог содержит данные");
+                        zip.closeEntry();continue;
+                    }
                     File file=safeFile(root,name);
                     if(entry.getSize()>MAX_ENTRY)throw new IOException("Слишком большой файл в ZIP");
                     File parent=file.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException("Не удалось создать каталог ZIP");
@@ -110,7 +127,10 @@ final class ArchiveFileImport {
                     String name=entry.getFileName();
                     budget.next(name==null?"":name);
                     BackupEntryPolicy.requireSafe(name,entry.isDirectory());
-                    if(entry.isDirectory())continue;
+                    if(entry.isDirectory()){
+                        if(zip.read()!=-1)throw new IOException("ZIP-каталог содержит данные");
+                        continue;
+                    }
                     File target=safeFile(root,name);
                     File parent=target.getParentFile();
                     if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException("Не создана папка ZIP");
@@ -141,7 +161,10 @@ final class ArchiveFileImport {
                 while((entry=archive.getNextEntry())!=null){
                     String name=entry.getName();budget.next(name==null?"":name);
                     BackupEntryPolicy.requireSafe(name,entry.isDirectory());
-                    if(entry.isDirectory())continue;
+                    if(entry.isDirectory()){
+                        if(entry.getSize()>0)throw new IOException("7z-каталог содержит данные");
+                        continue;
+                    }
                     if(entry.getSize()>MAX_ENTRY)throw new IOException("7z содержит слишком большой файл");
                     File target=safeFile(root,name);
                     File parent=target.getParentFile();
@@ -171,6 +194,9 @@ final class ArchiveFileImport {
                 while((n=source.read(buffer))!=-1){
                     archiveBytes+=n;
                     if(archiveBytes>MAX_TOTAL)throw new IOException("Слишком большой исходный RAR");
+                    if(archiveBytes-n==0||(archiveBytes-n)/(4L*1024*1024)!=archiveBytes/(4L*1024*1024)){
+                        if(compressed.getUsableSpace()<64L*1024*1024+n)throw new IOException("Недостаточно места для временного RAR");
+                    }
                     out.write(buffer,0,n);
                 }
             }
@@ -215,7 +241,8 @@ final class ArchiveFileImport {
     }
     static void deleteTree(File file){
         if(file==null)return;
-        if(file.isDirectory()){File[] children=file.listFiles();if(children!=null)for(File c:children)deleteTree(c);}
+        // Never follow symbolic links during rollback, even if a private directory was modified.
+        if(!java.nio.file.Files.isSymbolicLink(file.toPath())&&file.isDirectory()){File[] children=file.listFiles();if(children!=null)for(File c:children)deleteTree(c);}
         file.delete();
     }
 }
