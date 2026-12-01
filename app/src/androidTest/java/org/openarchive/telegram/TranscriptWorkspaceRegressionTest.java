@@ -49,7 +49,9 @@ public class TranscriptWorkspaceRegressionTest {
             archive.stageAttachment(sql,id,"voice/synthetic.ogg","voice");
             archive.publishStaged(sql);
         }finally{archive.close();}
-        File dummy=File.createTempFile("qa140-ui-", ".ogg",target.getCacheDir());
+        File testDir=new File(target.getFilesDir(),"telegram_imports");
+        assertTrue(testDir.isDirectory()||testDir.mkdirs());
+        File dummy=File.createTempFile("qa140-ui-", ".ogg",testDir);
         try{
             Intent launch=new Intent(target,MediaTranscriptActivity.class)
                 .setData(androidx.core.content.FileProvider.getUriForFile(target,target.getPackageName()+".files",dummy))
