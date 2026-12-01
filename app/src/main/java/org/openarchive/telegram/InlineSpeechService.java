@@ -22,7 +22,7 @@ public final class InlineSpeechService extends Service {
     private final Messenger inbound=new Messenger(new Handler(Looper.getMainLooper(),this::receive));
     @Override public IBinder onBind(Intent intent){return inbound.getBinder();}
     private boolean receive(Message msg){
-        if(msg.what==CANCEL){cancel.set(true);return true;}
+        if(msg.what==CANCEL){if(client!=null&&client.equals(msg.replyTo))cancel.set(true);return true;}
         if(msg.what!=START||msg.replyTo==null)return false;
         final Messenger destination=msg.replyTo;
         if(running){reply(destination,ERROR,"Другой файл уже распознаётся");return true;}
