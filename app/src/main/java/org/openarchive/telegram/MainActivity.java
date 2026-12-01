@@ -5000,7 +5000,12 @@ public class MainActivity extends Activity {
                 if(list.getViewTreeObserver().isAlive())list.getViewTreeObserver().removeOnPreDrawListener(this);
                 if(renderedToken!=loadToken||!renderedScreen.equals(screen))return true;
                 if(target!=null&&target.getParent()==list){
-                    scroll.scrollTo(0,Math.max(0,target.getTop()-px(120)));
+                    // A tall photo with a caption below must start near the top,
+                    // not waste 120dp above the message. Keep the entire row
+                    // visible when its measured height fits the viewport.
+                    int available=Math.max(0,scroll.getHeight()-scroll.getPaddingTop()-scroll.getPaddingBottom());
+                    int inset=Math.min(px(12),Math.max(0,available-target.getHeight()));
+                    scroll.scrollTo(0,Math.max(0,target.getTop()-inset));
                     lastAppliedJumpId=id;
                     if(targetBubble!=null)targetBubble.postDelayed(()->{
                         if(renderedToken==loadToken&&target.getParent()==list)

@@ -1,7 +1,7 @@
-name: QA137 local speech and playback navigation gate
+name: QA138 exact media source navigation
 on:
   push:
-    branches: [qa/qa137-local-speech-20261201]
+    branches: [qa/qa138-media-jump-20261201]
 permissions:
   contents: read
 concurrency:
@@ -15,9 +15,8 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: qa137_media_polish, shard: '', label: media-polish}
-          - {api: 30, suite: qa137_media_polish, shard: '', label: media-polish}
-          - {api: 35, suite: qa137_speech, shard: '', label: speech}
+          - {api: 35, suite: qa138_jump, shard: '', label: navigation}
+          - {api: 30, suite: qa138_jump, shard: '', label: navigation}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -48,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           tasks=(assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest)
-          if [[ '${{ matrix.label }}' == media-polish && '${{ matrix.api }}' == 35 ]]; then
+          if [[ '${{ matrix.label }}' == navigation && '${{ matrix.api }}' == 35 ]]; then
             tasks+=(testProtectedArchiveQaUnitTest)
           fi
           for attempt in 1 2 3 4; do
@@ -62,7 +61,7 @@ jobs:
           done
           exit 1
       - name: Lint
-        if: matrix.label == 'media-polish' && matrix.api == 35
+        if: matrix.label == 'navigation' && matrix.api == 35
         run: gradle --no-daemon --max-workers=2 lintProtectedArchiveQa -PqaLocalModel=true -PqaLocalSpeech=true -PqaProtectedArchiveInstrumentation=true
       - name: Verify APK signature and explicit model-download permission
         run: |
@@ -92,7 +91,7 @@ jobs:
       - name: Verify exact APK after emulator tests
         run: sha256sum -c apk-before-test.sha256
       - name: APK size analysis
-        if: matrix.label == 'media-polish' && matrix.api == 35
+        if: matrix.label == 'navigation' && matrix.api == 35
         run: |
           mkdir -p app/build/ui-audit
           python3 .github/scripts/apk-size-report.py app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk | tee app/build/ui-audit/apk-size.json
@@ -100,7 +99,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa137-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa138-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -109,7 +108,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa137-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa138-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
