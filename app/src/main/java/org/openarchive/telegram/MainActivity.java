@@ -2161,7 +2161,9 @@ public class MainActivity extends Activity {
                 });
             }catch(Exception error){
                 ArchiveFileImport.deleteTree(new java.io.File(new java.io.File(getFilesDir(),"telegram_imports"),key));
-                runOnUiThread(()->{importing=false;folderButton.setEnabled(true);status.setText("Ошибка архива: "+error.getMessage());});
+                // This key was randomly allocated for the unpublished import only.
+                deleteDatabase("telegram_"+key+".db");
+                runOnUiThread(()->{if(isDestroyed()||isFinishing())return;importing=false;folderButton.setEnabled(true);status.setText("Ошибка архива: "+error.getMessage());});
             }finally{if(password!=null)java.util.Arrays.fill(password,'\0');}
         });
     }

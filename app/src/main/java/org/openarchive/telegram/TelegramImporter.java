@@ -21,6 +21,15 @@ class TelegramImporter {
         List<DocumentFolder.Entry> parts=folder.htmlParts();
         if(parts.isEmpty())throw new IllegalArgumentException("Не найдены messages.html. Выбери папку с распакованным экспортом.");
         SQLiteDatabase d=helper.getWritableDatabase();helper.clearStage(d);
+        try{return importStaged(resolver,folder,helper,progress,parts,d);}
+        catch(Exception failure){
+            // A failed HTML part or rejected publication must not retain a second full index.
+            // Only staging tables are cleared; previously published messages remain intact.
+            try{helper.clearStage(d);}catch(Exception cleanup){failure.addSuppressed(cleanup);}
+            throw failure;
+        }
+    }
+    private static int importStaged(ContentResolver resolver,DocumentFolder folder,MessageDb helper,Progress progress,List<DocumentFolder.Entry> parts,SQLiteDatabase d)throws Exception{
         int saved=0,failures=0,mediaCount=0;
         String lastAuthor="";
         for(int f=0;f<parts.size();f++){
