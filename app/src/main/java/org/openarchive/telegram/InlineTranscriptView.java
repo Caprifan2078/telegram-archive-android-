@@ -68,8 +68,9 @@ final class InlineTranscriptView extends LinearLayout {
     }
     private void chooseSource(int token){
         SharedPreferences prefs=host.getSharedPreferences("speech_settings",Context.MODE_PRIVATE);
-        final String model="tiny".equals(prefs.getString("model","base"))?"tiny":"base";
-        final String language="auto".equals(prefs.getString("language","ru"))?"auto":"ru";
+        String preferred=prefs.getString("model","base");
+        final String model="gigaam".equals(preferred)?"gigaam":"tiny".equals(preferred)?"tiny":"base";
+        final String language=!"gigaam".equals(model)&&"auto".equals(prefs.getString("language","ru"))?"auto":"ru";
         SpeechModelFiles.Spec spec=SpeechModelFiles.byKey(model);
         if(SpeechModelFiles.present(host.getNoBackupFilesDir(),spec)){resolve(token,model,language,false);return;}
         busy=false;render();
