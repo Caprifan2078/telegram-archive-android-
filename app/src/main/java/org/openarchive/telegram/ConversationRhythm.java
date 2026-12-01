@@ -64,7 +64,7 @@ final class ConversationRhythm {
         private boolean many,sessionPaired;
         private String previousSender,sessionStarter;
         private LocalDateTime previous;
-        private long sessions,pairedSessions,sessionSpanSeconds,invalidClock,backwards,longestGapSeconds;
+        private long sessions,pairedSessions,sessionSpanSeconds,invalidClock,backwards,longestGapSeconds,unknownSender;
         void message(String sender,LocalDateTime clock){
             if("системное сообщение".equals(sender))return;
             if(sender==null||"неизвестный отправитель".equals(sender)){unknownSender++;boundary();return;}
