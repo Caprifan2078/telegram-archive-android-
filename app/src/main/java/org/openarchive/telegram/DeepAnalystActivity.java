@@ -26,6 +26,9 @@ public final class DeepAnalystActivity extends Activity {
     private TextView stageCaption;
     private boolean activityVisible;
     private Uri visionUri;
+    private String speechTranscript;
+    private long speechMessage=-1,speechAttachment=-1;
+    private Button speechSummaryAction;
     private boolean visionVideo;
     private long visionMessage=-1;
     private Button visionAction;
@@ -82,6 +85,11 @@ public final class DeepAnalystActivity extends Activity {
         archive=getIntent().getStringExtra("archive");
         try{if(!getDatabasePath(DeepChatContext.dbName(archive)).isFile()){finish();return;}}catch(IllegalArgumentException bad){finish();return;}
         compareArchive=getIntent().getStringExtra("compare_archive");
+        speechTranscript=getIntent().getStringExtra("speech_transcript");
+        speechMessage=getIntent().getLongExtra("speech_message",-1);
+        speechAttachment=getIntent().getLongExtra("speech_attachment",-1);
+        if(speechMessage<=0||speechAttachment<=0||speechTranscript==null||speechTranscript.length()>TranscriptSummary.MAX_CHARS||speechTranscript.trim().isEmpty())
+            speechTranscript=null;
         String selectedMedia=getIntent().getStringExtra("vision_uri");
         if(selectedMedia!=null){visionUri=Uri.parse(selectedMedia);visionVideo=getIntent().getBooleanExtra("vision_video",false);visionMessage=getIntent().getLongExtra("vision_message",-1);}
         relationships=getIntent().getBooleanExtra("relationships",false)&&compareArchive==null;
@@ -101,6 +109,14 @@ public final class DeepAnalystActivity extends Activity {
         panel.setPadding(dp(16),dp(10),dp(16),dp(24));panel.setBackgroundColor(palette.background);pageScroll.addView(panel);setContentView(pageScroll);
         TextView title=text(relationships?"Взаимоотношения":compareArchive==null?"Глубокий анализ":"Сравнение двух переписок",22);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setPadding(0,dp(4),0,dp(4));if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);panel.addView(title);
         panel.addView(text(relationships?"Поступки, взаимность, забота и конфликты. Выводы только по сообщениям, не оценка личности.":compareArchive==null?"Локальный ИИ · быстрый вопрос или полный проход. Ответы могут ошибаться.":"Локальный ИИ · отдельные выборки А и Б. Сравнение по цитатам, не полный проход.",14));
+        if(speechTranscript!=null){
+            panel.addView(text("Получена автоматическая расшифровка сообщения #"+speechMessage+" · "+speechTranscript.length()+" знаков. Это не проверенная цитата.",14));
+            speechSummaryAction=button("Составить конспект расшифровки");panel.addView(speechSummaryAction);
+            speechSummaryAction.setOnClickListener(v->summarizeSpeech());
+            Button showTranscript=button("Показать исходную расшифровку");panel.addView(showTranscript);
+            showTranscript.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Автоматическая расшифровка")
+                .setMessage(speechTranscript).setPositiveButton("Закрыть",null).show());
+        }
         status=text("",13);
         archiveScope=text("Считаю объём текста…",12);archiveScope.setTextColor(palette.muted);
         modelCard=new LinearLayout(this);modelCard.setOrientation(LinearLayout.VERTICAL);
@@ -343,6 +359,7 @@ public final class DeepAnalystActivity extends Activity {
         download.setEnabled(runtime&&!busy&&selectedModel<AnalystModelCatalog.CUSTOM&&checkSelfPermission(android.Manifest.permission.INTERNET)==android.content.pm.PackageManager.PERMISSION_GRANTED);
         scan.setEnabled(!busy);full.setEnabled(runtime&&!busy&&compareArchive==null&&(autoModel||present));stop.setEnabled(busy);
         if(visionAction!=null){visionAction.setVisibility(runtime?android.view.View.VISIBLE:android.view.View.GONE);visionAction.setEnabled(runtime&&!busy&&!AnalystBackgroundService.running());}
+        if(speechSummaryAction!=null)speechSummaryAction.setEnabled(runtime&&!busy&&!AnalystBackgroundService.running());
         modelCheck.setVisibility(runtime&&present?android.view.View.VISIBLE:android.view.View.GONE);modelCheck.setEnabled(runtime&&present&&!busy);
         modelOptions.setVisibility(model.exists()?android.view.View.VISIBLE:android.view.View.GONE);
         modelMaintenance.setVisibility(model.exists()&&modelOptionsOpen?android.view.View.VISIBLE:android.view.View.GONE);
@@ -962,6 +979,47 @@ public final class DeepAnalystActivity extends Activity {
             }catch(Exception failure){runOnUiThread(()->{
                 if(stopped.get())return;busy=false;refresh();
                 status.setText(taskCancel.get()?"Операция отменена.":"Не удалось подобрать сообщения.");
+            });}
+        });
+    }
+    private void summarizeSpeech(){
+        if(speechTranscript==null||busy||AnalystBackgroundService.running())return;
+        applyAutomatic(false);refresh();
+        if(!runtimeAvailable()||!canStartModel()){status.setText("Для конспекта нужна подходящая установленная модель анализа.");return;}
+        final int index=selectedModel;final File selected=model;
+        final java.util.List<String> fragments=TranscriptSummary.split(speechTranscript,AnalystModelCatalog.shortContext(index)?480:1400);
+        if(!MODEL_BUSY.compareAndSet(false,true)){status.setText("Предыдущий запрос ещё завершается.");return;}
+        busy("Готовлю конспект по "+fragments.size()+" фрагментам…");
+        speechSummaryAction.setEnabled(false);results.removeAllViews();
+        submitModelTask(()->{
+            try{
+                verifyModelForRun(index,selected);
+                java.lang.reflect.Method generate=Class.forName("org.openarchive.telegram.LocalLlmRuntime").getMethod("generate",String.class,String.class,AtomicBoolean.class);
+                StringBuilder answer=new StringBuilder();int missing=0;
+                for(int i=0;i<fragments.size();i++){
+                    if(taskCancel.get()||stopped.get())throw new IOException("Cancelled");
+                    final int part=i+1;
+                    runOnUiThread(()->{if(!stopped.get()&&!taskCancel.get())status.setText("Конспект: "+part+"/"+fragments.size());});
+                    String value=(String)generate.invoke(null,selected.getAbsolutePath(),TranscriptSummary.prompt(fragments.get(i),part,fragments.size()),taskCancel);
+                    if(taskCancel.get())throw new IOException("Cancelled");
+                    if(value==null||value.trim().isEmpty()){missing++;value="Модель не вернула текст.";}
+                    if(value.length()>1600){value=DeepChatContext.clip(value,1600)+" [вывод сокращён]";}
+                    if(answer.length()>0)answer.append("\n\n");
+                    answer.append("Фрагмент ").append(part).append("\n").append(value);
+                }
+                final String notes=answer.toString();final int failed=missing;
+                runOnUiThread(()->{
+                    if(stopped.get())return;busy=false;refresh();
+                    if(taskCancel.get()){status.setText("Операция отменена.");return;}
+                    results.addView(text("Конспект расшифровки · по фрагментам",18));
+                    results.addView(text("Источник: сообщение #"+speechMessage+" · вложение #"+speechAttachment+". Обработано "+fragments.size()+" фрагментов; пустых ответов: "+failed+". Это вывод ИИ, не оригинальная цитата.",13));
+                    TextView output=text(notes,15);output.setTextIsSelectable(true);results.addView(output);
+                    Button origin=button("Открыть исходное сообщение");results.addView(origin);
+                    origin.setOnClickListener(v->{setResult(RESULT_OK,new Intent().putExtra("archive",archive).putExtra("message",speechMessage));finish();});
+                    revealResults();
+                });
+            }catch(Exception|LinkageError|OutOfMemoryError error){runOnUiThread(()->{
+                if(!stopped.get()){busy=false;refresh();status.setText(modelFailure(error,"Не удалось составить конспект расшифровки."));}
             });}
         });
     }

@@ -167,7 +167,22 @@ public class RoundRingContinuityTest {
                     assertEquals(1.5f,((android.media.MediaPlayer)field(a1,"player")).getPlaybackParams().getSpeed(),0.01f);
                 }catch(Exception e){throw new AssertionError(e);}});
                 device.executeShellCommand("screencap -p /sdcard/Download/round-home-transport.png");
-                UiObject2 original=device.wait(Until.findObject(By.text("QA ring chat")),5000);assertNotNull(original);original.click();
+                scenario.onActivity(a1->{try{
+                    View floating=(View)field(a1,"floatingPanel"),host=(View)field(a1,"scrollHost");
+                    Rect bubbleBounds=new Rect(),chatBounds=new Rect();
+                    assertTrue(floating.getGlobalVisibleRect(bubbleBounds));
+                    assertTrue(host.getGlobalVisibleRect(chatBounds));
+                    assertFalse("Home round must not overlap any chat-list click targets",Rect.intersects(bubbleBounds,chatBounds));
+                }catch(Exception e){throw new AssertionError(e);}});
+                UiObject2 original=device.findObject(By.text("QA ring chat"));
+                for(int attempt=0;original==null&&attempt<8;attempt++){
+                    UiObject2 homeScroll=device.wait(Until.findObject(By.clazz("android.widget.ScrollView")),5000);
+                    assertNotNull(homeScroll);Rect b=homeScroll.getVisibleBounds();
+                    device.swipe(b.centerX(),b.bottom-25,b.centerX(),b.top+25,20);
+                    original=device.wait(Until.findObject(By.text("QA ring chat")),1000);
+                }
+                assertNotNull("Originating chat must remain reachable above dock",original);original.click();
+                assertNotNull("Chat click must navigate rather than toggle round",device.wait(Until.findObject(By.text("Медиа — по названию чата")),15000));
                 awaitTransport(scenario,true);
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED);
                 scenario.onActivity(a1->{try{

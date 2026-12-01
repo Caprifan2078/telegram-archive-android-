@@ -1,7 +1,7 @@
-name: QA136 Telegram photo and playback polish
+name: QA137 local speech and playback navigation gate
 on:
   push:
-    branches: [qa/qa136-telegram-media-polish-20261201]
+    branches: [qa/qa137-local-speech-20261201]
 permissions:
   contents: read
 concurrency:
@@ -15,11 +15,12 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: qa136_media_polish, shard: '', label: media-polish}
-          - {api: 30, suite: qa136_media_polish, shard: '', label: media-polish}
+          - {api: 35, suite: qa137_media_polish, shard: '', label: media-polish}
+          - {api: 30, suite: qa137_media_polish, shard: '', label: media-polish}
+          - {api: 35, suite: qa137_speech, shard: '', label: speech}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,6 +39,11 @@ jobs:
         run: |
           bash .github/scripts/generate-zip-codec-probe.sh
           bash .github/scripts/generate-external-7zip.sh
+      - name: Fetch and verify optional native speech runtime
+        run: bash .github/scripts/fetch-speech-runtime.sh
+      - name: Generate synthetic Russian speech fixtures
+        if: matrix.label == 'speech'
+        run: bash .github/scripts/generate-speech-fixtures.sh
       - name: Assemble application and test APK, run JVM tests
         run: |
           set -euo pipefail
@@ -46,7 +52,7 @@ jobs:
             tasks+=(testProtectedArchiveQaUnitTest)
           fi
           for attempt in 1 2 3 4; do
-            if gradle --no-daemon --max-workers=2 "${tasks[@]}" -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true 2>&1 | tee build-attempt.log; then
+            if gradle --no-daemon --max-workers=2 "${tasks[@]}" -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -PqaLocalSpeech=true 2>&1 | tee build-attempt.log; then
               exit 0
             fi
             if [[ "$attempt" == 4 ]] || ! grep -Eq '429|Too Many Requests|Could not (find|resolve) [[:alnum:]_.-]+:' build-attempt.log; then
@@ -57,14 +63,14 @@ jobs:
           exit 1
       - name: Lint
         if: matrix.label == 'media-polish' && matrix.api == 35
-        run: gradle --no-daemon --max-workers=2 lintProtectedArchiveQa -PqaLocalModel=true -PqaProtectedArchiveInstrumentation=true
+        run: gradle --no-daemon --max-workers=2 lintProtectedArchiveQa -PqaLocalModel=true -PqaLocalSpeech=true -PqaProtectedArchiveInstrumentation=true
       - name: Verify APK signature and explicit model-download permission
         run: |
           set -euo pipefail
           apk=app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" | grep -q 'android.permission.INTERNET'
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='org.openarchive.telegram.qa.analyst20261126'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='org.openarchive.telegram.qa.speech20261201'"
           sha256sum "$apk" > apk-before-test.sha256
       - name: KVM
         run: |
@@ -82,7 +88,7 @@ jobs:
           disk-size: 16384M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: AUDIT_SHARD='${{ matrix.shard }}' ANALYST_QA_PACKAGE=org.openarchive.telegram.qa.analyst20261126 ORG_GRADLE_PROJECT_qaLocalModel=true bash .github/scripts/integrated-viewer-audit.sh ${{ matrix.suite }}
+          script: AUDIT_SHARD='${{ matrix.shard }}' ANALYST_QA_PACKAGE=org.openarchive.telegram.qa.speech20261201 ORG_GRADLE_PROJECT_qaLocalModel=true ORG_GRADLE_PROJECT_qaLocalSpeech=true bash .github/scripts/integrated-viewer-audit.sh ${{ matrix.suite }}
       - name: Verify exact APK after emulator tests
         run: sha256sum -c apk-before-test.sha256
       - name: APK size analysis
@@ -94,7 +100,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa136-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa137-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -103,7 +109,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa136-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa137-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/

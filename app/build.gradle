@@ -221,7 +221,7 @@ android {
     buildTypes {
         protectedArchiveQa {
             initWith compactQa
-            applicationIdSuffix (project.findProperty('qaVerifiedHandoff') == 'true' ? '.polish20261127' : (project.findProperty('qaUnifiedHandoff') == 'true' ? '.unified20261127' : (project.findProperty('qaLocalModel') == 'true' ? '.analyst20261126' : '.premium20261126')))
+            applicationIdSuffix (project.findProperty('qaVerifiedHandoff') == 'true' ? '.polish20261127' : (project.findProperty('qaUnifiedHandoff') == 'true' ? '.unified20261127' : (project.findProperty('qaLocalSpeech') == 'true' ? '.speech20261201' : (project.findProperty('qaLocalModel') == 'true' ? '.analyst20261126' : '.premium20261126'))))
             if (project.findProperty('qaVerifiedHandoff') == 'true') { versionNameSuffix '-polish-20261127' }
             else if (project.findProperty('qaUnifiedHandoff') == 'true') { versionNameSuffix '-unified-20261127' }
             signingConfig signingConfigs.debug
@@ -259,4 +259,16 @@ if (project.findProperty('qaLocalModel') == 'true') {
     android.sourceSets.main.java.srcDir 'src/localModel/java'
     android.sourceSets.main.manifest.srcFile 'src/localModel/AndroidManifest.xml'
     dependencies { implementation 'com.google.ai.edge.litertlm:litertlm-android:0.18.0' }
+}
+
+// Separate opt-in: the verified speech runtime is packaged only in speech-enabled QA.
+if (project.findProperty('qaLocalSpeech') == 'true') {
+    if (project.findProperty('qaLocalModel') != 'true') throw new GradleException('Speech requires qaLocalModel=true')
+    def sherpa = file('libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar')
+    if (!sherpa.isFile()) throw new GradleException('Fetch and verify Sherpa AAR via .github/scripts/fetch-speech-runtime.sh')
+    android.sourceSets.main.java.srcDir 'src/localSpeech/java'
+    dependencies {
+        implementation files(sherpa)
+        implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.24'
+    }
 }
