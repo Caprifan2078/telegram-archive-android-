@@ -27,6 +27,12 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Generate missing synthetic landscape video fixture
+        run: |
+          mkdir -p app/src/androidTest/assets
+          if [ ! -f app/src/androidTest/assets/video.mp4 ]; then
+            ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=25 -t 3 -c:v libx264 -pix_fmt yuv420p -g 5 -movflags +faststart app/src/androidTest/assets/video.mp4
+          fi
       - name: Host checks and optimized APK
         run: |
           python3 qa/host_tests/test_cache_trim.py
@@ -55,7 +61,7 @@ jobs:
           mkdir -p qa-output
           apk=app/build/outputs/apk/compactQa/app-compactQa.apk
           test -f "$apk"
-          cp "$apk" qa-output/TelegramArchive_0.51.apk
+          cp "$apk" qa-output/TelegramArchive_0.52.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > qa-output/apk-badging.txt
           if grep -Fq android.permission.INTERNET qa-output/apk-badging.txt; then echo 'Unexpected network permission'; exit 1; fi
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
@@ -63,9 +69,9 @@ jobs:
       - name: Upload verified QA APK
         uses: actions/upload-artifact@v4
         with:
-          name: Archive-051-QA-verified-${{ github.run_id }}
+          name: Archive-052-QA-verified-${{ github.run_id }}
           path: |
-            qa-output/TelegramArchive_0.51.apk
+            qa-output/TelegramArchive_0.52.apk
             qa-output/SHA256SUMS.txt
             qa-output/apk-badging.txt
           if-no-files-found: error
@@ -74,7 +80,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Archive-051-diagnostics-${{ github.run_id }}
+          name: Archive-052-diagnostics-${{ github.run_id }}
           path: |
             qa-output/screens/
             qa-output/emulator-tail.txt
