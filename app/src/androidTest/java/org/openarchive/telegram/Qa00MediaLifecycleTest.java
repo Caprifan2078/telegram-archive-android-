@@ -270,8 +270,27 @@ public class Qa00MediaLifecycleTest {
             assertNotNull("Old anchor overrode explicit jump",target);
             UiObject2 chatViewport=device.wait(Until.findObject(By.clazz("android.widget.ScrollView")),15000);
             assertNotNull(chatViewport);Rect bounds=chatViewport.getVisibleBounds(),pos=target.getVisibleBounds();
-            assertTrue("Jump target is not in upper half of chat viewport: "+pos,
-                !pos.isEmpty()&&pos.top>=bounds.top&&pos.top<bounds.centerY());
+            // Caption now follows the photo, as in Telegram. Check the real
+            // message row, not the caption's relative position inside tall media.
+            assertTrue("Exact photo caption must be visible: "+pos,
+                !pos.isEmpty()&&pos.top>=bounds.top&&pos.bottom<=bounds.bottom);
+            scenario.onActivity(a->{
+                try{
+                    java.lang.reflect.Field applied=MainActivity.class.getDeclaredField("lastAppliedJumpId");
+                    applied.setAccessible(true);
+                    assertEquals("Explicit source jump must win",26L,applied.getLong(a));
+                    java.lang.reflect.Field rows=MainActivity.class.getDeclaredField("renderedMessageViews");
+                    rows.setAccessible(true);
+                    android.view.View row=(android.view.View)((java.util.Map<?,?>)rows.get(a)).get(26L);
+                    assertNotNull("Exact media message row must exist",row);
+                    Rect visible=new Rect();
+                    assertTrue("Photo row must be visible",row.getGlobalVisibleRect(visible));
+                    assertTrue("Media row begins near viewport top: "+visible,
+                        visible.top>=bounds.top&&visible.top<=bounds.top+Math.round(20*a.getResources().getDisplayMetrics().density));
+                    if(row.getHeight()<=bounds.height()-Math.round(20*a.getResources().getDisplayMetrics().density))
+                        assertEquals("Entire media row fits and must be visible",row.getHeight(),visible.height());
+                }catch(Exception e){throw new AssertionError(e);}
+            });
         });
     }
 }
