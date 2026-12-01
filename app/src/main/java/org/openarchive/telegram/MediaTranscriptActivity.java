@@ -114,7 +114,7 @@ public final class MediaTranscriptActivity extends Activity {
             if(busy||transcript.isEmpty())return;
             Intent intent=new Intent(this,DeepAnalystActivity.class).putExtra("archive",archive)
                 .putExtra("speech_transcript",transcript).putExtra("speech_message",message)
-                .putExtra("speech_attachment",attachment);
+                .putExtra("speech_attachment",attachment).putExtra("speech_corrected",manuallyEdited);
             startActivityForResult(intent,119);
         });
         download.setOnClickListener(v->confirmDownload(false));
