@@ -50,6 +50,21 @@ public class RoundRingContinuityTest {
         }
         assertTrue("Actual round decoder, ring and persistent strip must be present; floating="+floating,ready.get());
     }
+    private void awaitTransport(ActivityScenario<MainActivity> scenario,boolean playing)throws Exception{
+        long deadline=SystemClock.uptimeMillis()+20000;
+        AtomicBoolean ready=new AtomicBoolean();
+        while(!ready.get()&&SystemClock.uptimeMillis()<deadline){
+            scenario.onActivity(a->{try{
+                android.media.MediaPlayer p=(android.media.MediaPlayer)field(a,"player");
+                MessageDb.Attachment attachment=(MessageDb.Attachment)field(a,"playingAttachment");
+                View strip=(View)field(a,"playerStrip");
+                ready.set(Boolean.TRUE.equals(field(a,"roundDecoderPrepared"))&&p!=null&&
+                    p.isPlaying()==playing&&attachment!=null&&"short-round.mp4".equals(attachment.path)&&strip.isShown());
+            }catch(IllegalStateException preparing){}catch(Exception e){throw new AssertionError(e);}});
+            if(!ready.get())SystemClock.sleep(150);
+        }
+        assertTrue("Prepared round with exact attachment and visible strip; playing="+playing,ready.get());
+    }
     @Test public void clockwiseRingMapsCardinalPointsAndRejectsCenter(){
         assertEquals(0,RoundSeekRing.progressAt(50,0,50,50));
         assertEquals(250,RoundSeekRing.progressAt(100,50,50,50));
@@ -110,9 +125,30 @@ public class RoundRingContinuityTest {
                 assertTrue("Same-chat rebuild must retain round and visible transport",retained.get());
                 scenario.onActivity(a->{try{
                     android.widget.Button pause=(android.widget.Button)field(a,"playerPause");pause.performClick();
-                    assertFalse(((android.media.MediaPlayer)field(a,"player")).isPlaying());
                     assertTrue(((View)field(a,"playerStrip")).isShown());
                 }catch(Exception e){throw new AssertionError(e);}});
+                awaitTransport(scenario,false);
+                scenario.onActivity(a->{try{
+                    ((android.widget.Button)field(a,"playerPause")).performClick();
+                }catch(Exception e){throw new AssertionError(e);}});
+                awaitTransport(scenario,true);
+                // Deterministically hit the race: initiate a fresh floating decoder and
+                // press pause in the same main-thread callback, before URI resolution
+                // and onPrepared can run. The old implementation discarded this tap.
+                scenario.onActivity(a->{try{
+                    MessageDb.Attachment attachment=(MessageDb.Attachment)field(a,"playingAttachment");
+                    java.lang.reflect.Method move=MainActivity.class.getDeclaredMethod("showFloatingRound",MessageDb.Attachment.class,int.class,boolean.class);
+                    move.setAccessible(true);move.invoke(a,attachment,0,true);
+                    assertNull("New decoder must not exist yet",field(a,"player"));
+                    android.widget.Button pause=(android.widget.Button)field(a,"playerPause");
+                    pause.performClick();
+                    assertEquals("Pending pause must update the visible transport","▶",pause.getText().toString());
+                }catch(Exception e){throw new AssertionError(e);}});
+                awaitTransport(scenario,false);
+                scenario.onActivity(a->{try{
+                    ((android.widget.Button)field(a,"playerPause")).performClick();
+                }catch(Exception e){throw new AssertionError(e);}});
+                awaitTransport(scenario,true);
             }
         }finally{
             SharedPreferences.Editor edit=prefs.edit();
