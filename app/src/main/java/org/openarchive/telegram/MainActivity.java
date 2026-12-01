@@ -124,7 +124,7 @@ public class MainActivity extends Activity {
     private static final String[] MEDIA_KEYS={"all","image","video","favorite","round","voice","audio","file","gif","sticker"};
     private static final String[] MEDIA_LABELS={"Всё","Фото","Видео","Избранное","Кружки","Голосовые","Музыка","Файлы","GIF","Стикеры"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private final MediaWorkQueue mediaWorker=new MediaWorkQueue(2,()->loadToken);
+    private final MediaWorkQueue mediaWorker=new MediaWorkQueue(2,()->this.loadToken);
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable deferredReadingSave=this::saveReadingProgress;
     // Scroll events can arrive 60-120 times/sec. Coalesce geometry lookups and
@@ -4615,6 +4615,9 @@ public class MainActivity extends Activity {
     }
     /** TextureView lets Android crop video to a true circle while the SeekBar remains outside it. */
     private void startInlineRound(String path,FrameLayout holder,ImageView poster,TextView overlay){
+        startInlineRound(path,holder,poster,overlay,0);
+    }
+    private void startInlineRound(String path,FrameLayout holder,ImageView poster,TextView overlay,int resumeMs){
         // A repeated Telegram MP4 path does not identify a specific message.
         // Only tapping the active tile toggles the current decoder.
         if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,path,inlineHolder,holder)){
@@ -4659,6 +4662,10 @@ public class MainActivity extends Activity {
                             // Keep the thumbnail above black/empty video surfaces until
                             // TextureView receives its first updated frame.
                             poster.bringToFront();overlay.bringToFront();
+                            if(resumeMs>0){
+                                int target=Math.min(resumeMs,Math.max(0,mp.getDuration()-1));
+                                try{mp.seekTo((long)target,MediaPlayer.SEEK_CLOSEST);}catch(RuntimeException unsupported){mp.seekTo(target);}
+                            }
                             mp.start();
                             if(playerPause!=null)playerPause.setText("⏸");
                             diagnose[0]=new Runnable(){
@@ -5092,7 +5099,10 @@ public class MainActivity extends Activity {
     }
     /** Always register the media AFTER startInlineRound, because it resets the previous player. */
     private void startRoundPlayback(MessageDb.Attachment attachment,FrameLayout target,ImageView poster,TextView overlay){
-        startInlineRound(attachment.path,target,poster,overlay);
+        startRoundPlayback(attachment,target,poster,overlay,0);
+    }
+    private void startRoundPlayback(MessageDb.Attachment attachment,FrameLayout target,ImageView poster,TextView overlay,int resumeMs){
+        startInlineRound(attachment.path,target,poster,overlay,resumeMs);
         playingAttachment=attachment;
         inlineHolder=target;
         if(playerStrip!=null){
@@ -5372,10 +5382,7 @@ public class MainActivity extends Activity {
             }
         });
         // Playback may resolve asynchronously; the media generation check drops stale callbacks.
-        startRoundPlayback(a,round,preview,play);
-        handler.postDelayed(()->{try{
-            if(floatingPanel==panel&&player!=null&&resume>0)player.seekTo(resume);
-        }catch(Exception ignored){}},650);
+        startRoundPlayback(a,round,preview,play,resume);
     }
 
     @Override protected void onPause(){
