@@ -4697,7 +4697,7 @@ public class MainActivity extends Activity {
         if(all.count==0)analyticsText(card,"Нет подходящих пар сообщений с известным временем.",SUB,12);
         else{
             analyticsText(card,"Типичный интервал: "+intervalMinute(all.medianMinute),FG,17);
-            analyticsText(card,"90% интервалов: до "+intervalMinute(all.p90Minute)+" · пар: "+all.count,SUB,12);
+            analyticsText(card,"90-й перцентиль: "+intervalMinute(all.p90Minute)+" · пар: "+all.count,SUB,12);
             analyticsText(card,"До 5 мин: "+fmtPct(ChatAnalytics.percent(all.within5,all.count))+"% · до 30 мин: "+
                 fmtPct(ChatAnalytics.percent(all.within30,all.count))+"% · до часа: "+
                 fmtPct(ChatAnalytics.percent(all.within60,all.count))+"%",FG,12);
@@ -4719,12 +4719,32 @@ public class MainActivity extends Activity {
                         (incoming.count==0?" · нет подходящих интервалов":" · типичный интервал до сообщения: "+intervalMinute(incoming.medianMinute)+" · пар: "+incoming.count),SUB,12);
                 }
                 analyticsText(detail,"Пары — соседние сообщения разных авторов с интервалом до 24 ч. Медиана и 90-й перцентиль округлены вниз до минутных диапазонов; проценты рассчитаны по секундам. В группе адресат неизвестен. Сессии разделены паузой от 6 ч или разрывом данных; сумма интервалов не является временем чтения или реальным временем разговора.",SUB,11);
-                if(rhythm.invalidClock>0||rhythm.backwards>0)analyticsText(detail,"Разрывы данных: без времени "+rhythm.invalidClock+" · обратный порядок "+rhythm.backwards+". Через такие разрывы интервалы не считаются.",SUB,11);
+                if(rhythm.invalidClock>0||rhythm.backwards>0||rhythm.unknownSender>0)
+                    analyticsText(detail,"Разрывы данных: без времени "+rhythm.invalidClock+" · обратный порядок "+rhythm.backwards+
+                        " · без автора "+rhythm.unknownSender+". Через такие разрывы интервалы не считаются.",SUB,11);
             }
             detail.setVisibility(open?View.VISIBLE:View.GONE);
             disclosure.setText(open?"Свернуть подробности сессий  ▴":"Сессии и подробности  ▾");
         });
         analyticsText(card,"По соседним сообщениям, не по подтверждённым ответам.",SUB,11);
+        ReplyNetwork replies=report.replies;
+        if(replies.total>0){
+            TextView actual=secondaryDisclosure("Ответы на сообщения · "+replies.resolved+" из "+replies.total+"  ▾");
+            card.addView(actual,p(-1,44));
+            LinearLayout links=column();links.setVisibility(View.GONE);card.addView(links,p(-1,-2));
+            actual.setOnClickListener(v->{
+                boolean open=links.getVisibility()!=View.VISIBLE;
+                if(open&&links.getChildCount()==0){
+                    analyticsLine(links,"Подтверждённых ссылок на оригинал",replies.resolved);
+                    analyticsLine(links,"Оригинал отсутствует или неоднозначен",replies.missing());
+                    for(ReplyNetwork.Pair pair:replies.top)analyticsText(links,
+                        (pair.sender==null?"Неизвестный":pair.sender)+" → "+(pair.target==null?"Неизвестный":pair.target)+" · "+pair.count,FG,13);
+                    analyticsText(links,"До 8 самых частых пар по исходным именам. Только импортированные ссылки Telegram, не предполагаемые адресаты и не оценка отношений.",SUB,11);
+                }
+                links.setVisibility(open?View.VISIBLE:View.GONE);
+                actual.setText(open?"Свернуть ответы  ▴":"Ответы на сообщения · "+replies.resolved+" из "+replies.total+"  ▾");
+            });
+        }
     }
     private String intervalMinute(long minute){
         if(minute<0)return "нет данных";
