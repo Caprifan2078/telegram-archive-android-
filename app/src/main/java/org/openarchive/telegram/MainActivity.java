@@ -197,6 +197,8 @@ public class MainActivity extends Activity {
     private String helpSearchAnchorArchive="";
     private String renderedReadingArchive="";
     private int analyticsReturnScroll=-1,pendingAnalyticsScroll=-1;
+    // Last applied explicit navigation, independent of the temporary highlight animation.
+    private long lastAppliedJumpId=-1;
     private long highlightId=-1;private long lastVisibleMessage=-1;private int lastVisibleTop=0;private final Map<Long,View> renderedMessageViews=new HashMap<>();private long pendingRestoreId=-1;private int pendingRestoreTop=0;private boolean restoringBackup=false;private boolean fullBackupMode=true;private char[] backupPassword=null;private String selectedBackupName="";
     private String info="";
     private boolean analyticsCommonWords=false;
@@ -3746,6 +3748,7 @@ public class MainActivity extends Activity {
     private int getLimit(){return screen.equals("media")?MEDIA_PAGE:PAGE;}
     private void setOffset(int x){switch(screen){case "media":mediaOffset=x;break;case "search":searchOffset=x;break;case "favorites":favOffset=x;break;default:chatOffset=x;}}
     private void showPage(){
+        lastAppliedJumpId=-1;
         // Every destination (cinema, chronology and combined timelines included)
         // must reset the notes' fixed bottom editor BEFORE early routing returns.
         // Otherwise switching from Saved can leave two bottom control rows stacked.
@@ -4944,8 +4947,12 @@ public class MainActivity extends Activity {
             if(renderedToken!=loadToken||!renderedScreen.equals(screen))return;
             if(target!=null){
                 scroll.scrollTo(0,Math.max(0,target.getTop()-px(120)));
+                lastAppliedJumpId=id;
                 if(targetBubble!=null){
-                    targetBubble.postDelayed(()->pulseMessage(targetBubble,color,id),190);
+                    targetBubble.postDelayed(()->{
+                        if(renderedToken==loadToken&&target.getParent()==list)
+                            pulseMessage(target,targetBubble,color,id);
+                    },190);
                 }
             }else scroll.scrollTo(0,0);
         });
@@ -4956,23 +4963,30 @@ public class MainActivity extends Activity {
             Math.round(Color.green(a)*(1-t)+Color.green(b)*t),
             Math.round(Color.blue(a)*(1-t)+Color.blue(b)*t));
     }
-    private void pulseMessage(View bubble,int background,long id){
-        if(highlightId!=id||!screen.equals("chat")||home)return;
+    private void pulseMessage(View row,View bubble,int background,long id){
+        if(highlightId!=id||!"chat".equals(screen)||home||row.getParent()!=list)return;
+        final int token=loadToken;
         android.graphics.drawable.Drawable drawable=bubble.getBackground();
-        if(!(drawable instanceof GradientDrawable))return;
-        GradientDrawable bg=(GradientDrawable)drawable;
+        final GradientDrawable bg=drawable instanceof GradientDrawable?(GradientDrawable)drawable:null;
+        final Runnable clear=()->{
+            if(token!=loadToken||row.getParent()!=list)return;
+            row.setBackground(null);
+            if(bg!=null)bg.setColors(new int[]{background,background});
+            if(highlightId==id)highlightId=-1;
+        };
         int duration=motionDuration(1750);
-        if(duration==0){bg.setColors(new int[]{background,background});highlightId=-1;return;}
-        final int start=ChatSurfacePolicy.highlight(ViewerPalette.of(themeIndex),background);final int token=loadToken;
+        // Keep a short static focus cue under reduced motion, including transparent round tiles.
+        if(duration==0||bg==null){handler.postDelayed(clear,1200);return;}
+        final int start=ChatSurfacePolicy.highlight(ViewerPalette.of(themeIndex),background);
         ValueAnimator animator=ValueAnimator.ofFloat(0f,1f);
         animator.setDuration(duration);animator.setInterpolator(new DecelerateInterpolator());
         animator.addUpdateListener(animation->{
-            if(bubble.getParent()==null||token!=loadToken)return;
+            if(row.getParent()!=list||token!=loadToken)return;
             float t=(float)animation.getAnimatedValue();
             int color=mixColors(start,background,t);bg.setColors(new int[]{color,color});
         });
         animator.start();
-        handler.postDelayed(()->{if(token==loadToken&&highlightId==id)highlightId=-1;},duration+100);
+        handler.postDelayed(clear,duration+100);
     }
     private String initial(String s){if(s==null||s.isEmpty())return "?";return s.substring(0,1).toUpperCase(Locale.ROOT);}
     private void messageActions(MessageDb.Item m){
