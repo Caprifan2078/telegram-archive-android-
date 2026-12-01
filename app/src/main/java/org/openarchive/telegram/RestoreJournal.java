@@ -83,11 +83,9 @@ final class RestoreJournal {
                     if(!check.moveToFirst()){db.setTransactionSuccessful();return;}
                 }
                 if(undo){
-                    ArrayList<String> ids=new ArrayList<>();
-                    try(Cursor c=db.rawQuery("SELECT note_id FROM restore_note_refs WHERE restore_id=?",new String[]{id})){
-                        while(c.moveToNext())ids.add(c.getString(0));
-                    }
-                    for(String noteId:ids)db.delete("saved_notes","id=?",new String[]{noteId});
+                    // Undo only the recorded notes, directly in SQLite. Avoid allocating
+                    // one Java String and issuing one DELETE per restored note.
+                    db.execSQL("DELETE FROM saved_notes WHERE id IN (SELECT note_id FROM restore_note_refs WHERE restore_id=?)",new Object[]{id});
                 }
                 db.delete("restore_note_refs","restore_id=?",new String[]{id});
                 db.setTransactionSuccessful();
