@@ -30,17 +30,17 @@ import android.widget.Toast;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** Offline, foreground-only music player. References original files without copying or altering them. */
 public final class MusicPlayerActivity extends Activity {
-    private final ExecutorService io=Executors.newSingleThreadExecutor();
+    private final MediaWorkQueue io=new MediaWorkQueue(1,()->this.serial);
     private final Handler ui=new Handler(Looper.getMainLooper());
     private static final int BG=0xff081321, TEXT=0xfff5f8ff, MUTED=0xffb7ccdf, ACCENT=0xff77d5ff;
     private static final float[] SPEEDS={0.25f,0.5f,0.75f,1f,1.25f,1.5f,2f};
     private MusicQueue queue;
-    private int position=-1,serial=0;
+    private int position=-1;
+    private volatile int serial=0;
+    private Runnable prepareTimeout;
     private float speed=1f;
     private boolean prepared=false,scrubbing=false,foreground=false;
     private MediaPlayer player;
@@ -66,7 +66,7 @@ public final class MusicPlayerActivity extends Activity {
                 refreshPlayback();
             }catch(Exception ignored){}
         }
-        if(!isFinishing())ui.postDelayed(this,400);
+        if(!isFinishing()&&!isDestroyed()&&foreground)ui.postDelayed(this,400);
     }};
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private static String time(int ms){int s=Math.max(0,ms)/1000;return String.format(Locale.ROOT,"%d:%02d",s/60,s%60);}
@@ -113,7 +113,6 @@ public final class MusicPlayerActivity extends Activity {
         if(state!=null)speed=state.getFloat("speed",1f);
         speedText.setText("Скорость · "+String.format(Locale.ROOT,"%s×",speed));
         io.execute(()->loadQueue(attachmentId));
-        ui.post(ticker);
     }
     private void buildUi(){
         android.widget.ScrollView screen=new android.widget.ScrollView(this);screen.setFillViewport(true);
@@ -193,7 +192,7 @@ public final class MusicPlayerActivity extends Activity {
             }
             MusicQueue result=new MusicQueue(before,after,anchor);
             ui.post(()->{
-                if(isFinishing())return;
+                if(isFinishing()||isDestroyed())return;
                 queue=result;
                 if(queue.selected<0){feedback("Не удалось сформировать очередь музыки");return;}
                 openTrack(queue.selected);
@@ -211,33 +210,64 @@ public final class MusicPlayerActivity extends Activity {
         clock.setText("0:00 / 0:00");seek.setEnabled(false);seek.setProgress(0);
         art.setImageDrawable(null);setCoverVisible(false);
         feedback("Открываю оригинальный аудиофайл…");updateButtons();
-        io.execute(()->{
-            Uri uri=null;String name=null,artistName=null;Bitmap cover=null;
-            try{
-                uri=source.resolve(song.path);
-                if(uri!=null){MediaMetadataRetriever reader=new MediaMetadataRetriever();
-                    try{
-                        reader.setDataSource(MusicPlayerActivity.this,uri);
-                        name=reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
-                        artistName=reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
-                        byte[] artwork=reader.getEmbeddedPicture();
-                        if(artwork!=null&&artwork.length>0&&artwork.length<=1_500_000){
-                            BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=2;
-                            cover=BitmapFactory.decodeByteArray(artwork,0,artwork.length,opts);
-                        }
-                    }finally{reader.release();}
-                }
-            }catch(Exception ignored){}
-            final Uri resolved=uri;final String metadataTitle=name,metadataArtist=artistName;final Bitmap bitmap=cover;
+        prepareTimeout=()->{
+            if(request!=serial||prepared||isFinishing()||isDestroyed())return;
+            ++serial;
+            releasePlayer();
+            feedback("Долго открывается аудио. Нажми ▶ для повтора или выбери другой трек.");
+        };
+        ui.postDelayed(prepareTimeout,15000);
+        io.executeInteractive(()->{
+            Uri uri=null;
+            try{uri=source.resolve(song.path);}catch(Exception ignored){}
+            final Uri resolved=uri;
             ui.post(()->{
                 if(isFinishing()||isDestroyed()||request!=serial)return;
-                if(metadataTitle!=null&&!metadataTitle.trim().isEmpty())title.setText(metadataTitle.trim());
-                if(metadataArtist!=null&&!metadataArtist.trim().isEmpty())artist.setText(metadataArtist.trim());
-                if(bitmap!=null){art.setImageBitmap(bitmap);setCoverVisible(true);}
-                if(resolved==null){feedback("Файл отсутствует в папке экспорта. Выбери соседний трек.");return;}
+                if(resolved==null){
+                    releasePlayer();
+                    feedback("Файл отсутствует в папке экспорта. Выбери соседний трек или повтори.");
+                    return;
+                }
+                // Playback never waits for optional tags or album art.
                 startMedia(resolved,request);
+                io.execute(request,()->loadMetadata(resolved,request));
             });
         });
+    }
+    private void loadMetadata(Uri uri,int request){
+        String name=null,artistName=null;Bitmap cover=null;
+        try{
+            MediaMetadataRetriever reader=new MediaMetadataRetriever();
+            try{
+                reader.setDataSource(MusicPlayerActivity.this,uri);
+                name=reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+                artistName=reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
+                byte[] artwork=reader.getEmbeddedPicture();
+                if(artwork!=null&&artwork.length>0&&artwork.length<=1_500_000){
+                    BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;
+                    BitmapFactory.decodeByteArray(artwork,0,artwork.length,opts);
+                    if(opts.outWidth>0&&opts.outHeight>0){
+                        opts.inSampleSize=1;
+                        while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>512)opts.inSampleSize*=2;
+                        opts.inJustDecodeBounds=false;
+                        cover=BitmapFactory.decodeByteArray(artwork,0,artwork.length,opts);
+                    }
+                }
+            }finally{reader.release();}
+        }catch(Exception ignored){}
+        final String metadataTitle=name,metadataArtist=artistName;final Bitmap bitmap=cover;
+        ui.post(()->{
+            if(isFinishing()||isDestroyed()||request!=serial){
+                if(bitmap!=null&&!bitmap.isRecycled())bitmap.recycle();
+                return;
+            }
+            if(metadataTitle!=null&&!metadataTitle.trim().isEmpty())title.setText(metadataTitle.trim());
+            if(metadataArtist!=null&&!metadataArtist.trim().isEmpty())artist.setText(metadataArtist.trim());
+            if(bitmap!=null){art.setImageBitmap(bitmap);setCoverVisible(true);}
+        });
+    }
+    private void clearPrepareTimeout(){
+        if(prepareTimeout!=null){ui.removeCallbacks(prepareTimeout);prepareTimeout=null;}
     }
     private void setCoverVisible(boolean on){View placeholder=(View)art.getTag();if(placeholder!=null)placeholder.setVisibility(on?View.GONE:View.VISIBLE);}
     private void startMedia(Uri uri,int request){
@@ -247,7 +277,7 @@ public final class MusicPlayerActivity extends Activity {
             mp.setDataSource(this,uri);
             mp.setOnPreparedListener(p->{
                 if(p!=player||request!=serial)return;
-                prepared=true;seek.setEnabled(true);
+                clearPrepareTimeout();prepared=true;seek.setEnabled(true);
                 seek.setMax(Math.max(1,p.getDuration()));
                 clock.setText("0:00 / "+time(p.getDuration()));
                 try{
@@ -269,7 +299,8 @@ public final class MusicPlayerActivity extends Activity {
         }catch(Exception e){releasePlayer();feedback("Файл не поддерживается или недоступен. Оригинал сохранён.");}
     }
     private void releasePlayer(){
-        prepared=false;
+        clearPrepareTimeout();prepared=false;
+        if(seek!=null)seek.setEnabled(false);
         if(player!=null){MediaPlayer old=player;player=null;try{old.reset();}catch(Exception ignored){}
             try{old.release();}catch(Exception ignored){}}
         if(audio!=null)audio.abandonAudioFocus(audioFocusChange);
@@ -282,7 +313,7 @@ public final class MusicPlayerActivity extends Activity {
         openTrack(p);
     }
     private void pauseOrPlay(){
-        if(player==null||!prepared)return;
+        if(player==null||!prepared){if(player==null&&prepareTimeout==null&&position>=0)openTrack(position);return;}
         try{
             if(player.isPlaying()){player.pause();feedback("Пауза");}
             else if(foreground&&(audio==null||audio.requestAudioFocus(audioFocusChange,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)){
@@ -327,5 +358,5 @@ public final class MusicPlayerActivity extends Activity {
         if(audio!=null)audio.abandonAudioFocus(audioFocusChange);
         super.onPause();
     }
-    @Override protected void onDestroy(){serial++;ui.removeCallbacks(ticker);releasePlayer();io.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){serial++;ui.removeCallbacks(ticker);releasePlayer();io.shutdown();super.onDestroy();}
 }
