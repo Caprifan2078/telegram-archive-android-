@@ -37,6 +37,9 @@ public class InlineTranscriptRegressionTest {
                 assertEquals(1,media.size());
                 MessageDb.Attachment attachment=media.get(0);
                 cacheKey=TranscriptStore.key(archive,"",attachment);
+                assertEquals(cacheKey,TranscriptStore.key(archive,"",db.attachmentsForMessage(attachment.messageId).get(0)));
+                MessageDb.Item item=new MessageDb.Item();item.id=attachment.messageId;
+                assertEquals(cacheKey,TranscriptStore.key(archive,"",db.attachmentsForMessages(java.util.Collections.singletonList(item)).get(attachment.messageId).get(0)));
                 assertNotEquals(cacheKey,TranscriptStore.key(archive+"other","",attachment));
                 assertNotEquals(cacheKey,TranscriptStore.key(archive,"local:changed",attachment));
                 try(TranscriptStore store=new TranscriptStore(target)){
