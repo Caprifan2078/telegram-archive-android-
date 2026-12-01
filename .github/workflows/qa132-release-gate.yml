@@ -1,7 +1,7 @@
-name: QA141 inline transcript persistence and Russian ASR candidate
+name: QA142 compact transcript actions and offline workspace
 on:
   push:
-    branches: [qa/qa141-inline-transcripts-20261201]
+    branches: [qa/qa142-transcript-polish-20261201]
 permissions:
   contents: read
 concurrency:
@@ -15,9 +15,8 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: qa141_giga, shard: '', label: speech}
-          - {api: 35, suite: qa141_inline, shard: '', label: inline}
-          - {api: 30, suite: qa141_inline, shard: '', label: inline}
+          - {api: 35, suite: qa142_inline, shard: '', label: inline}
+          - {api: 30, suite: qa142_inline, shard: '', label: inline}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -42,13 +41,13 @@ jobs:
       - name: Fetch and verify optional native speech runtime
         run: bash .github/scripts/fetch-speech-runtime.sh
       - name: Generate synthetic Russian speech fixtures
-        if: matrix.label == 'speech'
+        if: matrix.label == 'inline'
         run: bash .github/scripts/generate-speech-fixtures.sh
       - name: Assemble application and test APK, run JVM tests
         run: |
           set -euo pipefail
           tasks=(assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest)
-          if [[ '${{ matrix.label }}' == speech && '${{ matrix.api }}' == 35 ]]; then
+          if [[ '${{ matrix.label }}' == inline && '${{ matrix.api }}' == 35 ]]; then
             tasks+=(testProtectedArchiveQaUnitTest)
           fi
           for attempt in 1 2 3 4; do
@@ -62,7 +61,7 @@ jobs:
           done
           exit 1
       - name: Lint
-        if: matrix.label == 'speech' && matrix.api == 35
+        if: matrix.label == 'inline' && matrix.api == 35
         run: gradle --no-daemon --max-workers=2 lintProtectedArchiveQa -PqaLocalModel=true -PqaLocalSpeech=true -PqaProtectedArchiveInstrumentation=true
       - name: Verify APK signature and explicit model-download permission
         run: |
@@ -92,7 +91,7 @@ jobs:
       - name: Verify exact APK after emulator tests
         run: sha256sum -c apk-before-test.sha256
       - name: APK size analysis
-        if: matrix.label == 'speech' && matrix.api == 35
+        if: matrix.label == 'inline' && matrix.api == 35
         run: |
           mkdir -p app/build/ui-audit
           python3 .github/scripts/apk-size-report.py app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk | tee app/build/ui-audit/apk-size.json
@@ -100,7 +99,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa141-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa142-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -109,7 +108,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa141-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa142-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
