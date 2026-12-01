@@ -31,7 +31,10 @@ public class FolderHost {
  static void eq(boolean expected,boolean actual,String label){if(expected!=actual)throw new AssertionError(label+": expected "+expected+", got "+actual);}
  static class Provider extends ContentResolver {
   final Map<String,List<String[]>> rows=new HashMap<>();
+  final CountDownLatch blocked=new CountDownLatch(1),unblock=new CountDownLatch(1);
+  volatile boolean delay=false;
   public Cursor query(Uri u,String[] c,String s,String[] a,String o){
+   if(delay&&u.value.equals("d0")){blocked.countDown();try{unblock.await(10,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
    Iterator<String[]> it=rows.getOrDefault(u.value,Collections.emptyList()).iterator();
    return new Cursor(){String[] row;public boolean moveToNext(){if(!it.hasNext())return false;row=it.next();return true;}public String getString(int n){return row[n];}public void close(){}};
   }
@@ -47,6 +50,16 @@ public class FolderHost {
   String[] valid={"photos/a%23b.jpg","photos/a%3Fb.jpg","photos/a+b.jpg","photos/обычное.jpg","photos/a%25b.jpg","./photos/a%23b.jpg?cache=1#x"};
   String[] invalid={"../photos/a%23b.jpg","photos/../photos/a%23b.jpg","photos/%2e%2e/photos/a%23b.jpg","/photos/a%23b.jpg","https://x/a.jpg","photos//a%23b.jpg","photos/a%23b.jpg/","photos","photos/%00.jpg","photos/missing.jpg"};
   for(DocumentFolder f:new DocumentFolder[]{local,saf}){for(String path:valid)eq(true,f.resolve(path)!=null,path);for(String path:invalid)eq(false,f.resolve(path)!=null,path);}
+  // A slow cache miss must not block a previously cached unrelated folder.
+  ExecutorService slow=Executors.newFixedThreadPool(2);
+  p.delay=true;
+  try{
+   Future<Uri> waiting=slow.submit(()->saf.resolve("d0/x"));
+   eq(true,p.blocked.await(5,TimeUnit.SECONDS),"slow provider entered");
+   Future<Uri> cached=slow.submit(()->saf.resolve("photos/a%23b.jpg"));
+   eq(true,cached.get(2,TimeUnit.SECONDS)!=null,"cached playback bypasses slow directory");
+   p.unblock.countDown();eq(true,waiting.get(5,TimeUnit.SECONDS)!=null,"slow lookup completed");
+  }finally{p.unblock.countDown();p.delay=false;slow.shutdownNow();}
   ExecutorService pool=Executors.newFixedThreadPool(8);List<Future<?>> work=new ArrayList<>();
   for(int i=0;i<3200;i++){int n=i%320;work.add(pool.submit(()->{Uri u=saf.resolve("d"+n+"/x");eq(true,u!=null&&u.value.equals("d"+n+"/x"),"parallel lookup");}));}
   try{for(Future<?> f:work)f.get();}finally{pool.shutdownNow();}

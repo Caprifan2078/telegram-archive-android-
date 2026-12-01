@@ -55,7 +55,7 @@ class DocumentFolder {
         try{return n.isEmpty()?1:Integer.parseInt(n);}catch(Exception e){return Integer.MAX_VALUE;}
     }
     /** Resolve relative export path on demand; reject directory traversal and external URLs. */
-    synchronized Uri resolve(String relative) {
+    Uri resolve(String relative) {
         if(relative==null||relative.isEmpty())return null;
         // Split URL decorations before decoding: %23 and %3F can belong to filenames.
         String s;
@@ -72,21 +72,27 @@ class DocumentFolder {
             boolean folder=i<segments.length-1;
             if(folder) {
                 prefix+=(prefix.isEmpty()?"":"/")+part;
-                String cached=folderIds.get(prefix);
+                String cached;
+                synchronized(folderIds){cached=folderIds.get(prefix);}
                 if(cached!=null){parent=cached;continue;}
             }
             Entry match;
-            Map<String,Entry> matches=lookupCache.get(parent);
+            // Never hold the cache lock while waiting for a provider cursor.
+            Map<String,Entry> matches;
+            synchronized(lookupCache){matches=lookupCache.get(parent);}
             if(matches==null) {
-                matches=new HashMap<>();
-                for(Entry e:children(parent))matches.put(e.name,e);
-                lookupCache.put(parent,matches);
+                Map<String,Entry> loaded=new HashMap<>();
+                for(Entry e:children(parent))loaded.put(e.name,e);
+                synchronized(lookupCache){
+                    matches=lookupCache.get(parent);
+                    if(matches==null){matches=loaded;lookupCache.put(parent,loaded);}
+                }
             }
             match=matches.get(part);
             if(match==null)return null;
             if(folder) {
                 if(!DocumentsContract.Document.MIME_TYPE_DIR.equals(match.mime))return null;
-                parent=match.id;folderIds.put(prefix,parent);
+                parent=match.id;synchronized(folderIds){folderIds.put(prefix,parent);}
             } else return DocumentsContract.Document.MIME_TYPE_DIR.equals(match.mime)?null:uriFor(match.id);
         }
         return null;
