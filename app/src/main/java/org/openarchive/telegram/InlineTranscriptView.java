@@ -25,21 +25,22 @@ final class InlineTranscriptView extends LinearLayout {
     private boolean busy,expanded;
     private int generation;
     private ServiceConnection connection;
-    private Messenger remote;
+    private Messenger remote,replyChannel;
+    private boolean refreshOnReturn;
     InlineTranscriptView(Activity host,String key,Resolver resolver,Runnable advanced,int foreground,int secondary,int accent){
         super(host);this.host=host;this.key=key;this.resolver=resolver;this.advanced=advanced;
         setOrientation(VERTICAL);
         toggle=label("Аа · Расшифровать",12,accent);toggle.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         toggle.setMinHeight(dp(44));toggle.setContentDescription("Расшифровать звук локально");
         addView(toggle,new LayoutParams(-1,-2));toggle.setOnClickListener(v->clicked());
-        toggle.setOnLongClickListener(v->{if(!busy)advanced.run();return true;});
+        toggle.setOnLongClickListener(v->{if(!busy)openAdvanced();return true;});
         details=new LinearLayout(host);details.setOrientation(VERTICAL);
         details.setPadding(dp(5),0,dp(5),dp(4));addView(details,new LayoutParams(-1,-2));
         body=label("",15,foreground);body.setTextIsSelectable(true);body.setLineSpacing(dp(2),1f);
         details.addView(body,new LayoutParams(-1,-2));
         more=label("Автоматический текст · уточнить / конспект",11,secondary);
         more.setMinHeight(dp(44));more.setContentDescription("Уточнить расшифровку или сделать конспект");
-        details.addView(more,new LayoutParams(-1,-2));more.setOnClickListener(v->{if(!busy)advanced.run();});
+        details.addView(more,new LayoutParams(-1,-2));more.setOnClickListener(v->{if(!busy)openAdvanced();});
         details.setVisibility(GONE);
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -80,6 +81,7 @@ final class InlineTranscriptView extends LinearLayout {
     }
     private void resolve(int token,String model,String language,boolean install){
         toggle.setText("Открываю звук… · отмена");
+        postDelayed(()->{if(current(token)&&busy&&connection==null){generation++;fail("Не удалось открыть оригинал аудио");}},30000);
         resolver.resolve(uri->{if(current(token)&&busy)bind(token,uri,model,language,install);},
             ()->{if(current(token))fail("Оригинал аудио недоступен");});
     }
@@ -92,9 +94,10 @@ final class InlineTranscriptView extends LinearLayout {
             else if(msg.what==InlineSpeechService.ERROR){release(false);fail(value);}
             return true;
         }));
+        replyChannel=reply;
         connection=new ServiceConnection(){
             @Override public void onServiceConnected(ComponentName name,IBinder binder){
-                if(!current(token)){release(true);return;}
+                if(!current(token))return;
                 remote=new Messenger(binder);
                 Message request=Message.obtain(null,InlineSpeechService.START);
                 Bundle data=new Bundle();data.putString("key",key);data.putString("uri",uri.toString());
@@ -113,8 +116,8 @@ final class InlineTranscriptView extends LinearLayout {
         }catch(RuntimeException error){connection=null;fail("Не удалось запустить распознавание");}
     }
     private void release(boolean stop){
-        if(stop&&remote!=null)try{remote.send(Message.obtain(null,InlineSpeechService.CANCEL));}catch(RemoteException ignored){}
-        remote=null;
+        if(stop&&remote!=null)try{Message m=Message.obtain(null,InlineSpeechService.CANCEL);m.replyTo=replyChannel;remote.send(m);}catch(RemoteException ignored){}
+        remote=null;replyChannel=null;
         if(connection!=null){ServiceConnection c=connection;connection=null;try{host.unbindService(c);}catch(IllegalArgumentException ignored){}}
     }
     private void cancel(){generation++;release(true);busy=false;render();}
@@ -129,6 +132,21 @@ final class InlineTranscriptView extends LinearLayout {
         details.setVisibility(expanded&&!cached.isEmpty()?VISIBLE:GONE);
         toggle.setText(busy?"Распознаю… · отмена":cached.isEmpty()?"Аа · Расшифровать":expanded?"Аа · Скрыть текст":"Аа · Показать текст");
         toggle.setContentDescription(busy?"Отменить распознавание":cached.isEmpty()?"Расшифровать звук локально":expanded?"Скрыть расшифровку":"Показать сохранённую расшифровку");
+    }
+    private void openAdvanced(){refreshOnReturn=true;advanced.run();}
+    @Override public void onWindowFocusChanged(boolean hasFocus){
+        super.onWindowFocusChanged(hasFocus);
+        if(!hasFocus||!refreshOnReturn||busy||!isAttachedToWindow())return;
+        refreshOnReturn=false;final int token=++generation;
+        READS.execute(()->{
+            TranscriptStore.Entry entry=null;
+            try(TranscriptStore store=new TranscriptStore(host.getApplicationContext())){entry=store.get(key);}catch(RuntimeException ignored){}
+            final TranscriptStore.Entry result=entry;
+            host.runOnUiThread(()->{
+                if(!current(token)||busy||result==null)return;
+                cached=result.text;body.setText(cached);render();
+            });
+        });
     }
     @Override protected void onDetachedFromWindow(){cancel();super.onDetachedFromWindow();}
 }
