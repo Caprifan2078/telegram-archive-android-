@@ -273,7 +273,7 @@ final class OfflineSynonymSearch {
         if(input==null||input.trim().isEmpty())throw new IllegalArgumentException("Введите запрос");
         if(input.codePointCount(0,input.length())>MAX_CHARS)throw new IllegalArgumentException("Запрос длиннее 140 символов");
         String[] raw=normalize(input).split("[^\\p{L}\\p{N}]+");
-        String[] initial=input.split("[^\\p{L}\\p{N}]+");
+        String[] initial=input.trim().split("[^\\p{L}\\p{N}]+");
         boolean firstPerson=Arrays.asList(raw).contains("я");
         ArrayList<String> tokens=new ArrayList<>();
         Map<String,Boolean> capitalized=new HashMap<>();
