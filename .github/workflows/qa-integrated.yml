@@ -1,6 +1,8 @@
 name: Integrated archive QA
 on:
   workflow_dispatch:
+  push:
+    branches: [qa/v051-cache-trim]
 permissions:
   contents: read
 concurrency:
@@ -26,6 +28,7 @@ jobs:
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Host checks and optimized APK
         run: |
+          python3 qa/host_tests/test_cache_trim.py
           python3 qa/host_tests/test_reply050.py
           python3 qa/host_tests/test_search049_sqlite.py
           gradle testCompactQaUnitTest assembleCompactQa assembleCompactQaAndroidTest --no-daemon --max-workers=2
