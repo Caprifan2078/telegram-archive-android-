@@ -23,6 +23,7 @@ case "$suite" in
   chat_storage) classes=(CollectionsDatabaseTest CustomizationGroupTest MultiConversationRegistryRegressionTest QaTrashRestoreRegressionTest QuoteSavedStoreIntegrationTest TelegramReplyIntegrationTest) ;;
   migrations) classes=(ConversationPeriodsMigrationTest LocalProfileMigrationTest RelationshipsMigrationTest SchemaCollisionMigrationTest) ;;
   qa138_jump) classes=(Qa00MediaLifecycleTest PinnedFocusNavigationRegressionTest ChatVisualConsistencyRegressionTest) ;;
+  qa142_inline) classes=(InlineTranscriptRegressionTest TranscriptWorkspaceRegressionTest ChatVisualConsistencyRegressionTest VoiceSeekUiRegressionTest RoundRingContinuityTest UiChromeOverlapRegressionTest) ;;
   qa141_inline) classes=(InlineTranscriptRegressionTest TranscriptWorkspaceRegressionTest ChatVisualConsistencyRegressionTest VoiceSeekUiRegressionTest RoundRingContinuityTest) ;;
   qa141_giga) classes=(GigaAmSpeechIntegrationTest) ;;
   qa140_workspace) classes=(TranscriptWorkspaceRegressionTest) ;;
@@ -109,6 +110,15 @@ if [[ ",$selector," == *,org.openarchive.telegram.RoundRingContinuityTest,* ]]; 
     adb pull "/sdcard/Download/$name.png" "app/build/ui-audit/$name.png" || true
     if [[ ! -s "app/build/ui-audit/$name.png" && "$result" == 0 && ( "$name" != round-home-transport || "$suite" == qa137_media_polish ) ]]; then
       echo "Missing actual round screenshot: $name" >&2
+      result=4
+    fi
+  done
+fi
+if [[ "$suite" == qa142_inline ]]; then
+  for name in qa142-transcript-expanded qa142-transcript-collapsed; do
+    adb pull "/sdcard/Download/$name.png" "app/build/ui-audit/$name.png" || true
+    if [[ ! -s "app/build/ui-audit/$name.png" && "$result" == 0 ]]; then
+      echo "Missing actual transcript screenshot: $name" >&2
       result=4
     fi
   done
