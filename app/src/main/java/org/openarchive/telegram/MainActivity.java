@@ -170,7 +170,8 @@ public class MainActivity extends Activity {
     private MessageDb db;private DocumentFolder folder;private SavedStore savedStore;private boolean loadingMore=false;private int autoLoaded=PAGE;private int searchLoaded=PAGE;private boolean home=true;private boolean autoFloating=false;private LinearLayout bottomPager;
     private JSONArray archives=new JSONArray();private String activeKey="default",activeName="Архив";private long pinnedFocus=-1;
     private LinearLayout pinnedBar;
-    private FrameLayout root, floatingPanel;
+    private FrameLayout root, floatingPanel, scrollHost;
+    private boolean homeRoundDocked;
     private VerticalTimeline verticalTimeline;
     private final int[] participantColors={0xff315c79,0xff665184,0xff326c65,0xff75513f,0xff5d607f,0xff724d68,0xff52683a,0xff426884};
     private LinearLayout base,list,filterBar,bottomNav,searchArea,toolArea,savedComposer;
@@ -1431,6 +1432,7 @@ public class MainActivity extends Activity {
             closeFloatingRound();stopPlayback();
         }
         if(home&&floatingPanel==null)floatInlineRoundIfReady();
+        syncRoundDock();
         handler.removeCallbacks(deferredReadingSave);
         renderedReadingArchive="";renderedMessageViews.clear();
         hideGalleryOverlay();
@@ -2887,6 +2889,7 @@ public class MainActivity extends Activity {
             }else{
                 base.setPadding(px(10),insets.getSystemWindowInsetTop()+px(6),px(10),insets.getSystemWindowInsetBottom()+px(6));
             }
+            syncRoundDock();
             return insets;
         });root.requestApplyInsets();
         LinearLayout head=row();head.setPadding(px(7),px(4),px(7),px(4));
@@ -2961,7 +2964,7 @@ public class MainActivity extends Activity {
         status=text("",11,SUB);status.setPadding(px(8),px(3),px(8),px(4));status.setMaxLines(3);base.addView(status,p(-1,-2));
         scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);
         scroll.setOnScrollChangeListener((View.OnScrollChangeListener)(v,x,y,ox,oy)->{if(!home&&(screen.equals("chat")||screen.equals("search"))&&!loadingMore&&ChatWindowPolicy.shouldAppend(getOffset(),screen.equals("chat")?autoLoaded:searchLoaded,total,y,scroll.getHeight(),list.getHeight(),y-oy)){appendMessages();}if(!home&&"chat".equals(screen)){scheduleFloatingCheck();scheduleReadingSave();}});
-        FrameLayout scrollHost=new FrameLayout(this);
+        scrollHost=new FrameLayout(this);
         base.addView(scrollHost,new LinearLayout.LayoutParams(-1,0,1));
         scrollHost.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
         mediaColumns=MediaGalleryState.clampColumns(
@@ -3776,6 +3779,7 @@ public class MainActivity extends Activity {
             closeFloatingRound();stopPlayback();
         }
         if(home&&"chat".equals(screen)&&floatingPanel==null)floatInlineRoundIfReady();
+        syncRoundDock();
         if(mediaRecycler!=null){
             boolean showingGallery="media".equals(screen)&&!home;
             mediaRecycler.setVisibility(showingGallery?View.VISIBLE:View.GONE);
@@ -7554,6 +7558,13 @@ public class MainActivity extends Activity {
         }
         playingPath="";roundPlaybackArchive="";
     }
+    private void updateRoundTransform(TextureView texture,MediaPlayer mp,int w,int h){
+        if(w<=0||h<=0)return;
+        try{
+            Matrix transform=new Matrix();float vw=Math.max(1,mp.getVideoWidth()),vh=Math.max(1,mp.getVideoHeight());
+            float scale=Math.max(w/vw,h/vh);transform.setScale(vw*scale/w,vh*scale/h,w/2f,h/2f);texture.setTransform(transform);
+        }catch(IllegalStateException ignored){}
+    }
     /** TextureView crops video to a true circle; the seek ring stays above the surface. */
     private void startInlineRound(String path,FrameLayout holder,ImageView poster,TextView overlay){
         startInlineRound(path,holder,poster,overlay,0);
@@ -7597,11 +7608,7 @@ public class MainActivity extends Activity {
                             if(mp!=player||generation!=playbackGeneration)return;
                             roundDecoderPrepared=true;
                             if(controls!=null&&controls.seek!=null)controls.seek.setEnabled(true);
-                            Matrix transform=new Matrix();
-                            float vw=Math.max(1,mp.getVideoWidth()),vh=Math.max(1,mp.getVideoHeight());
-                            float scale=Math.max(w/vw,h/vh);
-                            transform.setScale(vw*scale/w,vh*scale/h,w/2f,h/2f);
-                            texture.setTransform(transform);
+                            updateRoundTransform(texture,mp,w,h);
                             // A prepared decoder is not proof a frame has been rendered.
                             // Keep the thumbnail above black/empty video surfaces until
                             // TextureView receives its first updated frame.
@@ -7677,7 +7684,9 @@ public class MainActivity extends Activity {
                         holder.setOnClickListener(v->openRoundUri(uri));toast("Ошибка воспроизведения MP4");
                     }
                 }
-                @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface,int w,int h){}
+                @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface,int w,int h){
+                    if(generation==playbackGeneration&&player!=null&&roundDecoderPrepared&&activeTexture==texture)updateRoundTransform(texture,player,w,h);
+                }
                 @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface){
                     if(activeTexture==texture){
                         // Do not remove a TextureView from its parent from inside
@@ -8470,10 +8479,29 @@ public class MainActivity extends Activity {
        intent.setData(uri);intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
        try{startActivity(intent);}catch(Exception e){toast("Не удалось открыть видео-сообщение");}
     }
+    private void syncRoundDock(){
+        if(scrollHost==null||base==null)return;
+        boolean dock=home&&floatingPanel!=null;
+        LinearLayout.LayoutParams host=(LinearLayout.LayoutParams)scrollHost.getLayoutParams();
+        int reserve=dock?px(128):0;
+        if(host.bottomMargin!=reserve){host.bottomMargin=reserve;scrollHost.setLayoutParams(host);}
+        if(floatingPanel==null){homeRoundDocked=false;return;}
+        if(!(floatingPanel.getLayoutParams() instanceof FrameLayout.LayoutParams))return;
+        FrameLayout.LayoutParams panel=(FrameLayout.LayoutParams)floatingPanel.getLayoutParams();
+        int widthDp=Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
+        int size=px(dock?112:Math.max(174,Math.min(214,widthDp-118)));
+        int bottom=dock?base.getPaddingBottom()+px(8):px(96);
+        if(homeRoundDocked!=dock){floatingPanel.setTranslationX(0);floatingPanel.setTranslationY(0);}
+        homeRoundDocked=dock;
+        if(panel.width!=size||panel.height!=size||panel.bottomMargin!=bottom){
+            panel.width=size;panel.height=size;panel.bottomMargin=bottom;floatingPanel.setLayoutParams(panel);
+        }
+    }
     private void closeFloatingRound(){
        autoFloating=false;
        autoFloatSourceHolder=null;autoFloatSourcePoster=null;autoFloatSourceOverlay=null;
        if(floatingPanel!=null){FrameLayout p=floatingPanel;floatingPanel=null;stopPlayback();root.removeView(p);}
+       syncRoundDock();
     }
     private void showFloatingRound(MessageDb.Attachment a){
         final int resume=floatingStart;floatingStart=0;
@@ -8485,7 +8513,7 @@ public class MainActivity extends Activity {
         int widthDp=Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
         final int diameter=Math.max(174,Math.min(214,widthDp-118));
         FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(px(diameter),px(diameter),Gravity.END|Gravity.BOTTOM);
-        pos.rightMargin=px(12);pos.bottomMargin=px(96);root.addView(panel,pos);
+        pos.rightMargin=px(12);pos.bottomMargin=px(96);root.addView(panel,pos);syncRoundDock();
         FrameLayout round=new FrameLayout(this);
         round.setBackground(shape(0xff28475b,100));
         round.setOutlineProvider(new ViewOutlineProvider(){
@@ -8513,7 +8541,7 @@ public class MainActivity extends Activity {
                     case MotionEvent.ACTION_MOVE:
                         float dx=event.getRawX()-downX,dy=event.getRawY()-downY;
                         if(Math.hypot(dx,dy)>px(8))dragged=true;
-                        if(dragged){
+                        if(dragged&&!home){
                             float minX=-panel.getLeft()+px(6),maxX=root.getWidth()-panel.getLeft()-panel.getWidth()-px(6);
                             float minY=-panel.getTop()+px(6),maxY=root.getHeight()-panel.getTop()-panel.getHeight()-px(10);
                             panel.setTranslationX(Math.min(Math.max(minX,maxX),Math.max(minX,originX+dx)));
