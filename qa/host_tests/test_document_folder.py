@@ -35,6 +35,10 @@ public class FolderHost {
   volatile boolean delay=false;
   public Cursor query(Uri u,String[] c,String s,String[] a,String o){
    if(delay&&u.value.equals("d0")){blocked.countDown();try{unblock.await(10,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
+   if(u.value.equals("huge"))return new Cursor(){
+    int n=-1;public boolean moveToNext(){return ++n<200000;}
+    public String getString(int col){return col==0?"huge/"+n:col==1?"f"+n+".jpg":"image/jpeg";}public void close(){}
+   };
    Iterator<String[]> it=rows.getOrDefault(u.value,Collections.emptyList()).iterator();
    return new Cursor(){String[] row;public boolean moveToNext(){if(!it.hasNext())return false;row=it.next();return true;}public String getString(int n){return row[n];}public void close(){}};
   }
@@ -46,6 +50,7 @@ public class FolderHost {
   Provider p=new Provider();List<String[]> top=new ArrayList<>();top.add(new String[]{"photos","photos","dir"});p.rows.put("root",top);
   List<String[]> media=new ArrayList<>();for(String name:new String[]{"a#b.jpg","a?b.jpg","a+b.jpg","обычное.jpg","a%b.jpg"})media.add(new String[]{name,name,"image/jpeg"});p.rows.put("photos",media);
   for(int i=0;i<320;i++){String key="d"+i;top.add(new String[]{key,key,"dir"});p.rows.put(key,Collections.singletonList(new String[]{key+"/x", "x", "file"}));}
+  top.add(new String[]{"huge","huge","dir"});
   DocumentFolder saf=new DocumentFolder(p,new Uri("root"));
   String[] valid={"photos/a%23b.jpg","photos/a%3Fb.jpg","photos/a+b.jpg","photos/обычное.jpg","photos/a%25b.jpg","./photos/a%23b.jpg?cache=1#x"};
   String[] invalid={"../photos/a%23b.jpg","photos/../photos/a%23b.jpg","photos/%2e%2e/photos/a%23b.jpg","/photos/a%23b.jpg","https://x/a.jpg","photos//a%23b.jpg","photos/a%23b.jpg/","photos","photos/%00.jpg","photos/missing.jpg"};
@@ -65,7 +70,20 @@ public class FolderHost {
   try{for(Future<?> f:work)f.get();}finally{pool.shutdownNow();}
   java.lang.reflect.Field ids=DocumentFolder.class.getDeclaredField("folderIds");ids.setAccessible(true);
   int count=((Map<?,?>)ids.get(saf)).size();eq(true,count<=256,"folder cache bounded: "+count);
-  System.out.println("PASS: 32 path checks, 3200 concurrent lookups, folder cache "+count+"/256");
+  DocumentFolder huge=new DocumentFolder(p,new Uri("root"));
+  for(int n:new int[]{0,8191,8192,99999,199999,199999}){
+   Uri u=huge.resolve("huge/f"+n+".jpg");eq(true,u!=null&&u.value.equals("huge/"+n),"large directory "+n);
+  }
+  eq(false,huge.resolve("huge/missing.jpg")!=null,"missing large-directory entry");
+  java.lang.reflect.Field cache=DocumentFolder.class.getDeclaredField("lookupCache");cache.setAccessible(true);
+  for(Object entries:((Map<?,?>)cache.get(huge)).values())eq(true,((Map<?,?>)entries).size()<=8192,"bounded directory cache");
+  Random rng=new Random(582026);
+  String[] pieces={"..","%2e%2e","%00",".","","a:b","%2F","%5C"};
+  for(int i=0;i<20000;i++){
+   String bad="photos/"+pieces[rng.nextInt(pieces.length)]+"/missing.jpg";
+   eq(false,huge.resolve(bad)!=null,"fuzz path");
+  }
+  System.out.println("PASS: 32 path checks, 3200 concurrent lookups, 200000-entry folder, 20000 invalid path cases; cache bounded");
  }
 }'''
     }
