@@ -17,7 +17,7 @@ import java.util.function.Consumer;
 public final class MediaTranscriptActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancel=new AtomicBoolean();
-    private static final AtomicBoolean ENGINE_BUSY=new AtomicBoolean();
+    static final AtomicBoolean ENGINE_BUSY=new AtomicBoolean();
     private ViewerPalette palette;
     private Button modelButton,languageButton,download,recognize,stop,save,analyst,copy,edit;
     private TextView status,result,resultHeading;
@@ -26,7 +26,7 @@ public final class MediaTranscriptActivity extends Activity {
     private ProgressBar taskProgress;
     private boolean settingsOpen, saving, manuallyEdited;
     private String resultModel="",resultLanguage="";
-    private String archive,kind,path,language="ru",transcript="";
+    private String archive,kind,path,transcriptKey,language="ru",transcript="";
     private long message,attachment;
     private Uri source;
     private SpeechModelFiles.Spec spec=SpeechModelFiles.BASE;
@@ -44,7 +44,7 @@ public final class MediaTranscriptActivity extends Activity {
         ViewerUi.applyActivityTheme(this);super.onCreate(state);palette=ViewerUi.palette(this);ViewerUi.systemBars(this,palette);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         Intent args=getIntent();source=args.getData();archive=args.getStringExtra("archive");
-        kind=args.getStringExtra("kind");path=args.getStringExtra("path");
+        kind=args.getStringExtra("kind");path=args.getStringExtra("path");transcriptKey=args.getStringExtra("transcript_key");
         message=args.getLongExtra("message",-1);attachment=args.getLongExtra("attachment",-1);
         try{
             if(source==null||message<=0||attachment<=0||!getDatabasePath(DeepChatContext.dbName(archive)).isFile()){finish();return;}
@@ -120,6 +120,23 @@ public final class MediaTranscriptActivity extends Activity {
         download.setOnClickListener(v->confirmDownload(false));
         recognize.setOnClickListener(v->{if(SpeechModelFiles.present(getNoBackupFilesDir(),spec))runTask(false,true);else confirmDownload(true);});
         refresh();
+        if(TranscriptStore.valid(transcriptKey)){
+            busy=true;refresh();
+            worker.execute(()->{
+                TranscriptStore.Entry existing=null;
+                try(TranscriptStore store=new TranscriptStore(this)){existing=store.get(transcriptKey);}
+                catch(RuntimeException ignored){}
+                final TranscriptStore.Entry entry=existing;
+                runOnUiThread(()->{
+                    if(closed)return;busy=false;
+                    if(entry!=null){
+                        transcript=entry.text;resultModel=entry.model;resultLanguage=entry.language;manuallyEdited=entry.corrected;
+                        result.setText(transcript);status.setText("Сохранённая расшифровка открыта без запуска ИИ.");
+                    }
+                    refresh();
+                });
+            });
+        }
         if(!runtimeAvailable())status.setText("Эта сборка не содержит локального движка распознавания.");
         FontStyler.bind(this);
     }
@@ -177,6 +194,11 @@ public final class MediaTranscriptActivity extends Activity {
                         .invoke(null,this,source,selected.key,selectedLanguage,cancel,progress);
                 }
                 SpeechModelFiles.cancelled(cancel);
+                if(transcribe&&output!=null&&!output.trim().isEmpty()&&TranscriptStore.valid(transcriptKey)){
+                    try(TranscriptStore store=new TranscriptStore(this)){
+                        store.put(transcriptKey,new TranscriptStore.Entry(output.trim(),selected.key,selectedLanguage,false));
+                    }
+                }
             }catch(Exception|LinkageError|OutOfMemoryError problem){
                 Throwable cause=problem instanceof InvocationTargetException&&problem.getCause()!=null?problem.getCause():problem;
                 error=cancel.get()?"Операция отменена.":cause instanceof IOException?cause.getMessage():"Не удалось выполнить распознавание: проверь формат, модель и память.";
@@ -216,6 +238,18 @@ public final class MediaTranscriptActivity extends Activity {
                 if(!corrected.equals(transcript)){
                     transcript=corrected;manuallyEdited=true;saved=false;result.setText(transcript);
                     status.setText("Исправления применены. Оригинальная аудиозапись не изменена.");refresh();
+                    if(TranscriptStore.valid(transcriptKey)){
+                        final TranscriptStore.Entry entry=new TranscriptStore.Entry(transcript,resultModel,resultLanguage,true);
+                        busy=true;saving=true;refresh();
+                        worker.execute(()->{
+                            boolean stored=false;
+                            try(TranscriptStore store=new TranscriptStore(this)){store.put(transcriptKey,entry);stored=true;}
+                            catch(RuntimeException ignored){}
+                            final boolean success=stored;
+                            runOnUiThread(()->{if(closed)return;busy=false;saving=false;refresh();
+                                status.setText(success?"Исправленный текст сохранён.":"Не удалось сохранить исправления локально.");});
+                        });
+                    }
                 }
             }).show();
     }
@@ -236,5 +270,5 @@ public final class MediaTranscriptActivity extends Activity {
         if(request==119&&code==RESULT_OK&&data!=null){setResult(code,data);finish();}
     }
     @Override protected void onStop(){if(busy&&!saving)cancel.set(true);super.onStop();}
-    @Override protected void onDestroy(){closed=true;cancel.set(true);worker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){closed=true;cancel.set(true);worker.shutdown();super.onDestroy();}
 }
