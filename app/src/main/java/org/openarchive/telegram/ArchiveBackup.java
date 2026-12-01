@@ -101,13 +101,25 @@ final class ArchiveBackup {
         return temp;
     }
     private static void verifyDb(File path,String table) throws Exception{
-        SQLiteDatabase db=SQLiteDatabase.openDatabase(path.getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY);
+        // SQLite 3.44+ can issue virtual-table integrity commands internally.
+        // Use a disposable writable copy, never relax the integrity gate or alter
+        // the authenticated staged bytes. Android may also create sidecar files.
+        File probe=File.createTempFile("tg-verify-", ".sqlite",path.getParentFile());
         try{
-            try(Cursor c=db.rawQuery("PRAGMA quick_check",null)){
-                if(!c.moveToFirst()||!"ok".equalsIgnoreCase(c.getString(0)))throw new IOException("Повреждена база в резервной копии");
+            try(InputStream in=new FileInputStream(path);OutputStream out=new FileOutputStream(probe)){
+                copy(in,out,null,MAX_DB_BYTES);
             }
-            try(Cursor c=db.rawQuery("SELECT 1 FROM "+table+" LIMIT 1",null)){} // schema presence
-        }finally{db.close();}
+            CopyAudit.requireIdentical(path,probe);
+            SQLiteDatabase db=SQLiteDatabase.openDatabase(probe.getAbsolutePath(),null,
+                SQLiteDatabase.OPEN_READWRITE|SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+            try{
+                try(Cursor c=db.rawQuery("PRAGMA quick_check",null)){
+                    if(!c.moveToFirst()||!"ok".equalsIgnoreCase(c.getString(0))||c.moveToNext())
+                        throw new IOException("Повреждена база в резервной копии ("+table+")");
+                }
+                try(Cursor c=db.rawQuery("SELECT 1 FROM "+table+" LIMIT 1",null)){c.moveToFirst();}
+            }finally{db.close();}
+        }finally{SQLiteDatabase.deleteDatabase(probe);}
     }
     private static void verifyRecord(JSONObject rec,Map<String,File> files,Map<String,String> sha) throws Exception{
         String name=rec.getString("file");File file=files.get(name);
