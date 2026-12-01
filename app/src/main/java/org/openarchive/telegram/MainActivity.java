@@ -7106,14 +7106,20 @@ public class MainActivity extends Activity {
               });
           }).setNegativeButton("Отмена",null).show();
     }
+    private boolean speechRuntimeBundled(){
+        try{Class.forName("org.openarchive.telegram.LocalSpeechRuntime",false,getClassLoader());return true;}
+        catch(ClassNotFoundException|LinkageError unavailable){return false;}
+    }
     private View transcriptAction(MessageDb.Attachment a){
         TextView action=text("Расшифровать",12,ACCENT);
+        if(!speechRuntimeBundled()){action.setVisibility(View.GONE);return action;}
         action.setGravity(Gravity.CENTER);action.setMinHeight(px(40));
         action.setContentDescription("Расшифровать звук локально");
         action.setOnClickListener(v->openSpeechTranscript(a));
         return action;
     }
     private void openSpeechTranscript(MessageDb.Attachment a){
+        if(!speechRuntimeBundled()){toast("Локальная расшифровка не входит в эту сборку");return;}
         final String archive=activeKey;
         resolveMedia(a.path,uri->{
             if(!archive.equals(activeKey)||isFinishing()||isDestroyed())return;
@@ -7144,7 +7150,7 @@ public class MainActivity extends Activity {
                 startActivityForResult(analyst,119);
             }));
         }
-        if("voice".equals(a.kind)||"audio".equals(a.kind)||"round".equals(a.kind)||"video".equals(a.kind)){
+        if(speechRuntimeBundled()&&("voice".equals(a.kind)||"audio".equals(a.kind)||"round".equals(a.kind)||"video".equals(a.kind))){
             names.add("Расшифровать звук локально");actions.add(()->openSpeechTranscript(a));
         }
         names.add("Изменить отметку «Избранное»");actions.add(()->toggleStar(a.messageId));
