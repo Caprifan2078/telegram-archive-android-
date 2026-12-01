@@ -9,6 +9,7 @@
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <activity android:name=".ProtectedArchiveActivity" android:exported="false" />
         <service android:name=".AnalystBackgroundService" android:exported="false" android:process=":analyst" android:foregroundServiceType="dataSync" android:stopWithTask="false" />
+        <service android:name=".InlineSpeechService" android:exported="false" android:process=":speech" />
         <activity android:name=".MediaTranscriptActivity" android:exported="false" android:process=":speech" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
         <activity android:name=".DeepAnalystActivity" android:exported="false" android:process=":analyst" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".AttachmentPreviewActivity" android:exported="false" android:enableOnBackInvokedCallback="true" />

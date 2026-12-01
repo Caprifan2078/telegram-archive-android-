@@ -6828,7 +6828,7 @@ public class MainActivity extends Activity {
             startRoundPlayback(a,holder,preview,overlay);
         });
         holder.setOnLongClickListener(v->{mediaActions(a);return true;});
-        if(chatCircle)wrap.addView(transcriptAction(a),p(size,40));
+        if(chatCircle)wrap.addView(transcriptAction(a),p(size,-2));
         return wrap;
     }
     private void attachRoundRing(MessageDb.Attachment a,FrameLayout holder,RoundControls controls){
@@ -6892,7 +6892,7 @@ public class MainActivity extends Activity {
             playerStrip.setVisibility(View.VISIBLE);
             playerText.setText((a.kind.equals("voice")?"Голосовое · ":"Музыка · ")+(a.author==null?"":a.author));
         });
-        if(!gallery)outer.addView(transcriptAction(a),p(-1,40));
+        if(!gallery)outer.addView(transcriptAction(a),p(-1,-2));
         outer.setOnLongClickListener(v->{mediaActions(a);return true;});return outer;
     }
     private void clearMediaSelection(){
@@ -7116,12 +7116,15 @@ public class MainActivity extends Activity {
         catch(ClassNotFoundException|LinkageError unavailable){return false;}
     }
     private View transcriptAction(MessageDb.Attachment a){
-        TextView action=text("Расшифровать",12,ACCENT);
-        if(!speechRuntimeBundled()){action.setVisibility(View.GONE);return action;}
-        action.setGravity(Gravity.CENTER);action.setMinHeight(px(40));
-        action.setContentDescription("Расшифровать звук локально");
-        action.setOnClickListener(v->openSpeechTranscript(a));
-        return action;
+        final String archive=activeKey;
+        final String key=TranscriptStore.key(archive,treeForArchive(archive),a);
+        InlineTranscriptView view=new InlineTranscriptView(this,key,
+            (success,missing)->{
+                if(!archive.equals(activeKey)||isFinishing()||isDestroyed()){missing.run();return;}
+                resolveMedia(a.path,success,missing);
+            },()->{if(archive.equals(activeKey))openSpeechTranscript(a);},FG,SUB,ACCENT);
+        if(!speechRuntimeBundled())view.setVisibility(View.GONE);
+        return view;
     }
     private void openSpeechTranscript(MessageDb.Attachment a){
         if(!speechRuntimeBundled()){toast("Локальная расшифровка не входит в эту сборку");return;}
@@ -7130,7 +7133,8 @@ public class MainActivity extends Activity {
             if(!archive.equals(activeKey)||isFinishing()||isDestroyed())return;
             Intent intent=new Intent(this,MediaTranscriptActivity.class).setData(uri)
                 .putExtra("archive",archive).putExtra("message",a.messageId).putExtra("attachment",a.id)
-                .putExtra("kind",a.kind).putExtra("path",a.path);
+                .putExtra("kind",a.kind).putExtra("path",a.path)
+                .putExtra("transcript_key",TranscriptStore.key(archive,treeForArchive(archive),a));
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivityForResult(intent,119);
         });

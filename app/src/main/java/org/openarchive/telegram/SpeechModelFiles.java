@@ -20,6 +20,9 @@ final class SpeechModelFiles {
             hashes=new String[]{encoder,decoder,TOKEN_SHA};
             limits=new long[]{encLimit,decLimit,1000000};
         }
+        Spec(String key,String revision,String label,String[] names,String[] hashes,long[] limits){
+            this.key=key;this.revision=revision;this.label=label;this.names=names;this.hashes=hashes;this.limits=limits;
+        }
         String url(int index){return "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-"+key+"/resolve/"+revision+"/"+names[index];}
     }
     static final Spec TINY=new Spec("tiny","65176e2deb88badc814a94058666cadccc29b61c","Whisper Tiny · ~104 МБ",
@@ -28,7 +31,14 @@ final class SpeechModelFiles {
     static final Spec BASE=new Spec("base","08ea75619ad84db511cd6fbf16f8c197a7d0022a","Whisper Base · ~161 МБ",
         "b90fb820e582532c33d146fecaa72177b85b910b15ab780f0b3fe4b595a24f3d",
         "9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d",30000000L,135000000L);
+    static final Spec GIGA=new Spec("gigaam","d63719e3e78223a42b779a5eb84d666c188d8f46","GigaAM v3 · русский · ~170 МБ загрузка",
+        new String[]{"encoder.int8.onnx","decoder.onnx","joiner.onnx","tokens.txt"},
+        new String[]{"369f35a71bf288d3b8e0391fabd8dba5f2314088d440bca474056b7b4b6e66bf",
+            "38fc7475443ea2a26f63211ca350f73ac50fff824ab7a3876ee2bd610c53bbc4",
+            "602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c",null},
+        new long[]{240000000L,6000000L,4000000L,1000000L});
     static Spec byKey(String key){
+        if("gigaam".equals(key))return GIGA;
         if("tiny".equals(key))return TINY;
         if("base".equals(key))return BASE;
         throw new IllegalArgumentException("Unknown speech model");
@@ -36,6 +46,7 @@ final class SpeechModelFiles {
     static File directory(File root,Spec spec){return new File(new File(root,"speech-models-v1"),spec.key);}
     static boolean present(File root,Spec spec){
         File dir=directory(root,spec);
+        if(spec==GIGA&&!new File(dir,"verified.properties").isFile())return false;
         for(int i=0;i<spec.names.length;i++){File f=new File(dir,spec.names[i]);if(!f.isFile()||f.length()<=0||f.length()>spec.limits[i])return false;}
         return true;
     }
@@ -58,12 +69,13 @@ final class SpeechModelFiles {
     static File verify(File root,Spec spec,AtomicBoolean cancel)throws Exception{
         if(!present(root,spec))throw new IOException("Модель не установлена");
         File dir=directory(root,spec);
+        if(spec==GIGA){GigaAmBundle.verify(dir,cancel);return dir;}
         for(int i=0;i<spec.names.length;i++)
             if(!spec.hashes[i].equals(hash(new File(dir,spec.names[i]),cancel)))throw new IOException("Контрольная сумма не совпала: "+spec.names[i]);
         return dir;
     }
     // Never auto-follow a downgrade to plaintext HTTP or send credentials.
-    private static HttpURLConnection connect(String address,AtomicBoolean cancel)throws Exception{
+    static HttpURLConnection connect(String address,AtomicBoolean cancel)throws Exception{
         URL url=new URL(address);
         for(int i=0;i<8;i++){
             cancelled(cancel);
@@ -81,6 +93,7 @@ final class SpeechModelFiles {
         throw new IOException("Too many redirects");
     }
     static File install(File root,Spec spec,AtomicBoolean cancel,Consumer<String> progress)throws Exception{
+        if(spec==GIGA)return GigaAmBundle.install(root,cancel,progress);
         File dir=directory(root,spec);
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Нет папки модели");
         long space=dir.getUsableSpace();
