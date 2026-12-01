@@ -46,13 +46,15 @@ final class ChatAnalytics {
         final List<WordCount> topWords,topMeaningfulWords;
         final Map<String,Long> days,types;
         final ChatTrends.Snapshot trends;
+        final ConversationRhythm.Snapshot rhythm;
         final long totalMessages,totalWords,totalCharacters,totalMedia;
         final long switchCount;final double meanSwitchMinutes;
         final String firstDay,lastDay;
         final boolean limitedVocabulary;
         Snapshot(List<Person> people,List<WordCount> topWords,List<WordCount> meaningful,
                  Map<String,Long> days,Map<String,Long> types,long messages,long words,long chars,long media,boolean capped,ChatTrends.Snapshot trends,
-                 long switchCount,double meanSwitchMinutes){
+                 long switchCount,double meanSwitchMinutes,ConversationRhythm.Snapshot rhythm){
+            this.rhythm=rhythm;
             this.switchCount=switchCount;this.meanSwitchMinutes=meanSwitchMinutes;
             this.trends=trends;
             this.people=Collections.unmodifiableList(people);
@@ -73,6 +75,7 @@ final class ChatAnalytics {
         private final TreeMap<String,Long> days=new TreeMap<>();
         private final Map<String,Long> types=new HashMap<>();
         private final ChatTrends.Builder trends=new ChatTrends.Builder();
+        private final ConversationRhythm.Builder rhythm=new ConversationRhythm.Builder();
         private long messageCount,wordCount,charCount,mediaCount;
         private String previousAuthor;
         private java.time.LocalDateTime previousTime;
@@ -92,6 +95,7 @@ final class ChatAnalytics {
             // sender within 24 hours. This does NOT establish an actual reply link.
             ChatTrends.Moment stamp=ChatTrends.parse(date);
             java.time.LocalDateTime time=stamp==null?null:stamp.clock;
+            rhythm.message(person.key,time);
             if(previousAuthor!=null&&previousTime!=null&&time!=null&&
                 !previousAuthor.equals(person.key)){
                 long seconds=java.time.Duration.between(previousTime,time).getSeconds();
@@ -134,7 +138,7 @@ final class ChatAnalytics {
             persons.sort((a,b)->{int n=Long.compare(b.messages,a.messages);return n!=0?n:a.display.compareToIgnoreCase(b.display);});
             return new Snapshot(persons,rank(false),rank(true),new TreeMap<>(days),new HashMap<>(types),
                 messageCount,wordCount,charCount,mediaCount,capped,trends.snapshot(),
-                switchCount,switchCount==0?0.0:switchSeconds/(60.0*switchCount));
+                switchCount,switchCount==0?0.0:switchSeconds/(60.0*switchCount),rhythm.snapshot());
         }
         // Clock fragments, reference numbers and punctuation-only tokens stay in
         // the complete ranking but should not crowd out actual words by default.
