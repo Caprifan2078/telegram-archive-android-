@@ -1,7 +1,7 @@
-name: QA135 targeted release gap and navigation verification
+name: QA136 Telegram photo and playback polish
 on:
   push:
-    branches: [qa/qa135-navigation-audit-20261201]
+    branches: [qa/qa136-telegram-media-polish-20261201]
 permissions:
   contents: read
 concurrency:
@@ -15,10 +15,8 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: qa135_navigation, shard: '', label: navigation}
-          - {api: 30, suite: qa135_navigation, shard: '', label: navigation}
-          - {api: 35, suite: integrated_release, shard: '3', label: previously-blocked}
-          - {api: 35, suite: qa135_uncovered_import, shard: '', label: import-gap}
+          - {api: 35, suite: qa136_media_polish, shard: '', label: media-polish}
+          - {api: 30, suite: qa136_media_polish, shard: '', label: media-polish}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -44,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           tasks=(assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest)
-          if [[ '${{ matrix.label }}' == navigation && '${{ matrix.api }}' == 35 ]]; then
+          if [[ '${{ matrix.label }}' == media-polish && '${{ matrix.api }}' == 35 ]]; then
             tasks+=(testProtectedArchiveQaUnitTest)
           fi
           for attempt in 1 2 3 4; do
@@ -58,7 +56,7 @@ jobs:
           done
           exit 1
       - name: Lint
-        if: matrix.label == 'navigation' && matrix.api == 35
+        if: matrix.label == 'media-polish' && matrix.api == 35
         run: gradle --no-daemon --max-workers=2 lintProtectedArchiveQa -PqaLocalModel=true -PqaProtectedArchiveInstrumentation=true
       - name: Verify APK signature and explicit model-download permission
         run: |
@@ -88,7 +86,7 @@ jobs:
       - name: Verify exact APK after emulator tests
         run: sha256sum -c apk-before-test.sha256
       - name: APK size analysis
-        if: matrix.label == 'navigation' && matrix.api == 35
+        if: matrix.label == 'media-polish' && matrix.api == 35
         run: |
           mkdir -p app/build/ui-audit
           python3 .github/scripts/apk-size-report.py app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk | tee app/build/ui-audit/apk-size.json
@@ -96,7 +94,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa135-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa136-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -105,7 +103,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa135-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa136-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/

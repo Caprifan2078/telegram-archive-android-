@@ -76,6 +76,8 @@ public final class ChatVisualConsistencyRegressionTest {
         synthetic.clearStage(sql);
         synthetic.stage(sql,"Аня","2026-11-01 10:05:00","Привет!",null,"");
         synthetic.stage(sql,"Борис","2026-11-01 10:08:00","Привет, как дела?",null,"");
+        long photo=synthetic.stage(sql,"Аня","2026-11-01 10:09:00","Подпись под фотографией",null,"");
+        synthetic.stageAttachment(sql,photo,"photos/fixture.jpg","image");
         synthetic.publishStaged(sql);
         Object oldDb=get(activity,"db"),oldKey=get(activity,"activeKey"),
             oldName=get(activity,"activeName"),oldHome=get(activity,"home"),
@@ -92,6 +94,13 @@ public final class ChatVisualConsistencyRegressionTest {
             inst.runOnMainSync(()->{
                 assertNotNull("Human-readable date missing",find(activity.getWindow().getDecorView(),"1 ноября 2026"));
                 assertNotNull("Use consistent overflow icon",find(activity.getWindow().getDecorView(),"⋯"));
+                TextView caption=find(activity.getWindow().getDecorView(),"Подпись под фотографией");
+                assertNotNull("Caption must exist",caption);
+                ViewGroup bubble=(ViewGroup)caption.getParent();
+                int index=bubble.indexOfChild(caption);
+                assertTrue("Visual attachment must precede caption",index>0&&bubble.getChildAt(index-1) instanceof android.widget.FrameLayout);
+                int maxInset=Math.round(2*activity.getResources().getDisplayMetrics().density);
+                assertTrue("Photo frame should be at most 2dp",bubble.getPaddingLeft()<=maxInset&&bubble.getPaddingRight()<=maxInset);
                 assertNotNull("Title should explain media navigation",
                     find(activity.getWindow().getDecorView(),"Медиа — по названию чата"));
                 try{

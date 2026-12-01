@@ -97,8 +97,13 @@ public class RoundRingContinuityTest {
             assertTrue(prefs.edit().putString("archive_registry",entry).putString("active_archive",key).commit());
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 UiObject2 chat=device.wait(Until.findObject(By.text("QA ring chat")),15000);assertNotNull(chat);chat.click();
-                UiObject2 tile=device.wait(Until.findObject(By.descStartsWith("Видеосообщение ·")),15000);assertNotNull(tile);tile.click();
+                UiObject2 tile=device.wait(Until.findObject(By.descStartsWith("Видеосообщение ·")),15000);assertNotNull(tile);
+                int initialWidth=tile.getVisibleBounds().width();tile.click();
                 awaitPlayer(scenario,false);
+                scenario.onActivity(a1->{try{
+                    View holder=(View)field(a1,"inlineHolder");
+                    assertEquals("Playback must not enlarge the round",initialWidth,holder.getWidth());
+                }catch(Exception e){throw new AssertionError(e);}});
                 device.executeShellCommand("screencap -p /sdcard/Download/round-ring-inline.png");
                 UiObject2 viewport=device.wait(Until.findObject(By.clazz("android.widget.ScrollView")),5000);assertNotNull(viewport);
                 Rect bounds=viewport.getVisibleBounds();
@@ -148,6 +153,28 @@ public class RoundRingContinuityTest {
                 scenario.onActivity(a->{try{
                     ((android.widget.Button)field(a,"playerPause")).performClick();
                 }catch(Exception e){throw new AssertionError(e);}});
+                awaitTransport(scenario,true);
+                // Actual navigation, not a synthetic change to private fields.
+                device.pressBack();
+                assertNotNull(device.wait(Until.findObject(By.text("Мои переписки")),15000));
+                awaitPlayer(scenario,true);
+                UiObject2 speed=device.wait(Until.findObject(By.desc("Скорость воспроизведения")),5000);
+                assertNotNull(speed);speed.click();
+                UiObject2 rate=device.wait(Until.findObject(By.desc("1.5×")),5000);
+                assertNotNull(rate);rate.click();
+                awaitTransport(scenario,true);
+                scenario.onActivity(a1->{try{
+                    assertEquals(1.5f,((android.media.MediaPlayer)field(a1,"player")).getPlaybackParams().getSpeed(),0.01f);
+                }catch(Exception e){throw new AssertionError(e);}});
+                device.executeShellCommand("screencap -p /sdcard/Download/round-home-transport.png");
+                UiObject2 original=device.wait(Until.findObject(By.text("QA ring chat")),5000);assertNotNull(original);original.click();
+                awaitTransport(scenario,true);
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED);
+                scenario.onActivity(a1->{try{
+                    assertNull("No overlay outside the Activity",field(a1,"floatingPanel"));
+                    assertNull("No decoder outside the Activity",field(a1,"player"));
+                }catch(Exception e){throw new AssertionError(e);}});
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
                 awaitTransport(scenario,true);
             }
         }finally{
