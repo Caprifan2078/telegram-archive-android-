@@ -205,8 +205,8 @@ final class ChatTrends {
         final Activity all=new Activity();
         final Map<String,Activity> people=new LinkedHashMap<>();
         private LocalDateTime previous;
-        void message(String senderKey,String date,String body){
-            Moment time=parse(date);
+        void message(String senderKey,String date,String body){messageParsed(senderKey,parse(date),body);}
+        void messageParsed(String senderKey,Moment time,String body){
             Activity person=people.computeIfAbsent(senderKey,k->new Activity());
             all.add(time,body);person.add(time,body);
             // A 'session' is an approximate activity burst separated by >=6h of silence;
