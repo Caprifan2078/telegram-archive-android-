@@ -1426,6 +1426,10 @@ public class MainActivity extends Activity {
         if(mediaFastLabel!=null)mediaFastLabel.setVisibility(View.GONE);
     }
     private void renderHome(){
+        if(home&&playingAttachment!=null&&isChatHidden(roundPlaybackArchive)&&
+            !getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false)){
+            closeFloatingRound();stopPlayback();
+        }
         if(home&&floatingPanel==null)floatInlineRoundIfReady();
         handler.removeCallbacks(deferredReadingSave);
         renderedReadingArchive="";renderedMessageViews.clear();
@@ -3767,6 +3771,10 @@ public class MainActivity extends Activity {
             list.setPadding(px(3),px(6),px(3),px(14)); // do not inherit long-chat scrubber gutter
         // Floating video is chat-only; never leave a detached grey surface over other pages.
         if((!"chat".equals(screen)||!activeKey.equals(roundPlaybackArchive))&&floatingPanel!=null)closeFloatingRound();
+        if(home&&"chat".equals(screen)&&isChatHidden(roundPlaybackArchive)&&
+            !getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false)){
+            closeFloatingRound();stopPlayback();
+        }
         if(home&&"chat".equals(screen)&&floatingPanel==null)floatInlineRoundIfReady();
         if(mediaRecycler!=null){
             boolean showingGallery="media".equals(screen)&&!home;
@@ -4981,19 +4989,24 @@ public class MainActivity extends Activity {
         final int color=glowBase;
         final long id=glowId;
         final int renderedToken=loadToken;final String renderedScreen=screen;
-        scroll.post(()->{
-            if(renderedToken!=loadToken||!renderedScreen.equals(screen))return;
-            if(target!=null){
-                scroll.scrollTo(0,Math.max(0,target.getTop()-px(120)));
-                lastAppliedJumpId=id;
-                if(targetBubble!=null){
-                    targetBubble.postDelayed(()->{
+        // post() alone may run before layout has assigned the new row positions.
+        // Resolve the explicit jump before the first rendered frame, not at a stale top=0.
+        list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
+            @Override public boolean onPreDraw(){
+                if(list.getViewTreeObserver().isAlive())list.getViewTreeObserver().removeOnPreDrawListener(this);
+                if(renderedToken!=loadToken||!renderedScreen.equals(screen))return true;
+                if(target!=null&&target.getParent()==list){
+                    scroll.scrollTo(0,Math.max(0,target.getTop()-px(120)));
+                    lastAppliedJumpId=id;
+                    if(targetBubble!=null)targetBubble.postDelayed(()->{
                         if(renderedToken==loadToken&&target.getParent()==list)
                             pulseMessage(target,targetBubble,color,id);
                     },190);
-                }
-            }else scroll.scrollTo(0,0);
+                }else scroll.scrollTo(0,0);
+                return true;
+            }
         });
+        list.requestLayout();
     }
     private int mixColors(int a,int b,float t){
         return Color.rgb(
@@ -6806,6 +6819,7 @@ public class MainActivity extends Activity {
             startRoundPlayback(a,holder,preview,overlay);
         });
         holder.setOnLongClickListener(v->{mediaActions(a);return true;});
+        if(chatCircle)wrap.addView(transcriptAction(a),p(size,40));
         return wrap;
     }
     private void attachRoundRing(MessageDb.Attachment a,FrameLayout holder,RoundControls controls){
@@ -6869,6 +6883,7 @@ public class MainActivity extends Activity {
             playerStrip.setVisibility(View.VISIBLE);
             playerText.setText((a.kind.equals("voice")?"Голосовое · ":"Музыка · ")+(a.author==null?"":a.author));
         });
+        if(!gallery)outer.addView(transcriptAction(a),p(-1,40));
         outer.setOnLongClickListener(v->{mediaActions(a);return true;});return outer;
     }
     private void clearMediaSelection(){
@@ -7087,6 +7102,24 @@ public class MainActivity extends Activity {
               });
           }).setNegativeButton("Отмена",null).show();
     }
+    private View transcriptAction(MessageDb.Attachment a){
+        TextView action=text("Расшифровать",12,ACCENT);
+        action.setGravity(Gravity.CENTER);action.setMinHeight(px(40));
+        action.setContentDescription("Расшифровать звук локально");
+        action.setOnClickListener(v->openSpeechTranscript(a));
+        return action;
+    }
+    private void openSpeechTranscript(MessageDb.Attachment a){
+        final String archive=activeKey;
+        resolveMedia(a.path,uri->{
+            if(!archive.equals(activeKey)||isFinishing()||isDestroyed())return;
+            Intent intent=new Intent(this,MediaTranscriptActivity.class).setData(uri)
+                .putExtra("archive",archive).putExtra("message",a.messageId).putExtra("attachment",a.id)
+                .putExtra("kind",a.kind).putExtra("path",a.path);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent,119);
+        });
+    }
     private AlertDialog mediaActions(MessageDb.Attachment a){
         boolean round="round".equals(a.kind);
         MediaSavePolicy.Spec spec=MediaSavePolicy.plan(a.path,a.kind,false);
@@ -7106,6 +7139,9 @@ public class MainActivity extends Activity {
                     .putExtra("vision_video",!"image".equals(a.kind)).putExtra("vision_message",a.messageId);
                 startActivityForResult(analyst,119);
             }));
+        }
+        if("voice".equals(a.kind)||"audio".equals(a.kind)||"round".equals(a.kind)||"video".equals(a.kind)){
+            names.add("Расшифровать звук локально");actions.add(()->openSpeechTranscript(a));
         }
         names.add("Изменить отметку «Избранное»");actions.add(()->toggleStar(a.messageId));
         String saveLabel=spec.destination==MediaSavePolicy.Destination.PICTURES||spec.destination==MediaSavePolicy.Destination.MOVIES
