@@ -22,6 +22,7 @@ public final class LocalSpeechRuntime {
         whisper.setEncoder(new File(dir,spec.names[0]).getAbsolutePath());
         whisper.setDecoder(new File(dir,spec.names[1]).getAbsolutePath());
         whisper.setLanguage("ru".equals(language)?"ru":"");whisper.setTask("transcribe");
+        whisper.setTailPaddings(SpeechQualityPolicy.TAIL_FRAMES);
         OfflineModelConfig model=new OfflineModelConfig();
         model.setWhisper(whisper);model.setTokens(new File(dir,spec.names[2]).getAbsolutePath());
         model.setModelType("whisper");model.setProvider("cpu");model.setDebug(false);
@@ -42,6 +43,8 @@ public final class LocalSpeechRuntime {
                     recognizer.decode(stream);
                     SpeechModelFiles.cancelled(cancel);
                     String result=recognizer.getResult(stream).getText().trim();
+                    if(SpeechQualityPolicy.repeatedLoop(result))
+                        throw new IOException("Распознавание зациклилось на "+stamp+". Попробуй другую модель или язык; ненадёжный текст не сохранён.");
                     if(!result.isEmpty()){
                         if(text.length()+result.length()+20>32000)throw new IOException("Слишком длинная расшифровка; раздели запись");
                         if(text.length()>0)text.append("\n\n");
