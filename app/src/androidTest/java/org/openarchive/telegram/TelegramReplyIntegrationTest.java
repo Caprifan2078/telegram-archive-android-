@@ -44,6 +44,13 @@ public class TelegramReplyIntegrationTest {
    assertTrue(replies.get(items.get(1).id).preview.contains("Оригинал"));
    assertEquals(-1,replies.get(items.get(3).id).targetId);
    assertEquals(999,replies.get(items.get(3).id).telegramId);
+   ReplyNetwork network=db.analytics().replies;
+   assertEquals("All exported reply links",2,network.total);
+   assertEquals("Only uniquely resolved originals",1,network.resolved);
+   assertEquals(1,network.missing());
+   assertEquals(1,network.top.size());
+   assertEquals("Никита",network.top.get(0).target);
+   assertEquals(1,network.top.get(0).count);
    SQLiteDatabase sql=db.getReadableDatabase();
    try(Cursor c=sql.rawQuery("SELECT COUNT(*) FROM telegram_ids",null)){
     assertTrue(c.moveToFirst());assertEquals(4,c.getInt(0));
