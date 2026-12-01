@@ -23,6 +23,7 @@ case "$suite" in
   chat_storage) classes=(CollectionsDatabaseTest CustomizationGroupTest MultiConversationRegistryRegressionTest QaTrashRestoreRegressionTest QuoteSavedStoreIntegrationTest TelegramReplyIntegrationTest) ;;
   migrations) classes=(ConversationPeriodsMigrationTest LocalProfileMigrationTest RelationshipsMigrationTest SchemaCollisionMigrationTest) ;;
   qa138_jump) classes=(Qa00MediaLifecycleTest PinnedFocusNavigationRegressionTest ChatVisualConsistencyRegressionTest) ;;
+  qa140_workspace) classes=(TranscriptWorkspaceRegressionTest) ;;
   qa137_speech) classes=(SpeechTranscriptionIntegrationTest) ;;
   qa137_media_polish) classes=(RoundRingContinuityTest FloatingRoundLifecycleRegressionTest FloatingRoundReattachRegressionTest ChatVisualConsistencyRegressionTest VoiceSeekUiRegressionTest Qa00MediaLifecycleTest UiChromeOverlapRegressionTest PinnedFocusNavigationRegressionTest) ;;
   qa136_media_polish) classes=(RoundRingContinuityTest FloatingRoundLifecycleRegressionTest FloatingRoundReattachRegressionTest ChatVisualConsistencyRegressionTest VoiceSeekUiRegressionTest Qa00MediaLifecycleTest UiChromeOverlapRegressionTest) ;;
