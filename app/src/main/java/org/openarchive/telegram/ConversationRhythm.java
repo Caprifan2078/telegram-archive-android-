@@ -38,7 +38,7 @@ final class ConversationRhythm {
     static final class Snapshot {
         final Intervals all;
         final Map<String,Intervals> bySender;
-        final long sessions,pairedSessions,sessionSpanSeconds,invalidClock,backwards,longestGapSeconds;
+        final long sessions,pairedSessions,sessionSpanSeconds,invalidClock,backwards,longestGapSeconds,unknownSender;
         final Map<String,Long> starts;
         Snapshot(Builder b){
             all=new Intervals(b.all);
@@ -51,7 +51,7 @@ final class ConversationRhythm {
             bySender=Collections.unmodifiableMap(directional);starts=Collections.unmodifiableMap(initiations);
             sessions=b.sessions;pairedSessions=b.pairedSessions+(b.sessionPaired?1:0);
             sessionSpanSeconds=b.sessionSpanSeconds;
-            invalidClock=b.invalidClock;backwards=b.backwards;longestGapSeconds=b.longestGapSeconds;
+            invalidClock=b.invalidClock;backwards=b.backwards;longestGapSeconds=b.longestGapSeconds;unknownSender=b.unknownSender;
         }
     }
     private static final class Person {
@@ -66,7 +66,8 @@ final class ConversationRhythm {
         private LocalDateTime previous;
         private long sessions,pairedSessions,sessionSpanSeconds,invalidClock,backwards,longestGapSeconds;
         void message(String sender,LocalDateTime clock){
-            if(sender==null||"системное сообщение".equals(sender))return;
+            if("системное сообщение".equals(sender))return;
+            if(sender==null||"неизвестный отправитель".equals(sender)){unknownSender++;boundary();return;}
             if(!many&&!people.containsKey(sender)){
                 if(people.size()==2){many=true;people.clear();}
                 else people.put(sender,new Person());
