@@ -20,7 +20,12 @@ public final class MediaTranscriptActivity extends Activity {
     private static final AtomicBoolean ENGINE_BUSY=new AtomicBoolean();
     private ViewerPalette palette;
     private Button modelButton,languageButton,download,recognize,stop,save,analyst,copy;
-    private TextView status,result;
+    private TextView status,result,resultHeading;
+    private LinearLayout settingsPanel,actionPanel;
+    private Button settingsToggle;
+    private ProgressBar taskProgress;
+    private boolean settingsOpen, saving;
+    private String resultModel="",resultLanguage="";
     private String archive,kind,path,language="ru",transcript="";
     private long message,attachment;
     private Uri source;
@@ -50,12 +55,25 @@ public final class MediaTranscriptActivity extends Activity {
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(14),dp(12),dp(14),dp(20));body.setBackgroundColor(palette.background);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(body);setContentView(scroll);
+        scroll.setOnApplyWindowInsetsListener((v,insets)->{
+            if(android.os.Build.VERSION.SDK_INT>=30){android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());scroll.setPadding(safe.left,safe.top,safe.right,safe.bottom);}
+            else scroll.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+            return insets;
+        });scroll.requestApplyInsets();
         TextView heading=text("Расшифровка медиа",23);heading.setTypeface(null,android.graphics.Typeface.BOLD);body.addView(heading);
         body.addView(text("Сообщение #"+message+" · звук обрабатывается только на устройстве",13));
         if("audio".equals(kind))body.addView(text("Речь и вокал в музыке могут распознаваться неточно; инструментальная музыка не превращается в текст.",13));
-        body.addView(text("До 15 минут на запись. Время в тексте — начало приблизительного 20-секундного блока; слова на границах могут теряться.",13));
-        modelButton=button("");body.addView(modelButton);
-        languageButton=button(language.equals("ru")?"Язык: русский":"Язык: автоматически");body.addView(languageButton);
+        body.addView(text("До 15 минут · офлайн · временные отметки приблизительные",13));
+        recognize=button("Распознать звук");body.addView(recognize);
+        ViewerUi.styleButton(recognize,palette.chip,palette.accent,palette.light);
+        settingsToggle=button("");body.addView(settingsToggle);
+        settingsPanel=new LinearLayout(this);settingsPanel.setOrientation(LinearLayout.VERTICAL);
+        settingsPanel.setPadding(dp(8),dp(6),dp(8),dp(8));
+        settingsPanel.setBackground(ViewerUi.surface(this,palette.surface,ViewerUi.CARD,palette.light,false));body.addView(settingsPanel);
+        settingsToggle.setOnClickListener(v->{settingsOpen=!settingsOpen;refresh();});
+        modelButton=button("");settingsPanel.addView(modelButton);
+        languageButton=button(language.equals("ru")?"Язык: русский":"Язык: автоматически");settingsPanel.addView(languageButton);
+        settingsPanel.addView(text("Модели скачиваются отдельно. Слова на границах аудиоблоков могут теряться.",13));
         modelButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Модель распознавания")
             .setSingleChoiceItems(new String[]{"Tiny INT8 · быстрее · ~104 МБ","Base INT8 · качественнее · ~161 МБ"},spec==SpeechModelFiles.TINY?0:1,(d,n)->{
                 spec=n==0?SpeechModelFiles.TINY:SpeechModelFiles.BASE;
@@ -66,15 +84,23 @@ public final class MediaTranscriptActivity extends Activity {
                 language=n==0?"ru":"auto";prefs.edit().putString("language",language).apply();
                 languageButton.setText(n==0?"Язык: русский":"Язык: автоматически");d.dismiss();
             }).setNegativeButton("Отмена",null).show());
-        download=button("Скачать / проверить модель");body.addView(download);
-        recognize=button("Распознать звук");body.addView(recognize);
-        ViewerUi.styleButton(recognize,palette.chip,palette.accent,palette.light);
+        download=button("Скачать / проверить модель");settingsPanel.addView(download);
+        taskProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        taskProgress.setIndeterminate(true);
+        taskProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(palette.accent));
+        body.addView(taskProgress,new LinearLayout.LayoutParams(-1,dp(5)));
         stop=button("Отменить");body.addView(stop);stop.setOnClickListener(v->{cancel.set(true);stop.setEnabled(false);status.setText("Отмена запрошена…");});
         status=text("",13);body.addView(status);
-        result=text("",16);result.setTextIsSelectable(true);body.addView(result);
-        copy=button("Скопировать текст");body.addView(copy);
-        save=button("Сохранить в заметки со ссылкой");body.addView(save);
-        analyst=button("Сделать конспект в локальном ИИ");body.addView(analyst);
+        resultHeading=text("",14);body.addView(resultHeading);
+        result=text("",16);result.setTextIsSelectable(true);result.setLineSpacing(dp(3),1f);
+        result.setPadding(dp(12),dp(10),dp(12),dp(10));
+        result.setBackground(ViewerUi.surface(this,palette.surface,ViewerUi.CARD,palette.light,false));body.addView(result);
+        actionPanel=new LinearLayout(this);actionPanel.setOrientation(LinearLayout.VERTICAL);body.addView(actionPanel);
+        analyst=button("Сделать конспект");actionPanel.addView(analyst);
+        ViewerUi.styleButton(analyst,palette.chip,palette.accent,palette.light);
+        LinearLayout secondary=new LinearLayout(this);secondary.setOrientation(LinearLayout.HORIZONTAL);actionPanel.addView(secondary);
+        copy=button("Копировать");secondary.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+        save=button("В заметки");secondary.addView(save,new LinearLayout.LayoutParams(0,-2,1));
         copy.setOnClickListener(v->{
             android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             if(clipboard!=null){ClipData data=ClipData.newPlainText("Расшифровка",transcript);
@@ -103,11 +129,19 @@ public final class MediaTranscriptActivity extends Activity {
         boolean available=runtimeAvailable();
         modelButton.setText(spec.label+(SpeechModelFiles.present(getNoBackupFilesDir(),spec)?" · установлен":" · не скачан"));
         modelButton.setEnabled(!busy);languageButton.setEnabled(!busy);
+        settingsToggle.setText("Настройки · "+spec.key+" · "+("ru".equals(language)?"RU":"авто")+(settingsOpen?"  ▾":"  ›"));
+        settingsPanel.setVisibility(settingsOpen?android.view.View.VISIBLE:android.view.View.GONE);
         download.setEnabled(!busy&&available);recognize.setEnabled(!busy&&available);
-        stop.setVisibility(busy?android.view.View.VISIBLE:android.view.View.GONE);stop.setEnabled(busy&&!cancel.get());
-        boolean ready=!busy&&!transcript.isEmpty();
-        for(Button b:new Button[]{copy,save,analyst}){b.setVisibility(ready?android.view.View.VISIBLE:android.view.View.GONE);b.setEnabled(ready);}
-        save.setEnabled(ready&&!saved);
+        recognize.setText(transcript.isEmpty()?"Распознать звук":"Распознать заново");
+        taskProgress.setVisibility(busy?android.view.View.VISIBLE:android.view.View.GONE);
+        stop.setVisibility(busy&&!saving?android.view.View.VISIBLE:android.view.View.GONE);stop.setEnabled(busy&&!saving&&!cancel.get());
+        boolean hasText=!transcript.isEmpty(),ready=!busy&&hasText;
+        int visibility=hasText?android.view.View.VISIBLE:android.view.View.GONE;
+        resultHeading.setVisibility(visibility);result.setVisibility(visibility);
+        resultHeading.setText("Расшифровка · "+resultModel+" · "+resultLanguage+" · проверь по оригиналу");
+        actionPanel.setVisibility(visibility);
+        for(Button b:new Button[]{copy,save,analyst})b.setEnabled(ready);
+        save.setText(saved?"Сохранено":"В заметки");save.setEnabled(ready&&!saved);
     }
     private void confirmDownload(boolean thenRecognize){
         if(busy)return;
@@ -120,7 +154,8 @@ public final class MediaTranscriptActivity extends Activity {
         if(!ENGINE_BUSY.compareAndSet(false,true)){status.setText("Предыдущая операция ещё завершается.");return;}
         final SpeechModelFiles.Spec selected=spec;final String selectedLanguage=language;
         busy=true;cancel.set(false);status.setText(install?"Проверяю модель…":"Проверяю файлы и декодирую звук…");refresh();
-        if(transcribe){transcript="";saved=false;result.setText("");refresh();}
+        // Keep the last successful result until a replacement has succeeded.
+        // Cancellation, model failure, or silence must not destroy useful text.
         worker.execute(()->{
             String output=null,error=null;
             Consumer<String> progress=value->runOnUiThread(()->{if(!closed&&busy&&!cancel.get())status.setText(value);});
@@ -150,9 +185,14 @@ public final class MediaTranscriptActivity extends Activity {
                 if(cancel.get()){status.setText("Операция отменена.");refresh();return;}
                 if(failed!=null){status.setText(failed);refresh();return;}
                 if(transcribe){
-                    transcript=decoded==null?"":decoded.trim();
-                    result.setText(transcript);
-                    status.setText(transcript.isEmpty()?"Речь не распознана.": "Автоматическая расшифровка · проверь её по оригиналу.");
+                    String replacement=decoded==null?"":decoded.trim();
+                    if(replacement.isEmpty()){
+                        status.setText(transcript.isEmpty()?"Речь не распознана.":"Речь не распознана. Предыдущий текст сохранён.");
+                    }else{
+                        saved=saved&&transcript.equals(replacement)&&selected.key.equals(resultModel)&&selectedLanguage.equals(resultLanguage);
+                        transcript=replacement;resultModel=selected.key;resultLanguage=selectedLanguage;
+                        result.setText(transcript);status.setText("Автоматическая расшифровка готова.");
+                    }
                 }else status.setText("Модель установлена, SHA-256 совпал.");
                 refresh();
             });
@@ -161,19 +201,19 @@ public final class MediaTranscriptActivity extends Activity {
     private void saveNote(){
         if(busy||saved||transcript.isEmpty())return;
         final String text="Автоматическая расшифровка (не оригинальная цитата) · сообщение #"+message+" · вложение #"+attachment+"\n\n"+transcript;
-        busy=true;cancel.set(false);refresh();
+        busy=true;saving=true;cancel.set(false);refresh();
         worker.execute(()->{
             long id=-1;
-            try(SavedStore notes=new SavedStore(this)){id=notes.addQuote(text,archive,message);}
+            try(SavedStore notes=new SavedStore(this)){id=notes.addGeneratedNoteOnce(text,archive,message);}
             catch(Exception ignored){}
             final long stored=id;
-            runOnUiThread(()->{if(closed)return;busy=false;saved=stored>0;status.setText(saved?"Сохранено в личных заметках.":"Не удалось сохранить заметку.");refresh();});
+            runOnUiThread(()->{if(closed)return;busy=false;saving=false;saved=stored>0;status.setText(saved?"Сохранено в личных заметках.":"Не удалось сохранить заметку.");refresh();});
         });
     }
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);
         if(request==119&&code==RESULT_OK&&data!=null){setResult(code,data);finish();}
     }
-    @Override protected void onStop(){if(busy)cancel.set(true);super.onStop();}
+    @Override protected void onStop(){if(busy&&!saving)cancel.set(true);super.onStop();}
     @Override protected void onDestroy(){closed=true;cancel.set(true);worker.shutdownNow();super.onDestroy();}
 }
