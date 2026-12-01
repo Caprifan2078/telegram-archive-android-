@@ -1014,6 +1014,24 @@ public final class DeepAnalystActivity extends Activity {
                     results.addView(text("Конспект расшифровки · по фрагментам",18));
                     results.addView(text("Источник: сообщение #"+speechMessage+" · вложение #"+speechAttachment+". Обработано "+fragments.size()+" фрагментов; пустых ответов: "+failed+". Это вывод ИИ, не оригинальная цитата.",13));
                     TextView output=text(notes,15);output.setTextIsSelectable(true);results.addView(output);
+                    Button saveSummary=button("Сохранить конспект в заметки");results.addView(saveSummary);
+                    saveSummary.setEnabled(failed<fragments.size()&&!notes.trim().isEmpty());
+                    saveSummary.setOnClickListener(v->{
+                        if(busy||stopped.get())return;
+                        saveSummary.setEnabled(false);
+                        final String body="Конспект ИИ по автоматической расшифровке (не оригинальная цитата) · сообщение #"+speechMessage+" · вложение #"+speechAttachment+"\n\n"+notes;
+                        worker.execute(()->{
+                            long stored=-1;
+                            try(SavedStore store=new SavedStore(this)){stored=store.addGeneratedNoteOnce(body,archive,speechMessage);}
+                            catch(Exception ignored){}
+                            final boolean success=stored>0;
+                            runOnUiThread(()->{
+                                if(stopped.get())return;
+                                saveSummary.setText(success?"Конспект сохранён":"Повторить сохранение");
+                                saveSummary.setEnabled(!success);
+                            });
+                        });
+                    });
                     Button origin=button("Открыть исходное сообщение");results.addView(origin);
                     origin.setOnClickListener(v->{setResult(RESULT_OK,new Intent().putExtra("archive",archive).putExtra("message",speechMessage));finish();});
                     revealResults();
