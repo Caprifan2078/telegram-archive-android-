@@ -47,3 +47,6 @@
 # Real minified APK crashed at SamplerConfig.getTopK()I (SIGABRT).
 # Keep this optional library's entire JNI-facing namespace; absent in light builds.
 -keep class com.google.ai.edge.litertlm.** { *; }
+
+# Sherpa Kotlin/JNI native field and method names must remain stable.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
