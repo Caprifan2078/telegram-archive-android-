@@ -39,6 +39,26 @@ final class SavedStore extends SQLiteOpenHelper {
         v.put("origin_archive",archiveKey);v.put("origin_message",messageId);
         return getWritableDatabase().insertOrThrow("saved_notes",null,v);
     }
+    /** Exact generated notes are idempotent, including across reopened screens.
+     * A write transaction serializes concurrent saves from :speech and :analyst.
+     * Distinct corrections, source messages and attachments remain distinct.
+     */
+    long addGeneratedNoteOnce(String body,String archiveKey,long messageId){
+        if(body==null||body.trim().isEmpty()||archiveKey==null||archiveKey.isEmpty()||messageId<=0)
+            throw new IllegalArgumentException("Invalid generated note");
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            long existing=-1;
+            try(Cursor c=db.rawQuery("SELECT id FROM saved_notes WHERE origin_archive=? AND origin_message=? AND body=? AND file_id IS NULL ORDER BY id LIMIT 1",
+                new String[]{archiveKey,Long.toString(messageId),body})){
+                if(c.moveToFirst())existing=c.getLong(0);
+            }
+            long id=existing>0?existing:addQuote(body,archiveKey,messageId);
+            db.setTransactionSuccessful();
+            return id;
+        }finally{db.endTransaction();}
+    }
     /** Restore portable notes without discarding quote anchors, creation time or attachment MIME. */
     long addRestored(long created,String body,String fileName,String fileId,String mime,
                      String originArchive,long originMessageId){
