@@ -27,6 +27,7 @@ public final class DeepAnalystActivity extends Activity {
     private boolean activityVisible;
     private Uri visionUri;
     private String speechTranscript;
+    private boolean speechCorrected;
     private long speechMessage=-1,speechAttachment=-1;
     private Button speechSummaryAction;
     private boolean visionVideo;
@@ -86,6 +87,7 @@ public final class DeepAnalystActivity extends Activity {
         try{if(!getDatabasePath(DeepChatContext.dbName(archive)).isFile()){finish();return;}}catch(IllegalArgumentException bad){finish();return;}
         compareArchive=getIntent().getStringExtra("compare_archive");
         speechTranscript=getIntent().getStringExtra("speech_transcript");
+        speechCorrected=getIntent().getBooleanExtra("speech_corrected",false);
         speechMessage=getIntent().getLongExtra("speech_message",-1);
         speechAttachment=getIntent().getLongExtra("speech_attachment",-1);
         if(speechMessage<=0||speechAttachment<=0||speechTranscript==null||speechTranscript.length()>TranscriptSummary.MAX_CHARS||speechTranscript.trim().isEmpty())
@@ -110,7 +112,7 @@ public final class DeepAnalystActivity extends Activity {
         TextView title=text(relationships?"Взаимоотношения":compareArchive==null?"Глубокий анализ":"Сравнение двух переписок",22);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setPadding(0,dp(4),0,dp(4));if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);panel.addView(title);
         panel.addView(text(relationships?"Поступки, взаимность, забота и конфликты. Выводы только по сообщениям, не оценка личности.":compareArchive==null?"Локальный ИИ · быстрый вопрос или полный проход. Ответы могут ошибаться.":"Локальный ИИ · отдельные выборки А и Б. Сравнение по цитатам, не полный проход.",14));
         if(speechTranscript!=null){
-            panel.addView(text("Получена автоматическая расшифровка сообщения #"+speechMessage+" · "+speechTranscript.length()+" знаков. Это не проверенная цитата.",14));
+            panel.addView(text((speechCorrected?"Получена расшифровка с ручными исправлениями сообщения #":"Получена автоматическая расшифровка сообщения #")+speechMessage+" · "+speechTranscript.length()+" знаков. Это не проверенная цитата.",14));
             speechSummaryAction=button("Составить конспект расшифровки");panel.addView(speechSummaryAction);
             speechSummaryAction.setOnClickListener(v->summarizeSpeech());
             Button showTranscript=button("Показать исходную расшифровку");panel.addView(showTranscript);
@@ -1014,6 +1016,24 @@ public final class DeepAnalystActivity extends Activity {
                     results.addView(text("Конспект расшифровки · по фрагментам",18));
                     results.addView(text("Источник: сообщение #"+speechMessage+" · вложение #"+speechAttachment+". Обработано "+fragments.size()+" фрагментов; пустых ответов: "+failed+". Это вывод ИИ, не оригинальная цитата.",13));
                     TextView output=text(notes,15);output.setTextIsSelectable(true);results.addView(output);
+                    Button saveSummary=button("Сохранить конспект в заметки");results.addView(saveSummary);
+                    saveSummary.setEnabled(failed<fragments.size()&&!notes.trim().isEmpty());
+                    saveSummary.setOnClickListener(v->{
+                        if(busy||stopped.get())return;
+                        saveSummary.setEnabled(false);
+                        final String body=(speechCorrected?"Конспект ИИ по расшифровке с ручными исправлениями":"Конспект ИИ по автоматической расшифровке")+" (не оригинальная цитата) · сообщение #"+speechMessage+" · вложение #"+speechAttachment+"\n\n"+notes;
+                        worker.execute(()->{
+                            long stored=-1;
+                            try(SavedStore store=new SavedStore(this)){stored=store.addGeneratedNoteOnce(body,archive,speechMessage);}
+                            catch(Exception ignored){}
+                            final boolean success=stored>0;
+                            runOnUiThread(()->{
+                                if(stopped.get())return;
+                                saveSummary.setText(success?"Конспект сохранён":"Повторить сохранение");
+                                saveSummary.setEnabled(!success);
+                            });
+                        });
+                    });
                     Button origin=button("Открыть исходное сообщение");results.addView(origin);
                     origin.setOnClickListener(v->{setResult(RESULT_OK,new Intent().putExtra("archive",archive).putExtra("message",speechMessage));finish();});
                     revealResults();

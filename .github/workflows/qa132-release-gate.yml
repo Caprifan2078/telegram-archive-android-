@@ -1,7 +1,7 @@
-name: QA139 speech quality and performance gate
+name: QA140 speech integrity and transcript workspace gate
 on:
   push:
-    branches: [qa/qa139-speech-quality-20261201]
+    branches: [qa/qa140-transcript-workspace-20261201]
 permissions:
   contents: read
 concurrency:
@@ -16,6 +16,8 @@ jobs:
       matrix:
         include:
           - {api: 35, suite: qa137_speech, shard: '', label: speech}
+          - {api: 35, suite: qa140_workspace, shard: '', label: workspace}
+          - {api: 30, suite: qa140_workspace, shard: '', label: workspace}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -98,7 +100,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa139-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa140-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -107,7 +109,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa139-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa140-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
