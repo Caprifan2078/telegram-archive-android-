@@ -132,7 +132,7 @@ public class RoundPlayerActivity extends Activity {
         bottomBar.setPadding(dp(10),dp(7),dp(10),dp(10));bottomBar.setBackground(glass(18));
         FrameLayout.LayoutParams bottom=new FrameLayout.LayoutParams(-1,dp(116),Gravity.BOTTOM);
         bottom.setMargins(dp(12),0,dp(12),dp(16));root.addView(bottomBar,bottom);
-        timeline=new SeekBar(this);timeline.setContentDescription("Перемотка видео");bottomBar.addView(timeline,new LinearLayout.LayoutParams(-1,dp(40)));
+        timeline=new SeekBar(this);timeline.setEnabled(false);timeline.setContentDescription("Перемотка видео");bottomBar.addView(timeline,new LinearLayout.LayoutParams(-1,dp(40)));
         timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             @Override public void onStartTrackingTouch(SeekBar b){scrubbing=true;}
             @Override public void onStopTrackingTouch(SeekBar b){seekVideoTo(b.getProgress());scrubbing=false;}
@@ -159,19 +159,21 @@ public class RoundPlayerActivity extends Activity {
         video.setOnPreparedListener(mp->{
             ui.removeCallbacks(prepareTimeout);
             prepared=true;currentPlayer=mp;mp.setLooping(true);
+            int duration=Math.max(0,mp.getDuration());
+            timeline.setMax(Math.max(1,duration));timeline.setEnabled(duration>0&&video.canSeekForward());
             if(restoredPosition>0)seekVideoTo(restoredPosition);
             if(foreground&&playWhenReady){video.start();applySpeed();}else video.pause();
             ui.removeCallbacks(update);if(foreground)ui.post(update);
         });
         video.setOnErrorListener((mp,what,extra)->{
-            prepared=false;currentPlayer=null;ui.removeCallbacks(update);ui.removeCallbacks(prepareTimeout);video.stopPlayback();released=true;
+            prepared=false;currentPlayer=null;timeline.setEnabled(false);ui.removeCallbacks(update);ui.removeCallbacks(prepareTimeout);video.stopPlayback();released=true;
             time.setText("Ошибка видео. Нажми ▶ для повтора. Оригинал сохранён.");return true;
         });
         loadVideo();
         root.requestApplyInsets();
     }
     private void loadVideo(){
-        prepared=false;released=false;currentPlayer=null;time.setText("Подготовка видео…");
+        prepared=false;released=false;currentPlayer=null;timeline.setEnabled(false);time.setText("Подготовка видео…");
         ui.removeCallbacks(prepareTimeout);video.setVideoURI(sourceUri);ui.postDelayed(prepareTimeout,15000);
     }
     private void chooseSpeed(Button control){

@@ -19,6 +19,8 @@ public final class YoSearchHostCheck {
         if(!corrected.fts.contains("body:ёлочка"))
             throw new AssertionError("Fuzzy plan lost source index spelling");
         System.out.println("ё-опечатка\t"+corrected.fts);
+        if(!OfflineSynonymSearch.make("  Никиту",true).fts.contains("body:никита"))
+            throw new AssertionError("Leading whitespace broke name morphology");
         OfflineSynonymSearch.Plan optOut=OfflineSynonymSearch.make("ёлка",false);
         if(!"body:ёлка*".equals(optOut.fts)) throw new AssertionError("Exact-mode ё changed");
     }
