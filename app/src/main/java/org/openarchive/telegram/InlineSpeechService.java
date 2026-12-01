@@ -33,10 +33,10 @@ public final class InlineSpeechService extends Service {
         if(!MediaTranscriptActivity.ENGINE_BUSY.compareAndSet(false,true)){reply(destination,ERROR,"Другая расшифровка ещё выполняется");return true;}
         running=true;client=destination;cancel.set(false);
         worker.execute(()->{
-            String result=null,error=null;
+            String result=null,error=null;boolean corrected=false;
             try(TranscriptStore store=new TranscriptStore(this)){
                 TranscriptStore.Entry existing=store.get(key);
-                if(existing!=null)result=existing.text;
+                if(existing!=null){result=existing.text;corrected=existing.corrected;}
                 else{
                     SpeechModelFiles.Spec spec=SpeechModelFiles.byKey(model);
                     Consumer<String> progress=value->{if(!cancel.get())reply(destination,PROGRESS,value);};
@@ -64,18 +64,19 @@ public final class InlineSpeechService extends Service {
                 Throwable cause=problem instanceof InvocationTargetException&&problem.getCause()!=null?problem.getCause():problem;
                 error=cancel.get()?"Отменено":cause instanceof IOException?cause.getMessage():"Не удалось распознать речь";
             }finally{MediaTranscriptActivity.ENGINE_BUSY.set(false);}
-            final String output=result,failed=error;
+            final String output=result,failed=error;final boolean wasCorrected=corrected;
             new Handler(Looper.getMainLooper()).post(()->{
                 running=false;client=null;
                 if(cancel.get())reply(destination,ERROR,"Отменено");
                 else if(failed!=null)reply(destination,ERROR,failed);
-                else reply(destination,DONE,output);
+                else reply(destination,DONE,output,wasCorrected);
             });
         });return true;
     }
-    private static void reply(Messenger receiver,int what,String value){
+    private static void reply(Messenger receiver,int what,String value){reply(receiver,what,value,false);}
+    private static void reply(Messenger receiver,int what,String value,boolean corrected){
         try{
-            Message msg=Message.obtain(null,what);Bundle b=new Bundle();b.putString("value",value==null?"":value);msg.setData(b);receiver.send(msg);
+            Message msg=Message.obtain(null,what);Bundle b=new Bundle();b.putString("value",value==null?"":value);b.putBoolean("corrected",corrected);msg.setData(b);receiver.send(msg);
         }catch(RemoteException ignored){}
     }
     @Override public boolean onUnbind(Intent intent){cancel.set(true);return false;}
