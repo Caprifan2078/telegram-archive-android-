@@ -51,7 +51,7 @@ public final class InlineSpeechService extends Service {
                     ActivityManager am=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
                     ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
                     if(am!=null){am.getMemoryInfo(info);
-                        if(info.lowMemory||info.availMem<("tiny".equals(model)?500L:750L)*1024*1024)
+                        if(info.lowMemory||info.availMem<("gigaam".equals(model)?1100L:"tiny".equals(model)?500L:750L)*1024*1024)
                             throw new IOException("Недостаточно свободной памяти");}
                     result=(String)Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",
                         Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class)
