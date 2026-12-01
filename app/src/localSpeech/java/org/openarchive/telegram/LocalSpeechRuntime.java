@@ -18,14 +18,24 @@ public final class LocalSpeechRuntime {
         SpeechModelFiles.Spec spec=SpeechModelFiles.byKey(modelKey);
         File dir=SpeechModelFiles.verify(context.getNoBackupFilesDir(),spec,cancel);
         SpeechModelFiles.cancelled(cancel);
-        OfflineWhisperModelConfig whisper=new OfflineWhisperModelConfig();
-        whisper.setEncoder(new File(dir,spec.names[0]).getAbsolutePath());
-        whisper.setDecoder(new File(dir,spec.names[1]).getAbsolutePath());
-        whisper.setLanguage("ru".equals(language)?"ru":"");whisper.setTask("transcribe");
-        whisper.setTailPaddings(SpeechQualityPolicy.TAIL_FRAMES);
         OfflineModelConfig model=new OfflineModelConfig();
-        model.setWhisper(whisper);model.setTokens(new File(dir,spec.names[2]).getAbsolutePath());
-        model.setModelType("whisper");model.setProvider("cpu");model.setDebug(false);
+        if(spec==SpeechModelFiles.GIGA){
+            com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig transducer=new com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig();
+            transducer.setEncoder(new File(dir,spec.names[0]).getAbsolutePath());
+            transducer.setDecoder(new File(dir,spec.names[1]).getAbsolutePath());
+            transducer.setJoiner(new File(dir,spec.names[2]).getAbsolutePath());
+            model.setTransducer(transducer);model.setTokens(new File(dir,spec.names[3]).getAbsolutePath());
+            model.setModelType("nemo_transducer");
+        }else{
+            OfflineWhisperModelConfig whisper=new OfflineWhisperModelConfig();
+            whisper.setEncoder(new File(dir,spec.names[0]).getAbsolutePath());
+            whisper.setDecoder(new File(dir,spec.names[1]).getAbsolutePath());
+            whisper.setLanguage("ru".equals(language)?"ru":"");whisper.setTask("transcribe");
+            whisper.setTailPaddings(SpeechQualityPolicy.TAIL_FRAMES);
+            model.setWhisper(whisper);model.setTokens(new File(dir,spec.names[2]).getAbsolutePath());
+            model.setModelType("whisper");
+        }
+        model.setProvider("cpu");model.setDebug(false);
         model.setNumThreads(Math.max(1,Math.min(3,Runtime.getRuntime().availableProcessors()/2)));
         OfflineRecognizerConfig config=new OfflineRecognizerConfig();
         config.setModelConfig(model);config.setDecodingMethod("greedy_search");
