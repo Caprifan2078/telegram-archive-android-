@@ -9,7 +9,7 @@ import java.util.function.IntSupplier;
  * Running native/SAF operations may finish, but stale results are still guarded by callers. */
 final class MediaWorkQueue {
     private final IntSupplier epoch;
-    private final ThreadPoolExecutor pool;
+    private final ThreadPoolExecutor pool,interactive;
     private boolean closed;
     private int lastEpoch;
     private boolean epochKnown;
@@ -22,18 +22,24 @@ final class MediaWorkQueue {
     MediaWorkQueue(int threads,IntSupplier epoch){
         this.epoch=epoch;
         pool=new ThreadPoolExecutor(threads,threads,0L,TimeUnit.MILLISECONDS,new LinkedBlockingQueue<Runnable>());
+        interactive=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new LinkedBlockingQueue<Runnable>());
     }
-    synchronized void execute(Runnable task){
+    void execute(Runnable task){submit(epoch.getAsInt(),task,false);}
+    void executeInteractive(Runnable task){submit(epoch.getAsInt(),task,true);}
+    void execute(int generation,Runnable task){submit(generation,task,false);}
+    private synchronized void submit(int generation,Runnable task,boolean urgent){
         if(closed)return;
         int now=epoch.getAsInt();
+        if(generation!=now)return;
         if(!epochKnown||lastEpoch!=now){
             pool.getQueue().removeIf(r->((Job)r).generation!=now);
+            interactive.getQueue().removeIf(r->((Job)r).generation!=now);
             lastEpoch=now;epochKnown=true;
         }
-        pool.execute(new Job(now,task));
+        (urgent?interactive:pool).execute(new Job(now,task));
     }
     synchronized void shutdown(){
         closed=true;
-        pool.shutdownNow();
+        pool.shutdownNow();interactive.shutdownNow();
     }
 }
