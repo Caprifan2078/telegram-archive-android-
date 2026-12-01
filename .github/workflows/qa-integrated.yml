@@ -29,6 +29,7 @@ jobs:
       - name: Host checks and optimized APK
         run: |
           python3 qa/host_tests/test_cache_trim.py
+          python3 qa/host_tests/test_document_folder.py
           python3 qa/host_tests/test_reply050.py
           python3 qa/host_tests/test_search049_sqlite.py
           gradle testCompactQaUnitTest assembleCompactQa assembleCompactQaAndroidTest --no-daemon --max-workers=2
