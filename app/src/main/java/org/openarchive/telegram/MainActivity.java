@@ -211,6 +211,8 @@ public class MainActivity extends Activity {
     private Runnable progressUpdater;private MessageDb.Attachment playingAttachment;private LinearLayout playerStrip;private TextView playerText;private Button playerPause;private FrameLayout inlineHolder;private int floatingStart=0;
     private RoundControls activeRound;
     private boolean roundDecoderPrepared;
+    // Transport intent survives the asynchronous inline/floating decoder handoff.
+    private boolean roundPlayRequested;
     private String roundPlaybackArchive="";
     // Remember the original message tile when a playing round video floats away.
     // It must be restored when the user scrolls back, not left as a grey placeholder.
@@ -7445,6 +7447,7 @@ public class MainActivity extends Activity {
     private void stopPlayback(){
         ++playbackGeneration; // invalidate any unresolved media callbacks from the previous tab
         roundDecoderPrepared=false;
+        roundPlayRequested=false;
         if(progressUpdater!=null){handler.removeCallbacks(progressUpdater);progressUpdater=null;}
         if(playerStrip!=null)playerStrip.setVisibility(View.GONE);
         inlineHolder=null;playingAttachment=null;activeAudioButton=null;
@@ -7480,16 +7483,13 @@ public class MainActivity extends Activity {
     private void startInlineRound(String path,FrameLayout holder,ImageView poster,TextView overlay,int resumeMs,boolean resumePlaying){
         // A repeated Telegram MP4 path does not identify a specific message.
         // Only tapping the active tile toggles the current decoder.
-        if(player!=null&&RoundPlaybackTarget.isSameTarget(playingPath,path,inlineHolder,holder)){
-            if(!roundDecoderPrepared)return;
-            try{
-                if(player.isPlaying()){player.pause();overlay.setVisibility(View.VISIBLE);}
-                else{player.start();overlay.setVisibility(View.GONE);}
-                if(playerPause!=null)playerPause.setText(player.isPlaying()?"⏸":"▶");
-            }catch(Exception ignored){}
+        if(playingAttachment!=null&&"round".equals(playingAttachment.kind)&&
+            RoundPlaybackTarget.isSameTarget(playingAttachment.path,path,inlineHolder,holder)){
+            toggleActivePlayback();
             return;
         }
         stopPlayback();
+        roundPlayRequested=resumePlaying;
         final int generation=playbackGeneration;
         inlineHolder=holder;
         RoundControls controls=holder.getTag() instanceof RoundControls?(RoundControls)holder.getTag():null;
@@ -7530,7 +7530,8 @@ public class MainActivity extends Activity {
                                 catch(IllegalStateException failure){toast("Не удалось восстановить позицию видео");}
                             }
                             mp.start();
-                            if(!resumePlaying)mp.pause();
+                            // Read the latest transport intent, not the captured handoff state.
+                            if(!roundPlayRequested)mp.pause();
                             if(playerPause!=null)playerPause.setText(mp.isPlaying()?"⏸":"▶");
                             diagnose[0]=new Runnable(){
                                 @Override public void run(){
@@ -8036,16 +8037,23 @@ public class MainActivity extends Activity {
         if(playerStrip!=null){
             playerStrip.setVisibility(View.VISIBLE);
             playerText.setText("◉ "+(attachment.author==null||attachment.author.trim().isEmpty()?"Видеосообщение":attachment.author));
-            boolean actuallyPlaying=false;
-            try{actuallyPlaying=player!=null&&player.isPlaying();}catch(Exception ignored){}
-            playerPause.setText(actuallyPlaying?"⏸":"▶");
+            playerPause.setText(roundPlayRequested?"⏸":"▶");
         }
     }
     private void toggleActivePlayback(){
-        if(player==null||(activeRound!=null&&!roundDecoderPrepared))return;
+        boolean round=playingAttachment!=null&&"round".equals(playingAttachment.kind)&&activeRound!=null;
+        if(round&&(player==null||!roundDecoderPrepared)){
+            // A tap during URI resolution or prepareAsync must not be discarded.
+            roundPlayRequested=!roundPlayRequested;
+            if(playerPause!=null)playerPause.setText(roundPlayRequested?"⏸":"▶");
+            activeRound.overlay.setVisibility(View.VISIBLE);
+            return;
+        }
+        if(player==null)return;
         try{
             if(player.isPlaying())player.pause();else player.start();
             boolean playing=player.isPlaying();
+            if(round)roundPlayRequested=playing;
             if(playerPause!=null)playerPause.setText(playing?"⏸":"▶");
             if(activeRound!=null)activeRound.overlay.setVisibility(playing?View.GONE:View.VISIBLE);
             if(activeAudioButton!=null&&activeAudioButton!=playerPause)
