@@ -1000,8 +1000,8 @@ public class MainActivity extends Activity {
     }
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
-        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)thumbs.evictAll();
-        else if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)thumbs.trimToSize(thumbs.maxSize()/2);
+        if(level==android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)thumbs.trimToSize(thumbs.maxSize()/2);
+        else if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)thumbs.evictAll();
     }
     // Explicit navigation stack: category -> shelf -> one chapter. No giant accordion.
     private boolean helpReturnHome=true;
