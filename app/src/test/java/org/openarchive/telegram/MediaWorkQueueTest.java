@@ -22,4 +22,28 @@ public class MediaWorkQueueTest {
         }finally{release.countDown();queue.shutdown();}
         queue.execute(()->fail("Closed queue accepted work"));
     }
+    @Test public void playbackCanStartWhilePreviewWorkerIsBlocked()throws Exception{
+        AtomicInteger epoch=new AtomicInteger(1);
+        CountDownLatch occupied=new CountDownLatch(1),release=new CountDownLatch(1),playback=new CountDownLatch(1);
+        MediaWorkQueue queue=new MediaWorkQueue(1,epoch::get);
+        try{
+            queue.execute(()->{occupied.countDown();try{release.await();}catch(InterruptedException e){Thread.currentThread().interrupt();}});
+            assertTrue(occupied.await(5,TimeUnit.SECONDS));
+            for(int i=0;i<1000;i++)queue.execute(()->{});
+            queue.executeInteractive(playback::countDown);
+            assertTrue("Playback must bypass pending previews",playback.await(5,TimeUnit.SECONDS));
+        }finally{release.countDown();queue.shutdown();}
+    }
+    @Test public void stalePrefetchSubmissionCannotBecomeCurrent(){
+        AtomicInteger epoch=new AtomicInteger(2),ran=new AtomicInteger();
+        CountDownLatch done=new CountDownLatch(1);
+        MediaWorkQueue queue=new MediaWorkQueue(1,epoch::get);
+        try{
+            queue.execute(1,ran::incrementAndGet);
+            queue.execute(done::countDown);
+            assertTrue(done.await(5,TimeUnit.SECONDS));
+            assertEquals(0,ran.get());
+        }catch(InterruptedException e){Thread.currentThread().interrupt();throw new AssertionError(e);}
+        finally{queue.shutdown();}
+    }
 }
