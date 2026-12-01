@@ -20,8 +20,11 @@ final class InlineTranscriptView extends LinearLayout {
     private final Resolver resolver;
     private final Runnable advanced;
     private final TextView toggle,body,more;
+    private final TextView provenance;
+    private final LinearLayout toolbar;
     private final LinearLayout details;
     private String cached="";
+    private boolean corrected;
     private boolean busy,expanded;
     private int generation;
     private ServiceConnection connection;
@@ -30,17 +33,22 @@ final class InlineTranscriptView extends LinearLayout {
     InlineTranscriptView(Activity host,String key,Resolver resolver,Runnable advanced,int foreground,int secondary,int accent){
         super(host);this.host=host;this.key=key;this.resolver=resolver;this.advanced=advanced;
         setOrientation(VERTICAL);
+        toolbar=new LinearLayout(host);toolbar.setOrientation(HORIZONTAL);toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        addView(toolbar,new LayoutParams(-1,-2));
         toggle=label("Аа · Расшифровать",12,accent);toggle.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         toggle.setMinHeight(dp(44));toggle.setContentDescription("Расшифровать звук локально");
-        addView(toggle,new LayoutParams(-1,-2));toggle.setOnClickListener(v->clicked());
+        toolbar.addView(toggle,new LayoutParams(0,-2,1));toggle.setOnClickListener(v->clicked());
+        more=label("⋯",22,accent);more.setGravity(Gravity.CENTER);
+        more.setMinHeight(dp(44));more.setContentDescription("Действия с расшифровкой");
+        toolbar.addView(more,new LayoutParams(dp(44),-2));
+        more.setVisibility(GONE);more.setOnClickListener(v->showActions());
         toggle.setOnLongClickListener(v->{if(!busy)openAdvanced();return true;});
         details=new LinearLayout(host);details.setOrientation(VERTICAL);
         details.setPadding(dp(5),0,dp(5),dp(4));addView(details,new LayoutParams(-1,-2));
         body=label("",15,foreground);body.setTextIsSelectable(true);body.setLineSpacing(dp(2),1f);
         details.addView(body,new LayoutParams(-1,-2));
-        more=label("Автоматический текст · уточнить / конспект",11,secondary);
-        more.setMinHeight(dp(44));more.setContentDescription("Уточнить расшифровку или сделать конспект");
-        details.addView(more,new LayoutParams(-1,-2));more.setOnClickListener(v->{if(!busy)openAdvanced();});
+        provenance=label("Автоматическая расшифровка",11,secondary);
+        details.addView(provenance,new LayoutParams(-1,-2));
         details.setVisibility(GONE);
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -52,7 +60,7 @@ final class InlineTranscriptView extends LinearLayout {
     private void clicked(){
         if(busy){cancel();return;}
         if(!cached.isEmpty()){expanded=!expanded;render();return;}
-        busy=true;int token=++generation;toggle.setText("Проверяю сохранённый текст…");
+        busy=true;int token=++generation;render();toggle.setText("Проверяю текст…");
         READS.execute(()->{
             TranscriptStore.Entry entry=null;String error=null;
             try(TranscriptStore store=new TranscriptStore(host.getApplicationContext())){entry=store.get(key);}
@@ -61,7 +69,7 @@ final class InlineTranscriptView extends LinearLayout {
             host.runOnUiThread(()->{
                 if(!current(token))return;
                 if(failed!=null){fail(failed);return;}
-                if(result!=null){show(result.text);return;}
+                if(result!=null){corrected=result.corrected;show(result.text);return;}
                 chooseSource(token);
             });
         });
@@ -91,7 +99,7 @@ final class InlineTranscriptView extends LinearLayout {
             if(!current(token))return true;
             String value=msg.getData().getString("value","");
             if(msg.what==InlineSpeechService.PROGRESS){toggle.setText(value+" · отмена");}
-            else if(msg.what==InlineSpeechService.DONE){release(false);show(value);}
+            else if(msg.what==InlineSpeechService.DONE){release(false);corrected=msg.getData().getBoolean("corrected");show(value);}
             else if(msg.what==InlineSpeechService.ERROR){release(false);fail(value);}
             return true;
         }));
@@ -131,8 +139,25 @@ final class InlineTranscriptView extends LinearLayout {
     }
     private void render(){
         details.setVisibility(expanded&&!cached.isEmpty()?VISIBLE:GONE);
+        more.setVisibility(expanded&&!cached.isEmpty()&&!busy?VISIBLE:GONE);
+        provenance.setText(corrected?"Текст с ручными исправлениями":"Автоматическая расшифровка");
         toggle.setText(busy?"Распознаю… · отмена":cached.isEmpty()?"Аа · Расшифровать":expanded?"Аа · Скрыть текст":"Аа · Показать текст");
         toggle.setContentDescription(busy?"Отменить распознавание":cached.isEmpty()?"Расшифровать звук локально":expanded?"Скрыть расшифровку":"Показать сохранённую расшифровку");
+    }
+    private void showActions(){
+        if(busy||cached.isEmpty())return;
+        android.widget.PopupMenu menu=new android.widget.PopupMenu(host,more);
+        menu.getMenu().add(0,1,0,"Скопировать весь текст");
+        menu.getMenu().add(0,2,1,"Заметки, конспект и настройки");
+        menu.setOnMenuItemClickListener(item->{
+            if(item.getItemId()==1){
+                boolean copied=TranscriptClipboard.copy(host,cached);
+                if(!copied||Build.VERSION.SDK_INT<33)android.widget.Toast.makeText(host,copied?"Текст скопирован":"Не удалось скопировать текст",android.widget.Toast.LENGTH_SHORT).show();
+                return true;
+            }
+            if(item.getItemId()==2){openAdvanced();return true;}
+            return false;
+        });menu.show();
     }
     private void openAdvanced(){refreshOnReturn=true;advanced.run();}
     @Override public void onWindowFocusChanged(boolean hasFocus){
@@ -145,7 +170,7 @@ final class InlineTranscriptView extends LinearLayout {
             final TranscriptStore.Entry result=entry;
             host.runOnUiThread(()->{
                 if(!current(token)||busy||result==null)return;
-                cached=result.text;body.setText(cached);render();
+                cached=result.text;corrected=result.corrected;body.setText(cached);render();
             });
         });
     }
