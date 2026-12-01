@@ -26,7 +26,7 @@ final class SpeechModelFiles {
         "d24fb083ae3b1041fc24e97971d60e280c9342201fbb67b0ab428a8b4a51a434",
         "d2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925",14000000L,91000000L);
     static final Spec BASE=new Spec("base","08ea75619ad84db511cd6fbf16f8c197a7d0022a","Whisper Base · ~161 МБ",
-        "0b8fb1304b6109976038efff5ace81720e00386f3ff6b54ee8c75291ca0a1e11",
+        "b90fb820e582532c33d146fecaa72177b85b910b15ab780f0b3fe4b595a24f3d",
         "9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d",30000000L,135000000L);
     static Spec byKey(String key){
         if("tiny".equals(key))return TINY;
@@ -105,7 +105,7 @@ final class SpeechModelFiles {
                     }
                     out.getFD().sync();
                 }
-                if(!spec.hashes[i].equals(hex(sha.digest())))throw new IOException("Контрольная сумма модели не совпала");
+                if(!spec.hashes[i].equals(hex(sha.digest())))throw new IOException("Контрольная сумма не совпала: "+spec.names[i]+". Файл не установлен.");
                 cancelled(cancel);
                 if(!tmp.renameTo(target))throw new IOException("Не удалось сохранить модель");
             }finally{if(connection!=null)connection.disconnect();if(tmp.exists())tmp.delete();}
