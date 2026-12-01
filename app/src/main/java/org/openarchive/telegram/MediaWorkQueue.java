@@ -11,6 +11,8 @@ final class MediaWorkQueue {
     private final IntSupplier epoch;
     private final ThreadPoolExecutor pool;
     private boolean closed;
+    private int lastEpoch;
+    private boolean epochKnown;
     private final class Job implements Runnable {
         final int generation;
         final Runnable task;
@@ -24,7 +26,10 @@ final class MediaWorkQueue {
     synchronized void execute(Runnable task){
         if(closed)return;
         int now=epoch.getAsInt();
-        pool.getQueue().removeIf(r->((Job)r).generation!=now);
+        if(!epochKnown||lastEpoch!=now){
+            pool.getQueue().removeIf(r->((Job)r).generation!=now);
+            lastEpoch=now;epochKnown=true;
+        }
         pool.execute(new Job(now,task));
     }
     synchronized void shutdown(){
