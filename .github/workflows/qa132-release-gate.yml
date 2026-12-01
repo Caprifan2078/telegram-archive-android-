@@ -1,7 +1,7 @@
-name: QA132 final candidate regression with emulator preflight
+name: QA134 round transport regression and complete release gate
 on:
   push:
-    branches: [qa/qa132-release-gate-20261201, qa/qa133-bounded-scan-memory-20261201]
+    branches: [qa/qa134-round-pause-handoff-20261201]
 permissions:
   contents: read
 concurrency:
@@ -94,7 +94,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa132-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa134-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -103,7 +103,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa132-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa134-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
