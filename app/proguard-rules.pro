@@ -15,3 +15,7 @@
 -keep class androidx.** { *; }
 -keep class kotlin.** { *; }
 -keep class kotlinx.** { *; }
+
+# QA instrumentation directly calls these libraries across the app/test APK boundary.
+-keep class org.jsoup.** { *; }
+-keep class com.airbnb.lottie.** { *; }

@@ -273,15 +273,17 @@ final class OfflineSynonymSearch {
         if(input==null||input.trim().isEmpty())throw new IllegalArgumentException("Введите запрос");
         if(input.codePointCount(0,input.length())>MAX_CHARS)throw new IllegalArgumentException("Запрос длиннее 140 символов");
         String[] raw=normalize(input).split("[^\\p{L}\\p{N}]+");
-        String[] initial=input.split("[^\\p{L}\\p{N}]+");
+        String[] initial=input.trim().split("[^\\p{L}\\p{N}]+");
         boolean firstPerson=Arrays.asList(raw).contains("я");
         ArrayList<String> tokens=new ArrayList<>();
         Map<String,Boolean> capitalized=new HashMap<>();
+        Map<String,String> originalSpellings=new HashMap<>();
         for(int i=0;i<raw.length;i++){
             String t=raw[i];
             if(t.length()<2||tokens.contains(t))continue;
             tokens.add(t);
             String orig=i<initial.length?initial[i]:t;
+            originalSpellings.put(t,orig.toLowerCase(Locale.ROOT));
             capitalized.put(t,orig.length()>1&&Character.isUpperCase(orig.charAt(0))&&
                 !orig.equals(orig.toUpperCase(Locale.ROOT)));
         }
@@ -326,7 +328,18 @@ final class OfflineSynonymSearch {
             }
             // Single unfamiliar words retain the existing FTS prefix behavior.
             // Known short abbreviations (e.g. комп) are handled by exact lexicon forms.
-            if(forms.size()==1&&token.length()>=4){forms.clear();forms.add(token+"*");}
+            String spelling=originalSpellings.get(token);
+            boolean hasOriginal=spelling!=null&&!spelling.equals(token);
+            if(forms.size()==1&&token.length()>=4){
+                forms.clear();
+                if(hasOriginal)forms.add(spelling+"*");
+                forms.add(token+"*");
+            }else if(hasOriginal){
+                LinkedHashSet<String> withOriginal=new LinkedHashSet<>();
+                withOriginal.add(spelling);
+                withOriginal.addAll(forms);
+                forms=withOriginal;
+            }
             ArrayList<Variant> options=new ArrayList<>();
             for(String candidate:forms){
                 if(options.size()>=MAX_ALTERNATIVES)break;

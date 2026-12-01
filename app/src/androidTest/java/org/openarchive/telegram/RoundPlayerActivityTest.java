@@ -50,9 +50,17 @@ public class RoundPlayerActivityTest {
             while(video.getDuration()<=0&&attempts++<40)SystemClock.sleep(100);
             assertTrue("MP4 not prepared in activity",video.getDuration()>1000);
             final VideoView player=video;
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(()->player.seekTo(900));
-            SystemClock.sleep(170);
-            assertTrue("Seek is not active in full-screen player",player.getCurrentPosition()>=600);
+            // VideoView seek is asynchronous; looping may wrap before the next poll.
+            // Pause first and verify the stable seek position on the UI thread.
+            final int[] pos={-1};
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{player.pause();player.seekTo(900);});
+            long deadline=SystemClock.elapsedRealtime()+5000;
+            do{
+                InstrumentationRegistry.getInstrumentation().runOnMainSync(()->pos[0]=player.getCurrentPosition());
+                if(pos[0]>=600&&pos[0]<=1300)break;
+                SystemClock.sleep(50);
+            }while(SystemClock.elapsedRealtime()<deadline);
+            assertTrue("Seek position after pause: "+pos[0],pos[0]>=600&&pos[0]<=1300);
         }finally{
             if(activity!=null){Activity finalActivity=activity;
                 InstrumentationRegistry.getInstrumentation().runOnMainSync(finalActivity::finish);}
