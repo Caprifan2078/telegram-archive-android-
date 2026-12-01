@@ -4953,11 +4953,12 @@ public class MainActivity extends Activity {
         thumbsRow.setBackground(glass(0xcb152a41,22));strip.addView(thumbsRow);
         FrameLayout.LayoutParams film=new FrameLayout.LayoutParams(-1,px(83),Gravity.BOTTOM);frame.addView(strip,film);
         final MessageDb.Attachment[] current={initial};
-        final int[] generation={0};
-        dialog.setOnDismissListener(ignored->{generation[0]++;picture.animate().cancel();});
+        final java.util.concurrent.atomic.AtomicInteger generation=new java.util.concurrent.atomic.AtomicInteger();
+        final MessageDb galleryDb=db;final int galleryToken=loadToken;
+        dialog.setOnDismissListener(ignored->{generation.incrementAndGet();picture.animate().cancel();picture.setImageDrawable(null);});
         final java.util.function.Consumer<MessageDb.Attachment>[] show=new java.util.function.Consumer[1];
         show[0]=item->{
-            current[0]=item;int id=++generation[0];picture.setScaleX(1f);picture.setScaleY(1f);
+            current[0]=item;int id=generation.incrementAndGet();picture.setScaleX(1f);picture.setScaleY(1f);
             picture.setPivotX(picture.getWidth()/2f);picture.setPivotY(picture.getHeight()/2f);
             picture.setTranslationX(0f);picture.setTranslationY(0f);
             picture.animate().cancel();picture.setImageDrawable(null);
@@ -4965,6 +4966,7 @@ public class MainActivity extends Activity {
             DocumentFolder source=folder;
             if(source==null)return;
             mediaWorker.executeInteractive(()->{
+                if(id!=generation.get()||galleryToken!=loadToken)return;
                 Bitmap bitmap=null;
                 android.graphics.drawable.Drawable animated=null;
                 try{
@@ -4993,7 +4995,7 @@ public class MainActivity extends Activity {
                 Bitmap loaded=bitmap;
                 android.graphics.drawable.Drawable loadedAnimation=animated;
                 runOnUiThread(()->{
-                    if(id!=generation[0]||!dialog.isShowing()||isFinishing()||isDestroyed()){
+                    if(id!=generation.get()||!dialog.isShowing()||isFinishing()||isDestroyed()){
                         // Closing a gallery during a slow SAF decode must free its
                         // bitmap instead of retaining several megabytes until GC.
                         if(loaded!=null&&!loaded.isRecycled())loaded.recycle();
@@ -5011,14 +5013,15 @@ public class MainActivity extends Activity {
                 });
             });
             worker.execute(()->{
+                if(id!=generation.get()||galleryToken!=loadToken)return;
                 ArrayList<MessageDb.Attachment> older=new ArrayList<>(),newer=new ArrayList<>();
                 MessageDb.Attachment cursor=item;
-                for(int i=0;i<5;i++){cursor=db.adjacentMedia("image",cursor.messageId,cursor.id,false);if(cursor==null)break;older.add(0,cursor);}
+                for(int i=0;i<5;i++){cursor=galleryDb.adjacentMedia("image",cursor.messageId,cursor.id,false);if(cursor==null)break;older.add(0,cursor);}
                 cursor=item;
-                for(int i=0;i<5;i++){cursor=db.adjacentMedia("image",cursor.messageId,cursor.id,true);if(cursor==null)break;newer.add(cursor);}
+                for(int i=0;i<5;i++){cursor=galleryDb.adjacentMedia("image",cursor.messageId,cursor.id,true);if(cursor==null)break;newer.add(cursor);}
                 ArrayList<MessageDb.Attachment> window=new ArrayList<>(older);window.add(item);window.addAll(newer);
                 runOnUiThread(()->{
-                    if(id!=generation[0]||!dialog.isShowing())return;
+                    if(id!=generation.get()||!dialog.isShowing())return;
                     thumbsRow.removeAllViews();
                     for(MessageDb.Attachment photo:window){
                         ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -5074,7 +5077,7 @@ public class MainActivity extends Activity {
                         picture.animate().translationX(dx<0?-px(85):px(85)).alpha(0f).setDuration(150).withEndAction(()->{
                             MessageDb.Attachment old=current[0];
                             worker.execute(()->{
-                                MessageDb.Attachment next=db.adjacentMedia("image",old.messageId,old.id,dx<0);
+                                MessageDb.Attachment next=galleryDb.adjacentMedia("image",old.messageId,old.id,dx<0);
                                 runOnUiThread(()->{if(next!=null&&dialog.isShowing())show[0].accept(next);else{picture.setAlpha(1);picture.setTranslationX(0);}});
                             });
                         }).start();
