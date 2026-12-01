@@ -2946,7 +2946,7 @@ public class MainActivity extends Activity {
         playerText.setEllipsize(TextUtils.TruncateAt.END);
         playerStrip.addView(playerText,new LinearLayout.LayoutParams(0,-2,1));
         Button prev=transportButton("⏮","Предыдущее медиа",false);playerStrip.addView(prev,p(36,44));prev.setOnClickListener(v->playAdjacent(false));
-        playerPause=transportButton("⏸","Пауза или продолжить",true);playerStrip.addView(playerPause,p(42,44));playerPause.setOnClickListener(v->toggleActivePlayback());
+        playerPause=transportButton("❚❚","Пауза или продолжить",true);playerStrip.addView(playerPause,p(42,44));playerPause.setOnClickListener(v->toggleActivePlayback());
         Button next=transportButton("⏭","Следующее медиа",false);playerStrip.addView(next,p(36,44));next.setOnClickListener(v->playAdjacent(true));
         playerSpeed=transportButton(speedLabel(),"Скорость воспроизведения",false);playerSpeed.setTextSize(12);playerStrip.addView(playerSpeed,p(48,44));playerSpeed.setOnClickListener(v->chooseMediaSpeed());
         Button close=transportButton("✕","Закрыть плеер",false);playerStrip.addView(close,p(36,44));close.setOnClickListener(v->{closeFloatingRound();stopPlayback();});
@@ -4707,7 +4707,7 @@ public class MainActivity extends Activity {
         disclosure.setOnClickListener(v->{
             boolean open=detail.getVisibility()!=View.VISIBLE;
             if(open&&detail.getChildCount()==0){
-                analyticsLine(detail,"Сессий (перерыв от 6 ч)",rhythm.sessions);
+                analyticsLine(detail,"Сессий (пауза от 6 ч / разрыв)",rhythm.sessions);
                 analyticsLine(detail,"Сессий с несколькими авторами",rhythm.pairedSessions);
                 analyticsText(detail,"Сумма промежутков внутри сессий: "+durationLabel(rhythm.sessionSpanSeconds),FG,13);
                 analyticsText(detail,"Наибольший наблюдаемый перерыв: "+durationLabel(rhythm.longestGapSeconds),FG,13);
@@ -7710,7 +7710,7 @@ public class MainActivity extends Activity {
                             // Read the latest transport intent, not the captured handoff state.
                             if(!roundPlayRequested)mp.pause();
                             else applyMediaSpeed(mp);
-                            if(playerPause!=null)playerPause.setText(mp.isPlaying()?"⏸":"▶");
+                            if(playerPause!=null)playerPause.setText(mp.isPlaying()?"❚❚":"▶");
                             diagnose[0]=new Runnable(){
                                 @Override public void run(){
                                     if(generation!=playbackGeneration||player!=mp||activeTexture!=texture)return;
@@ -7819,7 +7819,7 @@ public class MainActivity extends Activity {
         if(floatingPanel!=null)closeFloatingRound();
         if(player!=null&&path.equals(playingPath)&&activeAudioButton==play){
             try{if(player.isPlaying()){player.pause();play.setText("▶");}else{player.start();applyMediaSpeed(player);play.setText("❚❚");}
-                if(playerPause!=null)playerPause.setText(player.isPlaying()?"⏸":"▶");
+                if(playerPause!=null)playerPause.setText(player.isPlaying()?"❚❚":"▶");
             }catch(Exception ignored){}
             return;
         }
@@ -7830,7 +7830,7 @@ public class MainActivity extends Activity {
                 p.setDataSource(this,uri);
                 p.setOnPreparedListener(mp->{if(mp!=player)return;mp.start();applyMediaSpeed(mp);play.setText("❚❚");
                     if(activeVoiceSeek!=null)activeVoiceSeek.setEnabled(true);
-                    if(playerPause!=null)playerPause.setText("⏸");
+                    if(playerPause!=null)playerPause.setText("❚❚");
                     progressUpdater=new Runnable(){@Override public void run(){
                         if(mp!=player)return;
                         try{int seconds=mp.getCurrentPosition()/1000;
@@ -8232,7 +8232,7 @@ public class MainActivity extends Activity {
         if(playerStrip!=null){
             playerStrip.setVisibility(View.VISIBLE);
             playerText.setText("◉ "+(attachment.author==null||attachment.author.trim().isEmpty()?"Видеосообщение":attachment.author));
-            playerPause.setText(roundPlayRequested?"⏸":"▶");
+            playerPause.setText(roundPlayRequested?"❚❚":"▶");
         }
     }
     private Button transportButton(String label,String description,boolean primary){
@@ -8275,7 +8275,7 @@ public class MainActivity extends Activity {
         if(round&&(player==null||!roundDecoderPrepared)){
             // A tap during URI resolution or prepareAsync must not be discarded.
             roundPlayRequested=!roundPlayRequested;
-            if(playerPause!=null)playerPause.setText(roundPlayRequested?"⏸":"▶");
+            if(playerPause!=null)playerPause.setText(roundPlayRequested?"❚❚":"▶");
             activeRound.overlay.setVisibility(View.VISIBLE);
             return;
         }
@@ -8284,7 +8284,7 @@ public class MainActivity extends Activity {
             if(player.isPlaying())player.pause();else{player.start();applyMediaSpeed(player);}
             boolean playing=player.isPlaying();
             if(round)roundPlayRequested=playing;
-            if(playerPause!=null)playerPause.setText(playing?"⏸":"▶");
+            if(playerPause!=null)playerPause.setText(playing?"❚❚":"▶");
             if(activeRound!=null)activeRound.overlay.setVisibility(playing?View.GONE:View.VISIBLE);
             if(activeAudioButton!=null&&activeAudioButton!=playerPause)
                 activeAudioButton.setText(playing?"❚❚":"▶");
