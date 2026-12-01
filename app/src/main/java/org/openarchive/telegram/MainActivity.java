@@ -4921,7 +4921,27 @@ public class MainActivity extends Activity {
                 if(reply.targetId>0)link.setOnClickListener(v->jump(reply.targetId,""));
             }
             // Visual media precedes its caption; ordinary text/file messages keep their order.
-            if(visualCaption)for(MessageDb.Attachment a:attachments)bubble.addView(mediaTile(a,false),p(-2,-2));
+            if(visualCaption)for(MessageDb.Attachment a:attachments){
+                View tile=mediaTile(a,false);bubble.addView(tile,p(-2,-2));
+                // For a single photo the bubble follows the actual photo width,
+                // so a long caption cannot create a wide empty side border.
+                if(attachments.size()==1&&"image".equals(a.kind)&&tile instanceof FrameLayout){
+                    FrameLayout outer=(FrameLayout)tile;
+                    if(outer.getChildCount()>0&&outer.getChildAt(0) instanceof FrameLayout){
+                        FrameLayout box=(FrameLayout)outer.getChildAt(0);
+                        if(box.getChildCount()>0&&box.getChildAt(0) instanceof ImageView){
+                            ImageView image=(ImageView)box.getChildAt(0);
+                            Object tag=image.getTag(R.id.ta_inline_photo_size);
+                            if(tag instanceof int[]){
+                                int[] limits=(int[])tag;limits[0]=Math.min(limits[0],mw);
+                                bubble.setTag("ta_single_photo_bubble");
+                                fitInlinePhoto(image);
+                                syncSinglePhotoBubble(box);
+                            }
+                        }
+                    }
+                }
+            }
             if(m.body!=null&&!m.body.isEmpty()&&!roundOnly){
                 TextView body=text("",15,FG);body.setMaxWidth(mw);body.setText(highlighted(m.body,results?q:"",displayedColor));
                 body.setPadding(px(visualCaption?5:0),px(visualCaption?5:3),px(visualCaption?5:0),px(2));
@@ -7851,8 +7871,22 @@ public class MainActivity extends Activity {
         FrameLayout box=(FrameLayout)image.getParent();ViewGroup.LayoutParams lp=box.getLayoutParams();
         if(lp==null)return;
         int width=Math.max(1,Math.round(iw*scale)),height=Math.max(1,Math.round(ih*scale));
-        if(lp.width==width&&lp.height==height)return;
-        lp.width=width;lp.height=height;box.setLayoutParams(lp);
+        if(lp.width!=width||lp.height!=height){
+            lp.width=width;lp.height=height;box.setLayoutParams(lp);
+        }
+        syncSinglePhotoBubble(box);
+    }
+    private void syncSinglePhotoBubble(FrameLayout box){
+        if(!(box.getParent() instanceof FrameLayout))return;
+        View outer=(View)box.getParent();
+        if(!(outer.getParent() instanceof LinearLayout))return;
+        LinearLayout bubble=(LinearLayout)outer.getParent();
+        if(!"ta_single_photo_bubble".equals(bubble.getTag()))return;
+        ViewGroup.LayoutParams lp=bubble.getLayoutParams();
+        ViewGroup.LayoutParams photo=box.getLayoutParams();
+        if(lp==null||photo==null||photo.width<=0)return;
+        int target=photo.width+bubble.getPaddingLeft()+bubble.getPaddingRight();
+        if(lp.width!=target){lp.width=target;bubble.setLayoutParams(lp);}
     }
     private int darken(int color){return Color.rgb(Math.round(Color.red(color)*.8f),Math.round(Color.green(color)*.8f),Math.round(Color.blue(color)*.8f));}
     private String colorKey(String name){return "sender_"+activeKey+"_"+MessageDb.normalizedAuthor(name);}
@@ -8091,7 +8125,12 @@ public class MainActivity extends Activity {
             }).setNegativeButton("Отмена",null).show();
     }
     private void applyMediaSpeed(MediaPlayer mp){
-        try{if(mp.isPlaying())mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(mediaPlaybackSpeed).setPitch(1f));}
+        try{
+            if(!mp.isPlaying())return;
+            android.media.PlaybackParams params=mp.getPlaybackParams();
+            if(Math.abs(params.getSpeed()-mediaPlaybackSpeed)>0.01f)
+                mp.setPlaybackParams(params.setSpeed(mediaPlaybackSpeed).setPitch(1f));
+        }
         catch(RuntimeException unsupported){
             mediaPlaybackSpeed=1f;if(playerSpeed!=null)playerSpeed.setText(speedLabel());
             toast("Эта скорость не поддерживается декодером");
