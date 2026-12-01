@@ -215,6 +215,12 @@ public class MainActivity extends Activity {
     private boolean roundDecoderPrepared;
     // Transport intent survives the asynchronous inline/floating decoder handoff.
     private boolean roundPlayRequested;
+    private MessageDb.Attachment suspendedRound;
+    private String suspendedRoundArchive="";
+    private int suspendedRoundPosition;
+    private boolean suspendedRoundPlaying;
+    private float mediaPlaybackSpeed=1f;
+    private Button playerSpeed;
     private String roundPlaybackArchive="";
     // Remember the original message tile when a playing round video floats away.
     // It must be restored when the user scrolls back, not left as a grey placeholder.
@@ -1420,6 +1426,7 @@ public class MainActivity extends Activity {
         if(mediaFastLabel!=null)mediaFastLabel.setVisibility(View.GONE);
     }
     private void renderHome(){
+        if(home&&floatingPanel==null)floatInlineRoundIfReady();
         handler.removeCallbacks(deferredReadingSave);
         renderedReadingArchive="";renderedMessageViews.clear();
         hideGalleryOverlay();
@@ -2603,14 +2610,14 @@ public class MainActivity extends Activity {
         }
     }
     private boolean floatInlineRoundIfReady(){
-        if(home||!"chat".equals(screen)||!activeKey.equals(roundPlaybackArchive)||
-            floatingPanel!=null||inlineHolder==null||player==null||!roundDecoderPrepared||playingAttachment==null||
+        if(!"chat".equals(screen)||!activeKey.equals(roundPlaybackArchive)||
+            floatingPanel!=null||inlineHolder==null||playingAttachment==null||
             !"round".equals(playingAttachment.kind))return false;
         RoundControls controls=inlineHolder.getTag() instanceof RoundControls?(RoundControls)inlineHolder.getTag():null;
         if(controls==null||controls.preview==null||controls.overlay==null||controls.dragging)return false;
-        int position;boolean playing;
-        try{position=Math.max(0,player.getCurrentPosition());playing=player.isPlaying();}
-        catch(Exception unprepared){return false;}
+        int position=0;boolean playing=roundPlayRequested;
+        if(player!=null&&roundDecoderPrepared)try{position=Math.max(0,player.getCurrentPosition());playing=player.isPlaying();}
+        catch(IllegalStateException unprepared){/* keep transport intent */}
         FrameLayout origin=inlineHolder;MessageDb.Attachment attachment=playingAttachment;
         showFloatingRound(attachment,position,playing);
         autoFloatSourceHolder=origin;autoFloatSourcePoster=controls.preview;autoFloatSourceOverlay=controls.overlay;
@@ -2653,7 +2660,10 @@ public class MainActivity extends Activity {
         saveReadingProgress();
         if(importing){toast("Импорт ещё идёт");return;}
         JSONObject choice=null;for(int i=0;i<archives.length();i++){JSONObject o=archives.optJSONObject(i);if(o!=null&&key.equals(o.optString("key")))choice=o;}
-        if(choice==null)return;closeFloatingRound();stopPlayback();++loadToken;clearMediaSelection();activeKey=key;activeName=choice.optString("name","Архив");analyticsSelectedAuthor="";analyticsCalendarYear=0;analyticsCompareFirst="";analyticsCompareSecond="";lastAnalytics=null;
+        if(choice==null)return;
+        boolean keepRound=floatingPanel!=null&&key.equals(roundPlaybackArchive)&&key.equals(activeKey);
+        if(!keepRound){closeFloatingRound();stopPlayback();}
+        ++loadToken;clearMediaSelection();activeKey=key;activeName=choice.optString("name","Архив");analyticsSelectedAuthor="";analyticsCalendarYear=0;analyticsCompareFirst="";analyticsCompareSecond="";lastAnalytics=null;
         lastVisibleMessage=-1;lastVisibleTop=0;
         saveRegistry();
         final MessageDb previous=db;db=new MessageDb(this,activeKey);
@@ -2884,7 +2894,6 @@ public class MainActivity extends Activity {
         navBack=btn("‹");navBack.setTextSize(25);navBack.setGravity(Gravity.CENTER);navBack.setContentDescription("Назад");
         head.addView(navBack,p(42,42));
         navBack.setOnClickListener(v->{if("help".equals(screen)){leaveHelp();return;}
-            if(floatingPanel!=null){closeFloatingRound();return;}
             if(backWithinHistory())return;
             // Android Back already restores the previous search/media/analytics
             // context when jumping into a message. The header Back button must
@@ -2923,15 +2932,17 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams progressSize=p(-1,46);progressSize.bottomMargin=px(6);
         base.addView(importProgressPanel,progressSize);
         playerStrip=row();playerStrip.setVisibility(View.GONE);
-        playerStrip.setPadding(px(10),0,px(5),0);playerStrip.setBackground(outlined(PANEL,16,true));
-        LinearLayout.LayoutParams playerBounds=p(-1,49);playerBounds.bottomMargin=px(6);base.addView(playerStrip,playerBounds);
+        playerStrip.setGravity(Gravity.CENTER_VERTICAL);
+        playerStrip.setPadding(px(9),px(2),px(4),px(2));playerStrip.setBackground(shape(PANEL,13));
+        LinearLayout.LayoutParams playerBounds=p(-1,50);playerBounds.bottomMargin=px(4);base.addView(playerStrip,playerBounds);
         playerText=text("Воспроизведение",13,FG);playerText.setSingleLine(true);
         playerText.setEllipsize(TextUtils.TruncateAt.END);
         playerStrip.addView(playerText,new LinearLayout.LayoutParams(0,-2,1));
-        Button prev=btn("⏮");prev.setContentDescription("Предыдущее медиа");playerStrip.addView(prev,p(38,40));prev.setOnClickListener(v->playAdjacent(false));
-        playerPause=btn("⏸");playerPause.setContentDescription("Пауза или продолжить");playerStrip.addView(playerPause,p(38,40));playerPause.setOnClickListener(v->toggleActivePlayback());
-        Button next=btn("⏭");next.setContentDescription("Следующее медиа");playerStrip.addView(next,p(38,40));next.setOnClickListener(v->playAdjacent(true));
-        Button close=btn("✕");playerStrip.addView(close,p(38,40));close.setOnClickListener(v->{closeFloatingRound();stopPlayback();});
+        Button prev=transportButton("⏮","Предыдущее медиа",false);playerStrip.addView(prev,p(36,44));prev.setOnClickListener(v->playAdjacent(false));
+        playerPause=transportButton("⏸","Пауза или продолжить",true);playerStrip.addView(playerPause,p(42,44));playerPause.setOnClickListener(v->toggleActivePlayback());
+        Button next=transportButton("⏭","Следующее медиа",false);playerStrip.addView(next,p(36,44));next.setOnClickListener(v->playAdjacent(true));
+        playerSpeed=transportButton(speedLabel(),"Скорость воспроизведения",false);playerSpeed.setTextSize(12);playerStrip.addView(playerSpeed,p(48,44));playerSpeed.setOnClickListener(v->chooseMediaSpeed());
+        Button close=transportButton("✕","Закрыть плеер",false);playerStrip.addView(close,p(36,44));close.setOnClickListener(v->{closeFloatingRound();stopPlayback();});
         bottomNav=row();bottomNav.setPadding(px(4),px(3),px(4),px(3));
         bottomNav.setBackground(glass(PANEL,17));
         LinearLayout.LayoutParams navBounds=p(-1,46);navBounds.bottomMargin=px(4);base.addView(bottomNav,navBounds);
@@ -3328,7 +3339,6 @@ public class MainActivity extends Activity {
     }
     @Override public void onBackPressed(){
         if("help".equals(screen)){leaveHelp();return;}
-        if(floatingPanel!=null){closeFloatingRound();return;}
         if(backWithinHistory())return;
         if(screen.equals("saved")||(!home&&returnScreen.isEmpty())){saveReadingProgress();home=true;screen="chat";searchReturnsToAnalytics=false;bottomNav.setVisibility(View.GONE);showPage();return;}
         if(!returnScreen.isEmpty()){restoreReturn();return;}
@@ -3756,7 +3766,8 @@ public class MainActivity extends Activity {
         if(!"chat".equals(screen)&&list!=null)
             list.setPadding(px(3),px(6),px(3),px(14)); // do not inherit long-chat scrubber gutter
         // Floating video is chat-only; never leave a detached grey surface over other pages.
-        if((home||!"chat".equals(screen)||!activeKey.equals(roundPlaybackArchive))&&floatingPanel!=null)closeFloatingRound();
+        if((!"chat".equals(screen)||!activeKey.equals(roundPlaybackArchive))&&floatingPanel!=null)closeFloatingRound();
+        if(home&&"chat".equals(screen)&&floatingPanel==null)floatInlineRoundIfReady();
         if(mediaRecycler!=null){
             boolean showingGallery="media".equals(screen)&&!home;
             mediaRecycler.setVisibility(showingGallery?View.VISIBLE:View.GONE);
@@ -3779,7 +3790,7 @@ public class MainActivity extends Activity {
         bottomNav.setVisibility(View.GONE);
         if(importing)return;
         // Preserve a round across a rebuild of the same archive only.
-        if(floatingPanel==null&&!home&&"chat".equals(screen)&&activeKey.equals(roundPlaybackArchive))
+        if(floatingPanel==null&&"chat".equals(screen)&&activeKey.equals(roundPlaybackArchive))
             floatInlineRoundIfReady();
         if(floatingPanel==null)stopPlayback();
         refreshTabs();configureBars();int token=++loadToken;discardObsoletePreviews();renderPinnedBar();
@@ -4860,8 +4871,12 @@ public class MainActivity extends Activity {
             boolean roundOnly=attachments!=null&&attachments.size()==1&&"round".equals(attachments.get(0).kind)
                 &&(m.body==null||m.body.trim().matches("[.·•]*"));
             LinearLayout bubble=column();
-            bubble.setPadding(px(roundOnly?0:bubbleInset()),px(roundOnly?0:densityIndex==0?3:densityIndex==2?8:5),
-                px(roundOnly?0:bubbleInset()),px(roundOnly?0:densityIndex==0?3:densityIndex==2?8:5));
+            boolean visualCaption=false;
+            if(attachments!=null)for(MessageDb.Attachment attachment:attachments)
+                if("image".equals(attachment.kind)||"video".equals(attachment.kind)||"gif".equals(attachment.kind)){visualCaption=true;break;}
+            int sideInset=roundOnly?0:visualCaption?2:bubbleInset();
+            int verticalInset=roundOnly?0:visualCaption?2:densityIndex==0?3:densityIndex==2?8:5;
+            bubble.setPadding(px(sideInset),px(verticalInset),px(sideInset),px(verticalInset));
             int chosenColor=authorColor(m.author);
             // Colored avatars remain a useful sender cue; huge saturated message
             // backgrounds are tiring to read. Use muted author-tinted slate bubbles.
@@ -4905,11 +4920,14 @@ public class MainActivity extends Activity {
                 bubble.addView(link,p(-1,-2));
                 if(reply.targetId>0)link.setOnClickListener(v->jump(reply.targetId,""));
             }
+            // Visual media precedes its caption; ordinary text/file messages keep their order.
+            if(visualCaption)for(MessageDb.Attachment a:attachments)bubble.addView(mediaTile(a,false),p(-2,-2));
             if(m.body!=null&&!m.body.isEmpty()&&!roundOnly){
                 TextView body=text("",15,FG);body.setMaxWidth(mw);body.setText(highlighted(m.body,results?q:"",displayedColor));
-                body.setPadding(0,px(3),0,px(2));body.setLineSpacing(px(2),1.0f);bubble.addView(body);
+                body.setPadding(px(visualCaption?5:0),px(visualCaption?5:3),px(visualCaption?5:0),px(2));
+                body.setLineSpacing(px(2),1.0f);bubble.addView(body);
             }
-            if(attachments!=null)for(MessageDb.Attachment a:attachments)bubble.addView(mediaTile(a,false),p(-2,-2));
+            if(!visualCaption&&attachments!=null)for(MessageDb.Attachment a:attachments)bubble.addView(mediaTile(a,false),p(-2,-2));
             LinearLayout footer=row();footer.setGravity(Gravity.RIGHT);
             TextView time=text(clock(m.date),11,roundOnly?SUB:detailColor);
             footer.addView(time);
@@ -6762,14 +6780,7 @@ public class MainActivity extends Activity {
         holder.setTag(controls);
         holder.setContentDescription("Видеосообщение · нажми для воспроизведения или паузы");
         holder.setOnClickListener(v->{
-            if(chatCircle){
-                int max=(int)(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density)-105;
-                int enlarged=Math.max(size,Math.min(260,max));
-                if(holder.getLayoutParams().width<px(enlarged)){
-                    holder.setLayoutParams(p(enlarged,enlarged));duration.setLayoutParams(p(enlarged,25));
-                }
-                 wrap.requestLayout();
-            }
+            // Playback never changes inline round dimensions.
             // Replace an earlier floating video rather than leaving its stale window visible.
             if(floatingPanel!=null)closeFloatingRound();
             startRoundPlayback(a,holder,preview,overlay);
@@ -6799,7 +6810,7 @@ public class MainActivity extends Activity {
                     int length=Math.max(0,player.getDuration());
                     int wanted=Math.min(Math.max(0,length-1),Math.round(length*bar.getProgress()/1000f));
                     try{player.seekTo((long)wanted,MediaPlayer.SEEK_CLOSEST);}catch(RuntimeException unsupported){player.seekTo(wanted);}
-                    if(controls.wasPlaying){player.start();controls.overlay.setVisibility(View.GONE);}
+                    if(controls.wasPlaying){player.start();applyMediaSpeed(player);controls.overlay.setVisibility(View.GONE);}
                 }}catch(Exception e){toast("Не удалось перемотать видео");}
                 finally{controls.dragging=false;}
             }
@@ -7200,7 +7211,7 @@ public class MainActivity extends Activity {
                 // A slow SAF provider must never open media from a previously
                 // selected chat after navigation or player closure.
                 if(isFinishing()||isDestroyed()||!MediaRequestGuard.isCurrent(requestedArchive,activeKey,
-                        requestedLoad,keepRoundAcrossChatRebuild&&!home&&"chat".equals(screen)?requestedLoad:loadToken,requestedPlayback,playbackGeneration))return;
+                        requestedLoad,keepRoundAcrossChatRebuild&&"chat".equals(screen)?requestedLoad:loadToken,requestedPlayback,playbackGeneration))return;
                 if(uri==null){
                     status.setText("Файл не найден: "+path);
                     toast("Медиа не найдено в выбранной папке");
@@ -7546,6 +7557,7 @@ public class MainActivity extends Activity {
                             mp.start();
                             // Read the latest transport intent, not the captured handoff state.
                             if(!roundPlayRequested)mp.pause();
+                            else applyMediaSpeed(mp);
                             if(playerPause!=null)playerPause.setText(mp.isPlaying()?"⏸":"▶");
                             diagnose[0]=new Runnable(){
                                 @Override public void run(){
@@ -7617,7 +7629,7 @@ public class MainActivity extends Activity {
                         activeTexture=null;
                         // A removed chat tile can lose its surface before the scroll callback.
                         // Defer migration until Android has finished removing that surface.
-                        if(floatingPanel==null&&!home&&"chat".equals(screen)&&activeKey.equals(roundPlaybackArchive)){
+                        if(floatingPanel==null&&"chat".equals(screen)&&activeKey.equals(roundPlaybackArchive)){
                             handler.post(()->{
                                 if(generation!=playbackGeneration||inlineHolder!=holder||isFinishing())return;
                                 if(!floatInlineRoundIfReady())stopPlayback();
@@ -7650,8 +7662,9 @@ public class MainActivity extends Activity {
     }
     private void startAudio(String path,TextView play,TextView timer){startAudio(path,play,timer,null);}
     private void startAudio(String path,TextView play,TextView timer,SeekBar voiceSeek){
+        if(floatingPanel!=null)closeFloatingRound();
         if(player!=null&&path.equals(playingPath)&&activeAudioButton==play){
-            try{if(player.isPlaying()){player.pause();play.setText("▶");}else{player.start();play.setText("❚❚");}
+            try{if(player.isPlaying()){player.pause();play.setText("▶");}else{player.start();applyMediaSpeed(player);play.setText("❚❚");}
                 if(playerPause!=null)playerPause.setText(player.isPlaying()?"⏸":"▶");
             }catch(Exception ignored){}
             return;
@@ -7661,7 +7674,7 @@ public class MainActivity extends Activity {
             try{
                 MediaPlayer p=new MediaPlayer();player=p;playingPath=path;activeAudioButton=play;activeVoiceSeek=voiceSeek;
                 p.setDataSource(this,uri);
-                p.setOnPreparedListener(mp->{if(mp!=player)return;mp.start();play.setText("❚❚");
+                p.setOnPreparedListener(mp->{if(mp!=player)return;mp.start();applyMediaSpeed(mp);play.setText("❚❚");
                     if(activeVoiceSeek!=null)activeVoiceSeek.setEnabled(true);
                     if(playerPause!=null)playerPause.setText("⏸");
                     progressUpdater=new Runnable(){@Override public void run(){
@@ -8054,6 +8067,36 @@ public class MainActivity extends Activity {
             playerPause.setText(roundPlayRequested?"⏸":"▶");
         }
     }
+    private Button transportButton(String label,String description,boolean primary){
+        Button b=btn(label);b.setContentDescription(description);b.setPadding(0,0,0,0);
+        b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);
+        b.setTextSize(primary?19:16);
+        b.setTextColor(primary?BG:FG);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
+            shape(primary?ACCENT:Color.TRANSPARENT,12),shape(Color.WHITE,12)));
+        return b;
+    }
+    private String speedLabel(){
+        return new java.text.DecimalFormat("0.##",java.text.DecimalFormatSymbols.getInstance(Locale.ROOT)).format(mediaPlaybackSpeed)+"×";
+    }
+    private void chooseMediaSpeed(){
+        final float[] values={0.5f,0.75f,1f,1.25f,1.5f,1.75f,2f};
+        String[] labels={"0.5×","0.75×","1× · обычная","1.25×","1.5×","1.75×","2×"};
+        int selected=2;for(int i=0;i<values.length;i++)if(values[i]==mediaPlaybackSpeed)selected=i;
+        new FontDialog.Builder(this).setTitle("Скорость воспроизведения")
+            .setSingleChoiceItems(labels,selected,(d,index)->{
+                mediaPlaybackSpeed=values[index];if(playerSpeed!=null)playerSpeed.setText(speedLabel());
+                try{if(player!=null&&player.isPlaying())applyMediaSpeed(player);}catch(IllegalStateException ignored){}
+                d.dismiss();
+            }).setNegativeButton("Отмена",null).show();
+    }
+    private void applyMediaSpeed(MediaPlayer mp){
+        try{if(mp.isPlaying())mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(mediaPlaybackSpeed).setPitch(1f));}
+        catch(RuntimeException unsupported){
+            mediaPlaybackSpeed=1f;if(playerSpeed!=null)playerSpeed.setText(speedLabel());
+            toast("Эта скорость не поддерживается декодером");
+        }
+    }
     private void toggleActivePlayback(){
         boolean round=playingAttachment!=null&&"round".equals(playingAttachment.kind)&&activeRound!=null;
         if(round&&(player==null||!roundDecoderPrepared)){
@@ -8065,7 +8108,7 @@ public class MainActivity extends Activity {
         }
         if(player==null)return;
         try{
-            if(player.isPlaying())player.pause();else player.start();
+            if(player.isPlaying())player.pause();else{player.start();applyMediaSpeed(player);}
             boolean playing=player.isPlaying();
             if(round)roundPlayRequested=playing;
             if(playerPause!=null)playerPause.setText(playing?"⏸":"▶");
@@ -8418,10 +8461,25 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(deferredReadingSave);
         handler.removeCallbacks(deferredFloatingCheck);
         saveReadingProgress();
-        // Releasing a codec is insufficient: the floating FrameLayout would remain grey.
+        // No overlay or decoder outside the app. Retain the in-memory session.
+        suspendedRound=null;
+        if(playingAttachment!=null&&"round".equals(playingAttachment.kind)&&activeKey.equals(roundPlaybackArchive)){
+            suspendedRound=playingAttachment;suspendedRoundArchive=activeKey;
+            suspendedRoundPosition=0;suspendedRoundPlaying=roundPlayRequested;
+            try{if(player!=null&&roundDecoderPrepared){suspendedRoundPosition=Math.max(0,player.getCurrentPosition());suspendedRoundPlaying=player.isPlaying();}}catch(IllegalStateException ignored){}
+        }
         closeFloatingRound();
         stopPlayback();
         super.onPause();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(suspendedRound==null)return;
+        MessageDb.Attachment round=suspendedRound;suspendedRound=null;
+        if(activeKey.equals(suspendedRoundArchive)&&"chat".equals(screen)&&!isFinishing()){
+            showFloatingRound(round,suspendedRoundPosition,suspendedRoundPlaying);
+            autoFloating=true;
+        }
     }
     @Override protected void onDestroy(){
         ++loadToken;discardObsoletePreviews();
