@@ -47,7 +47,7 @@ public final class MediaTranscriptActivity extends Activity {
         kind=args.getStringExtra("kind");path=args.getStringExtra("path");transcriptKey=args.getStringExtra("transcript_key");
         message=args.getLongExtra("message",-1);attachment=args.getLongExtra("attachment",-1);
         try{
-            if(source==null||message<=0||attachment<=0||!getDatabasePath(DeepChatContext.dbName(archive)).isFile()){finish();return;}
+            if((source==null&&!TranscriptStore.valid(transcriptKey))||message<=0||attachment<=0||!getDatabasePath(DeepChatContext.dbName(archive)).isFile()){finish();return;}
         }catch(IllegalArgumentException invalid){finish();return;}
         android.content.SharedPreferences prefs=getSharedPreferences("speech_settings",MODE_PRIVATE);
         String preferred=prefs.getString("model","base");
@@ -105,10 +105,8 @@ public final class MediaTranscriptActivity extends Activity {
         copy=button("Копировать");secondary.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
         save=button("В заметки");secondary.addView(save,new LinearLayout.LayoutParams(0,-2,1));
         copy.setOnClickListener(v->{
-            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-            if(clipboard!=null){ClipData data=ClipData.newPlainText("Расшифровка",transcript);
-                if(android.os.Build.VERSION.SDK_INT>=33){android.os.PersistableBundle extras=new android.os.PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);data.getDescription().setExtras(extras);}
-                clipboard.setPrimaryClip(data);}
+            boolean copied=TranscriptClipboard.copy(this,transcript);
+            status.setText(copied?"Текст скопирован":"Не удалось скопировать текст");
         });
         save.setOnClickListener(v->saveNote());
         analyst.setOnClickListener(v->{
@@ -134,6 +132,7 @@ public final class MediaTranscriptActivity extends Activity {
                         transcript=entry.text;resultModel=entry.model;resultLanguage=entry.language;manuallyEdited=entry.corrected;
                         result.setText(transcript);status.setText("Сохранённая расшифровка открыта без запуска ИИ.");
                     }
+                    if(source==null&&entry==null)status.setText("Оригинал аудио недоступен. Сохранённой расшифровки нет.");
                     refresh();
                 });
             });
@@ -152,8 +151,9 @@ public final class MediaTranscriptActivity extends Activity {
         languageButton.setText(spec==SpeechModelFiles.GIGA?"Язык: русский (GigaAM)":language.equals("ru")?"Язык: русский":"Язык: автоматически");
         settingsToggle.setText("Настройки · "+spec.key+" · "+("ru".equals(language)?"RU":"авто")+(settingsOpen?"  ▾":"  ›"));
         settingsPanel.setVisibility(settingsOpen?android.view.View.VISIBLE:android.view.View.GONE);
-        download.setEnabled(!busy&&available);recognize.setEnabled(!busy&&available);
+        download.setEnabled(!busy&&available);recognize.setEnabled(!busy&&available&&source!=null);
         recognize.setText(transcript.isEmpty()?"Распознать звук":"Распознать заново");
+        recognize.setVisibility(source==null?android.view.View.GONE:android.view.View.VISIBLE);
         taskProgress.setVisibility(busy?android.view.View.VISIBLE:android.view.View.GONE);
         stop.setVisibility(busy&&!saving?android.view.View.VISIBLE:android.view.View.GONE);stop.setEnabled(busy&&!saving&&!cancel.get());
         boolean hasText=!transcript.isEmpty(),ready=!busy&&hasText;
@@ -171,7 +171,7 @@ public final class MediaTranscriptActivity extends Activity {
             .setNegativeButton("Отмена",null).setPositiveButton("Скачать",(d,n)->runTask(true,thenRecognize)).show();
     }
     private void runTask(boolean install,boolean transcribe){
-        if(busy||closed||!runtimeAvailable())return;
+        if(busy||closed||!runtimeAvailable()||(transcribe&&source==null))return;
         if(!ENGINE_BUSY.compareAndSet(false,true)){status.setText("Предыдущая операция ещё завершается.");return;}
         final SpeechModelFiles.Spec selected=spec;final String selectedLanguage=selected==SpeechModelFiles.GIGA?"ru":language;
         busy=true;cancel.set(false);status.setText(install?"Проверяю модель…":"Проверяю файлы и декодирую звук…");refresh();
