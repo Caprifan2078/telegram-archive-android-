@@ -260,3 +260,15 @@ if (project.findProperty('qaLocalModel') == 'true') {
     android.sourceSets.main.manifest.srcFile 'src/localModel/AndroidManifest.xml'
     dependencies { implementation 'com.google.ai.edge.litertlm:litertlm-android:0.18.0' }
 }
+
+// Separate opt-in: the verified speech runtime is packaged only in speech-enabled QA.
+if (project.findProperty('qaLocalSpeech') == 'true') {
+    if (project.findProperty('qaLocalModel') != 'true') throw new GradleException('Speech requires qaLocalModel=true')
+    def sherpa = file('libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar')
+    if (!sherpa.isFile()) throw new GradleException('Fetch and verify Sherpa AAR via .github/scripts/fetch-speech-runtime.sh')
+    android.sourceSets.main.java.srcDir 'src/localSpeech/java'
+    dependencies {
+        implementation files(sherpa)
+        implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.24'
+    }
+}
