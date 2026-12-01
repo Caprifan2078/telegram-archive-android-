@@ -111,13 +111,14 @@ final class ArchiveBackup {
                 OutputStream out=new BufferedOutputStream(new FileOutputStream(check))){
                 copy(in,out,null,MAX_DB_BYTES);
             }
-            SQLiteDatabase db=SQLiteDatabase.openDatabase(check.getAbsolutePath(),null,SQLiteDatabase.OPEN_READWRITE);
+            CopyAudit.requireIdentical(path,check);
+            SQLiteDatabase db=SQLiteDatabase.openDatabase(check.getAbsolutePath(),null,SQLiteDatabase.OPEN_READWRITE|SQLiteDatabase.NO_LOCALIZED_COLLATORS);
             try{
                 try(Cursor c=db.rawQuery("PRAGMA quick_check",null)){
-                    if(!c.moveToFirst()||!"ok".equalsIgnoreCase(c.getString(0)))
+                    if(!c.moveToFirst()||!"ok".equalsIgnoreCase(c.getString(0))||c.moveToNext())
                         throw new IOException("Повреждена база в резервной копии");
                 }
-                try(Cursor c=db.rawQuery("SELECT 1 FROM "+table+" LIMIT 1",null)){}
+                try(Cursor c=db.rawQuery("SELECT 1 FROM "+table+" LIMIT 1",null)){c.moveToFirst();}
             }finally{db.close();}
         }finally{
             SQLiteDatabase.deleteDatabase(check);
