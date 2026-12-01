@@ -103,7 +103,7 @@ final class ChatAnalytics {
             }
             previousAuthor=person.key;previousTime=time;
             person.messages++;messageCount++;
-            trends.message(person.key,date,body);
+            trends.messageParsed(person.key,stamp,body);
             String text=body==null?"":body;
             // Count Unicode code points rather than UTF-16 units (emoji count as one).
             long characters=text.codePointCount(0,text.length());
@@ -121,7 +121,7 @@ final class ChatAnalytics {
                 else if(vocabulary.size()<MAX_DICTIONARY)vocabulary.put(token,1L);
                 else capped=true;
             }
-            String day=parseDay(date);
+            String day=stamp==null?null:stamp.day.toString();
             if(day!=null)days.put(day,days.getOrDefault(day,0L)+1L);
         }
         void media(String author,String kind,long count){
