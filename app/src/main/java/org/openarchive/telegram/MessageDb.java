@@ -245,12 +245,12 @@ class MessageDb extends SQLiteOpenHelper {
     List<Attachment> relationshipMediaPage(long eventId,int offset,int limit){
         if(offset<0||limit<1||limit>100)throw new IllegalArgumentException("Неверная страница вложений");
         ArrayList<Attachment> out=new ArrayList<>();
-        String sql="SELECT a.id,a.message_id,a.path,a.kind FROM relationship_links l "+
-            "INNER JOIN attachments a ON a.id=l.attachment_id AND a.path=l.path "+
+        String sql="SELECT a.id,a.message_id,a.path,a.kind,m.author,m.date_text FROM relationship_links l "+
+            "INNER JOIN attachments a ON a.id=l.attachment_id AND a.path=l.path JOIN messages m ON m.id=a.message_id "+
             "WHERE l.event_id=? ORDER BY a.id LIMIT ? OFFSET ?";
         try(Cursor c=getReadableDatabase().rawQuery(sql,new String[]{String.valueOf(eventId),Integer.toString(limit),Integer.toString(offset)})){
             while(c.moveToNext()){Attachment a=new Attachment();a.id=c.getLong(0);a.messageId=c.getLong(1);
-                a.path=c.getString(2);a.kind=c.getString(3);out.add(a);}
+                a.path=c.getString(2);a.kind=c.getString(3);a.author=c.getString(4);a.date=c.getString(5);out.add(a);}
         }
         return out;
     }
@@ -830,12 +830,12 @@ class MessageDb extends SQLiteOpenHelper {
     }
     List<Attachment> distinctMediaForInspection(int max){
         ArrayList<Attachment> list=new ArrayList<>();
-        String sql="SELECT a.id,a.message_id,a.path,a.kind FROM attachments a " +
+        String sql="SELECT a.id,a.message_id,a.path,a.kind,m.author,m.date_text FROM attachments a JOIN messages m ON m.id=a.message_id " +
                 "JOIN (SELECT MIN(id) id FROM attachments GROUP BY path) unique_paths ON unique_paths.id=a.id ORDER BY a.id LIMIT "+Math.max(1,Math.min(300,max));
         try(Cursor c=getReadableDatabase().rawQuery(sql,null)){
             while(c.moveToNext()){
                 Attachment a=new Attachment();a.id=c.getLong(0);a.messageId=c.getLong(1);
-                a.path=c.getString(2);a.kind=c.getString(3);list.add(a);
+                a.path=c.getString(2);a.kind=c.getString(3);a.author=c.getString(4);a.date=c.getString(5);list.add(a);
             }
         }
         return list;
@@ -865,12 +865,12 @@ class MessageDb extends SQLiteOpenHelper {
                 clause.append('?');
                 args[i]=String.valueOf(items.get(start+i).id);
             }
-            String sql="SELECT id,message_id,path,kind FROM attachments WHERE message_id IN ("+clause+") ORDER BY message_id,id";
+            String sql="SELECT a.id,a.message_id,a.path,a.kind,m.author,m.date_text FROM attachments a JOIN messages m ON m.id=a.message_id WHERE a.message_id IN ("+clause+") ORDER BY a.message_id,a.id";
             try(Cursor c=database.rawQuery(sql,args)){
                 while(c.moveToNext()){
                     Attachment a=new Attachment();
                     a.id=c.getLong(0);a.messageId=c.getLong(1);
-                    a.path=c.getString(2);a.kind=c.getString(3);
+                    a.path=c.getString(2);a.kind=c.getString(3);a.author=c.getString(4);a.date=c.getString(5);
                     List<Attachment> group=out.get(a.messageId);
                     if(group==null){group=new ArrayList<>();out.put(a.messageId,group);}
                     group.add(a);
@@ -893,8 +893,8 @@ class MessageDb extends SQLiteOpenHelper {
     }
     List<Attachment> attachmentsForMessage(long id){
         List<Attachment> list=new ArrayList<>();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,message_id,path,kind FROM attachments WHERE message_id=? ORDER BY id",new String[]{String.valueOf(id)})){while(c.moveToNext()){
-            Attachment a=new Attachment();a.id=c.getLong(0);a.messageId=c.getLong(1);a.path=c.getString(2);a.kind=c.getString(3);list.add(a);
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT a.id,a.message_id,a.path,a.kind,m.author,m.date_text FROM attachments a JOIN messages m ON m.id=a.message_id WHERE a.message_id=? ORDER BY a.id",new String[]{String.valueOf(id)})){while(c.moveToNext()){
+            Attachment a=new Attachment();a.id=c.getLong(0);a.messageId=c.getLong(1);a.path=c.getString(2);a.kind=c.getString(3);a.author=c.getString(4);a.date=c.getString(5);list.add(a);
         }}
         return list;
     }
