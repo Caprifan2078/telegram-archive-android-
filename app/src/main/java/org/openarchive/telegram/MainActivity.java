@@ -7129,14 +7129,24 @@ public class MainActivity extends Activity {
     private void openSpeechTranscript(MessageDb.Attachment a){
         if(!speechRuntimeBundled()){toast("Локальная расшифровка не входит в эту сборку");return;}
         final String archive=activeKey;
-        resolveMedia(a.path,uri->{
-            if(!archive.equals(activeKey)||isFinishing()||isDestroyed())return;
+        final String key=TranscriptStore.key(archive,treeForArchive(archive),a);
+        final int requestToken=loadToken;
+        java.util.function.Consumer<Uri> launch=uri->{
+            if(!archive.equals(activeKey)||requestToken!=loadToken||isFinishing()||isDestroyed())return;
             Intent intent=new Intent(this,MediaTranscriptActivity.class).setData(uri)
                 .putExtra("archive",archive).putExtra("message",a.messageId).putExtra("attachment",a.id)
-                .putExtra("kind",a.kind).putExtra("path",a.path)
-                .putExtra("transcript_key",TranscriptStore.key(archive,treeForArchive(archive),a));
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                .putExtra("kind",a.kind).putExtra("path",a.path).putExtra("transcript_key",key);
+            if(uri!=null)intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivityForResult(intent,119);
+        };
+        // Open saved text even when the external archive is disconnected.
+        // A missing recording only prevents a new recognition.
+        final DocumentFolder requestedFolder=folder;
+        mediaWorker.execute(()->{
+            Uri uri=null;
+            if(requestedFolder!=null)try{uri=requestedFolder.resolve(a.path);}catch(Exception ignored){}
+            final Uri source=uri;
+            runOnUiThread(()->launch.accept(source));
         });
     }
     private AlertDialog mediaActions(MessageDb.Attachment a){

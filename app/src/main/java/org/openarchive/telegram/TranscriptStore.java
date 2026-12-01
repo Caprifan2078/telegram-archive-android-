@@ -48,6 +48,7 @@ final class TranscriptStore extends SQLiteOpenHelper {
             throw new IllegalArgumentException("Invalid transcript");
         ContentValues v=new ContentValues();v.put("source_key",key);v.put("body",entry.text);
         v.put("model",entry.model);v.put("language",entry.language);v.put("corrected",entry.corrected?1:0);
-        getWritableDatabase().insertWithOnConflict("transcripts",null,v,SQLiteDatabase.CONFLICT_REPLACE);
+        if(getWritableDatabase().insertWithOnConflict("transcripts",null,v,SQLiteDatabase.CONFLICT_REPLACE)<0)
+            throw new android.database.SQLException("Transcript was not saved");
     }
 }
