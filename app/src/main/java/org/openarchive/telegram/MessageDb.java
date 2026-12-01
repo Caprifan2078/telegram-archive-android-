@@ -424,7 +424,22 @@ class MessageDb extends SQLiteOpenHelper {
                 "INNER JOIN messages m ON m.id=a.message_id GROUP BY m.author,a.kind",null)){
             while(media.moveToNext())stats.media(media.getString(0),media.getString(1),media.getLong(2));
         }
+        stats.replyNetwork(replyNetwork(database));
         return stats.snapshot();
+    }
+
+    private static ReplyNetwork replyNetwork(SQLiteDatabase database){
+        long total=0,resolved=0;
+        try(Cursor c=database.rawQuery("SELECT COUNT(*),COUNT(t.id) FROM message_replies r JOIN messages m ON m.id=r.message_id LEFT JOIN messages t ON t.id=r.target_message_id",null)){
+            if(c.moveToFirst()){total=c.getLong(0);resolved=c.getLong(1);}
+        }
+        ArrayList<ReplyNetwork.Pair> top=new ArrayList<>();
+        if(resolved>0)try(Cursor c=database.rawQuery(
+            "SELECT m.author,t.author,COUNT(*) AS n FROM message_replies r JOIN messages m ON m.id=r.message_id JOIN messages t ON t.id=r.target_message_id "+
+            "GROUP BY m.author,t.author ORDER BY n DESC,m.author,t.author LIMIT 8",null)){
+            while(c.moveToNext())top.add(new ReplyNetwork.Pair(c.getString(0),c.getString(1),c.getLong(2)));
+        }
+        return new ReplyNetwork(total,resolved,top);
     }
 
     /** Count messages by calendar month for a single selected year, without reading bodies.

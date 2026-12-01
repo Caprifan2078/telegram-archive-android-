@@ -155,6 +155,14 @@ public final class AnalyticsSectionNavigationRegressionTest {
             instrument.runOnMainSync(()->{
                 assertNotNull(has(a,"Кто сколько написал"));
                 assertNotNull(has(a,"Интервал между сообщениями участников"));
+                assertNull("Session details must not overload the initial page",has(a,"Сессий (пауза от 6 ч / разрыв)"));
+                View rhythm=has(a,"Сессии и подробности  ▾");
+                assertNotNull("Detailed session metrics remain discoverable",rhythm);
+                rhythm.performClick();
+                assertNotNull(has(a,"Сессий (пауза от 6 ч / разрыв)"));
+                assertNotNull(has(a,"Сессий с несколькими авторами"));
+                rhythm.performClick();
+                assertFalse("Collapsed details must be hidden",has(a,"Сессий (пауза от 6 ч / разрыв)").isShown());
                 assertNull(has(a,"Самые частые слова"));
                 View details=has(a,"Подробности  ▾");
                 assertNotNull("Participant breakdown must remain available on tap",details);

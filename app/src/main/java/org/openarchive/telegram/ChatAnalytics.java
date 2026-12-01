@@ -46,13 +46,17 @@ final class ChatAnalytics {
         final List<WordCount> topWords,topMeaningfulWords;
         final Map<String,Long> days,types;
         final ChatTrends.Snapshot trends;
+        final ConversationRhythm.Snapshot rhythm;
+        final ReplyNetwork replies;
         final long totalMessages,totalWords,totalCharacters,totalMedia;
         final long switchCount;final double meanSwitchMinutes;
         final String firstDay,lastDay;
         final boolean limitedVocabulary;
         Snapshot(List<Person> people,List<WordCount> topWords,List<WordCount> meaningful,
                  Map<String,Long> days,Map<String,Long> types,long messages,long words,long chars,long media,boolean capped,ChatTrends.Snapshot trends,
-                 long switchCount,double meanSwitchMinutes){
+                 long switchCount,double meanSwitchMinutes,ConversationRhythm.Snapshot rhythm,ReplyNetwork replies){
+            this.replies=replies;
+            this.rhythm=rhythm;
             this.switchCount=switchCount;this.meanSwitchMinutes=meanSwitchMinutes;
             this.trends=trends;
             this.people=Collections.unmodifiableList(people);
@@ -73,6 +77,9 @@ final class ChatAnalytics {
         private final TreeMap<String,Long> days=new TreeMap<>();
         private final Map<String,Long> types=new HashMap<>();
         private final ChatTrends.Builder trends=new ChatTrends.Builder();
+        private final ConversationRhythm.Builder rhythm=new ConversationRhythm.Builder();
+        private ReplyNetwork replies=ReplyNetwork.empty();
+        void replyNetwork(ReplyNetwork network){replies=network;}
         private long messageCount,wordCount,charCount,mediaCount;
         private String previousAuthor;
         private java.time.LocalDateTime previousTime;
@@ -92,6 +99,7 @@ final class ChatAnalytics {
             // sender within 24 hours. This does NOT establish an actual reply link.
             ChatTrends.Moment stamp=ChatTrends.parse(date);
             java.time.LocalDateTime time=stamp==null?null:stamp.clock;
+            rhythm.message(person.key,time);
             if(previousAuthor!=null&&previousTime!=null&&time!=null&&
                 !previousAuthor.equals(person.key)){
                 long seconds=java.time.Duration.between(previousTime,time).getSeconds();
@@ -99,7 +107,7 @@ final class ChatAnalytics {
             }
             previousAuthor=person.key;previousTime=time;
             person.messages++;messageCount++;
-            trends.message(person.key,date,body);
+            trends.messageParsed(person.key,stamp,body);
             String text=body==null?"":body;
             // Count Unicode code points rather than UTF-16 units (emoji count as one).
             long characters=text.codePointCount(0,text.length());
@@ -117,7 +125,7 @@ final class ChatAnalytics {
                 else if(vocabulary.size()<MAX_DICTIONARY)vocabulary.put(token,1L);
                 else capped=true;
             }
-            String day=parseDay(date);
+            String day=stamp==null?null:stamp.day.toString();
             if(day!=null)days.put(day,days.getOrDefault(day,0L)+1L);
         }
         void media(String author,String kind,long count){
@@ -134,7 +142,7 @@ final class ChatAnalytics {
             persons.sort((a,b)->{int n=Long.compare(b.messages,a.messages);return n!=0?n:a.display.compareToIgnoreCase(b.display);});
             return new Snapshot(persons,rank(false),rank(true),new TreeMap<>(days),new HashMap<>(types),
                 messageCount,wordCount,charCount,mediaCount,capped,trends.snapshot(),
-                switchCount,switchCount==0?0.0:switchSeconds/(60.0*switchCount));
+                switchCount,switchCount==0?0.0:switchSeconds/(60.0*switchCount),rhythm.snapshot(),replies);
         }
         // Clock fragments, reference numbers and punctuation-only tokens stay in
         // the complete ranking but should not crowd out actual words by default.

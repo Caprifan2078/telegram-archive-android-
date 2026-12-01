@@ -2946,7 +2946,7 @@ public class MainActivity extends Activity {
         playerText.setEllipsize(TextUtils.TruncateAt.END);
         playerStrip.addView(playerText,new LinearLayout.LayoutParams(0,-2,1));
         Button prev=transportButton("⏮","Предыдущее медиа",false);playerStrip.addView(prev,p(36,44));prev.setOnClickListener(v->playAdjacent(false));
-        playerPause=transportButton("⏸","Пауза или продолжить",true);playerStrip.addView(playerPause,p(42,44));playerPause.setOnClickListener(v->toggleActivePlayback());
+        playerPause=transportButton("❚❚","Пауза или продолжить",true);playerStrip.addView(playerPause,p(42,44));playerPause.setOnClickListener(v->toggleActivePlayback());
         Button next=transportButton("⏭","Следующее медиа",false);playerStrip.addView(next,p(36,44));next.setOnClickListener(v->playAdjacent(true));
         playerSpeed=transportButton(speedLabel(),"Скорость воспроизведения",false);playerSpeed.setTextSize(12);playerStrip.addView(playerSpeed,p(48,44));playerSpeed.setOnClickListener(v->chooseMediaSpeed());
         Button close=transportButton("✕","Закрыть плеер",false);playerStrip.addView(close,p(36,44));close.setOnClickListener(v->{closeFloatingRound();stopPlayback();});
@@ -4229,12 +4229,7 @@ public class MainActivity extends Activity {
                 });
             }
             if(r.people.size()>35)analyticsText(people,"Показаны первые 35 участников из "+r.people.size()+". В общих итогах учтены все.",SUB,12);
-            LinearLayout response=analyticsCard("Интервал между сообщениями участников");
-            if(r.switchCount>0){
-                analyticsText(response,"Средний интервал при смене отправителя: "+
-                    fmtPct(r.meanSwitchMinutes)+" минут · пар сообщений: "+r.switchCount,FG,14);
-                analyticsText(response,"Учитываются соседние сообщения разных отправителей с датой и перерывом до 24 часов. Это приблизительная оценка темпа общения, а не подтверждённое время ответа на конкретное сообщение. В группах точность особенно ограничена.",SUB,11);
-            }else analyticsText(response,"Не удалось собрать подходящие пары сообщений.",SUB,12);
+            renderConversationRhythm(r);
             renderParticipantComparison(r);
             return;
         }
@@ -4695,6 +4690,75 @@ public class MainActivity extends Activity {
     }
 
     /** The two sender profiles are compared over identical calendar months. */
+    private void renderConversationRhythm(ChatAnalytics.Snapshot report){
+        ConversationRhythm.Snapshot rhythm=report.rhythm;
+        LinearLayout card=analyticsCard("Интервал между сообщениями участников");
+        ConversationRhythm.Intervals all=rhythm.all;
+        if(all.count==0)analyticsText(card,"Нет подходящих пар сообщений с известным временем.",SUB,12);
+        else{
+            analyticsText(card,"Типичный интервал: "+intervalMinute(all.medianMinute),FG,17);
+            analyticsText(card,"90-й перцентиль: "+intervalMinute(all.p90Minute)+" · пар: "+all.count,SUB,12);
+            analyticsText(card,"До 5 мин: "+fmtPct(ChatAnalytics.percent(all.within5,all.count))+"% · до 30 мин: "+
+                fmtPct(ChatAnalytics.percent(all.within30,all.count))+"% · до часа: "+
+                fmtPct(ChatAnalytics.percent(all.within60,all.count))+"%",FG,12);
+        }
+        TextView disclosure=secondaryDisclosure("Сессии и подробности  ▾");card.addView(disclosure,p(-1,44));
+        LinearLayout detail=column();detail.setVisibility(View.GONE);card.addView(detail,p(-1,-2));
+        disclosure.setOnClickListener(v->{
+            boolean open=detail.getVisibility()!=View.VISIBLE;
+            if(open&&detail.getChildCount()==0){
+                analyticsLine(detail,"Сессий (пауза от 6 ч / разрыв)",rhythm.sessions);
+                analyticsLine(detail,"Сессий с несколькими авторами",rhythm.pairedSessions);
+                analyticsText(detail,"Сумма промежутков внутри сессий: "+durationLabel(rhythm.sessionSpanSeconds),FG,13);
+                analyticsText(detail,"Наибольший наблюдаемый перерыв: "+durationLabel(rhythm.longestGapSeconds),FG,13);
+                for(ChatAnalytics.Person person:report.people){
+                    ConversationRhythm.Intervals incoming=rhythm.bySender.get(person.key);
+                    if(incoming==null)continue;
+                    analyticsText(detail,person.display,FG,14);
+                    analyticsText(detail,"Начал(а) сессий: "+rhythm.starts.get(person.key)+
+                        (incoming.count==0?" · нет подходящих интервалов":" · типичный интервал до сообщения: "+intervalMinute(incoming.medianMinute)+" · пар: "+incoming.count),SUB,12);
+                }
+                analyticsText(detail,"Пары — соседние сообщения разных авторов с интервалом до 24 ч. Медиана и 90-й перцентиль округлены вниз до минутных диапазонов; проценты рассчитаны по секундам. В группе адресат неизвестен. Сессии разделены паузой от 6 ч или разрывом данных; сумма интервалов не является временем чтения или реальным временем разговора.",SUB,11);
+                if(rhythm.invalidClock>0||rhythm.backwards>0||rhythm.unknownSender>0)
+                    analyticsText(detail,"Разрывы данных: без времени "+rhythm.invalidClock+" · обратный порядок "+rhythm.backwards+
+                        " · без автора "+rhythm.unknownSender+". Через такие разрывы интервалы не считаются.",SUB,11);
+            }
+            detail.setVisibility(open?View.VISIBLE:View.GONE);
+            disclosure.setText(open?"Свернуть подробности сессий  ▴":"Сессии и подробности  ▾");
+        });
+        analyticsText(card,"По соседним сообщениям, не по подтверждённым ответам.",SUB,11);
+        ReplyNetwork replies=report.replies;
+        if(replies.total>0){
+            TextView actual=secondaryDisclosure("Ответы на сообщения · "+replies.resolved+" из "+replies.total+"  ▾");
+            card.addView(actual,p(-1,44));
+            LinearLayout links=column();links.setVisibility(View.GONE);card.addView(links,p(-1,-2));
+            actual.setOnClickListener(v->{
+                boolean open=links.getVisibility()!=View.VISIBLE;
+                if(open&&links.getChildCount()==0){
+                    analyticsLine(links,"Подтверждённых ссылок на оригинал",replies.resolved);
+                    analyticsLine(links,"Оригинал отсутствует или неоднозначен",replies.missing());
+                    for(ReplyNetwork.Pair pair:replies.top)analyticsText(links,
+                        (pair.sender==null?"Неизвестный":pair.sender)+" → "+(pair.target==null?"Неизвестный":pair.target)+" · "+pair.count,FG,13);
+                    analyticsText(links,"До 8 самых частых пар по исходным именам. Только импортированные ссылки Telegram, не предполагаемые адресаты и не оценка отношений.",SUB,11);
+                }
+                links.setVisibility(open?View.VISIBLE:View.GONE);
+                actual.setText(open?"Свернуть ответы  ▴":"Ответы на сообщения · "+replies.resolved+" из "+replies.total+"  ▾");
+            });
+        }
+    }
+    private String intervalMinute(long minute){
+        if(minute<0)return "нет данных";
+        if(minute==0)return "менее минуты";
+        if(minute>=1440)return "24 ч";
+        return minute+"–"+(minute+1)+" мин";
+    }
+    private String durationLabel(long seconds){
+        long minutes=seconds/60;
+        if(minutes<1)return seconds+" с";
+        if(minutes<60)return minutes+" мин";
+        if(minutes<1440)return (minutes/60)+" ч "+(minutes%60)+" мин";
+        return (minutes/1440)+" д "+((minutes%1440)/60)+" ч";
+    }
     private void renderParticipantComparison(ChatAnalytics.Snapshot report){
         if(report.people.size()<2||report.trends.all.days.isEmpty())return;
         LinearLayout container=analyticsCard("Сравнение двух участников · 12 месяцев");
@@ -7646,7 +7710,7 @@ public class MainActivity extends Activity {
                             // Read the latest transport intent, not the captured handoff state.
                             if(!roundPlayRequested)mp.pause();
                             else applyMediaSpeed(mp);
-                            if(playerPause!=null)playerPause.setText(mp.isPlaying()?"⏸":"▶");
+                            if(playerPause!=null)playerPause.setText(mp.isPlaying()?"❚❚":"▶");
                             diagnose[0]=new Runnable(){
                                 @Override public void run(){
                                     if(generation!=playbackGeneration||player!=mp||activeTexture!=texture)return;
@@ -7755,7 +7819,7 @@ public class MainActivity extends Activity {
         if(floatingPanel!=null)closeFloatingRound();
         if(player!=null&&path.equals(playingPath)&&activeAudioButton==play){
             try{if(player.isPlaying()){player.pause();play.setText("▶");}else{player.start();applyMediaSpeed(player);play.setText("❚❚");}
-                if(playerPause!=null)playerPause.setText(player.isPlaying()?"⏸":"▶");
+                if(playerPause!=null)playerPause.setText(player.isPlaying()?"❚❚":"▶");
             }catch(Exception ignored){}
             return;
         }
@@ -7766,7 +7830,7 @@ public class MainActivity extends Activity {
                 p.setDataSource(this,uri);
                 p.setOnPreparedListener(mp->{if(mp!=player)return;mp.start();applyMediaSpeed(mp);play.setText("❚❚");
                     if(activeVoiceSeek!=null)activeVoiceSeek.setEnabled(true);
-                    if(playerPause!=null)playerPause.setText("⏸");
+                    if(playerPause!=null)playerPause.setText("❚❚");
                     progressUpdater=new Runnable(){@Override public void run(){
                         if(mp!=player)return;
                         try{int seconds=mp.getCurrentPosition()/1000;
@@ -8168,7 +8232,7 @@ public class MainActivity extends Activity {
         if(playerStrip!=null){
             playerStrip.setVisibility(View.VISIBLE);
             playerText.setText("◉ "+(attachment.author==null||attachment.author.trim().isEmpty()?"Видеосообщение":attachment.author));
-            playerPause.setText(roundPlayRequested?"⏸":"▶");
+            playerPause.setText(roundPlayRequested?"❚❚":"▶");
         }
     }
     private Button transportButton(String label,String description,boolean primary){
@@ -8211,7 +8275,7 @@ public class MainActivity extends Activity {
         if(round&&(player==null||!roundDecoderPrepared)){
             // A tap during URI resolution or prepareAsync must not be discarded.
             roundPlayRequested=!roundPlayRequested;
-            if(playerPause!=null)playerPause.setText(roundPlayRequested?"⏸":"▶");
+            if(playerPause!=null)playerPause.setText(roundPlayRequested?"❚❚":"▶");
             activeRound.overlay.setVisibility(View.VISIBLE);
             return;
         }
@@ -8220,7 +8284,7 @@ public class MainActivity extends Activity {
             if(player.isPlaying())player.pause();else{player.start();applyMediaSpeed(player);}
             boolean playing=player.isPlaying();
             if(round)roundPlayRequested=playing;
-            if(playerPause!=null)playerPause.setText(playing?"⏸":"▶");
+            if(playerPause!=null)playerPause.setText(playing?"❚❚":"▶");
             if(activeRound!=null)activeRound.overlay.setVisibility(playing?View.GONE:View.VISIBLE);
             if(activeAudioButton!=null&&activeAudioButton!=playerPause)
                 activeAudioButton.setText(playing?"❚❚":"▶");
