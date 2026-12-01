@@ -1,0 +1,76 @@
+package org.openarchive.telegram;
+
+import android.content.Context;
+import android.content.ComponentName;
+import android.content.SharedPreferences;
+import android.database.sqlite.SQLiteDatabase;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.*;
+import java.util.UUID;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+/** Real chat, saved text, no audio source or model: cache must be used. */
+public class InlineTranscriptRegressionTest {
+    private final Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
+    private final UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+
+    @Test public void cacheSurvivesReopeningAndDoesNotNeedSource()throws Exception{
+        String archive="qa141_"+UUID.randomUUID().toString().replace("-","");
+        String cacheKey=null;
+        String prefsName=new ComponentName(target,MainActivity.class).getShortClassName();
+        if(prefsName.startsWith("."))prefsName=prefsName.substring(1);
+        SharedPreferences prefs=target.getSharedPreferences(prefsName,Context.MODE_PRIVATE);
+        boolean hadRegistry=prefs.contains("archive_registry"),hadActive=prefs.contains("active_archive");
+        String oldRegistry=prefs.getString("archive_registry","[]"),oldActive=prefs.getString("active_archive","default");
+        String transcript="QA141 сохранённый текст без нового распознавания";
+        try{
+            try(MessageDb db=new MessageDb(target,archive)){
+                SQLiteDatabase sql=db.getWritableDatabase();
+                long id=db.stage(sql,"QA","2026-01-01 12:00","Synthetic voice",null,"");
+                db.stageAttachment(sql,id,"voice/missing.ogg","voice");
+                db.publishStaged(sql);
+                java.util.List<MessageDb.Attachment> media=db.mediaPage("voice",0,10);
+                assertEquals(1,media.size());
+                MessageDb.Attachment attachment=media.get(0);
+                cacheKey=TranscriptStore.key(archive,"",attachment);
+                assertNotEquals(cacheKey,TranscriptStore.key(archive+"other","",attachment));
+                assertNotEquals(cacheKey,TranscriptStore.key(archive,"local:changed",attachment));
+                try(TranscriptStore store=new TranscriptStore(target)){
+                    store.put(cacheKey,new TranscriptStore.Entry(transcript,"base","ru",false));
+                }
+            }
+            try(TranscriptStore store=new TranscriptStore(target)){assertEquals(transcript,store.get(cacheKey).text);}
+            JSONArray registry=new JSONArray().put(new JSONObject().put("key",archive).put("name","QA inline voice").put("tree",""));
+            assertTrue(prefs.edit().putString("archive_registry",registry.toString()).putString("active_archive",archive).commit());
+            for(int attempt=0;attempt<2;attempt++){
+                try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                    UiObject2 chat=device.wait(Until.findObject(By.text("QA inline voice")),15000);
+                    assertNotNull(chat);chat.click();
+                    UiObject2 action=device.wait(Until.findObject(By.desc("Расшифровать звук локально")),15000);
+                    assertNotNull(action);assertNull(device.findObject(By.text(transcript)));action.click();
+                    UiObject2 result=device.wait(Until.findObject(By.text(transcript)),5000);assertNotNull("Saved result should show without model or source",result);
+                    UiObject2 hide=device.wait(Until.findObject(By.desc("Скрыть расшифровку")),5000);assertNotNull(hide);
+                    assertTrue("Text must be below its own disclosure control",result.getVisibleBounds().top>=hide.getVisibleBounds().bottom);
+                    if(attempt==0){
+                        hide.click();assertTrue(device.wait(Until.gone(By.text(transcript)),5000));
+                        UiObject2 show=device.wait(Until.findObject(By.desc("Показать сохранённую расшифровку")),5000);
+                        assertNotNull(show);show.click();assertNotNull(device.wait(Until.findObject(By.text(transcript)),5000));
+                    }
+                }
+            }
+        }finally{
+            if(cacheKey!=null)try(TranscriptStore store=new TranscriptStore(target)){
+                store.getWritableDatabase().delete("transcripts","source_key=?",new String[]{cacheKey});
+            }
+            target.deleteDatabase("telegram_"+archive+".db");
+            SharedPreferences.Editor restore=prefs.edit();
+            if(hadRegistry)restore.putString("archive_registry",oldRegistry);else restore.remove("archive_registry");
+            if(hadActive)restore.putString("active_archive",oldActive);else restore.remove("active_archive");
+            restore.remove("read_offset_"+archive).remove("read_id_"+archive).remove("read_top_"+archive).commit();
+        }
+    }
+}
