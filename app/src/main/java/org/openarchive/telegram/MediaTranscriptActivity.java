@@ -44,6 +44,9 @@ public final class MediaTranscriptActivity extends Activity {
         try{
             if(source==null||message<=0||attachment<=0||!getDatabasePath(DeepChatContext.dbName(archive)).isFile()){finish();return;}
         }catch(IllegalArgumentException invalid){finish();return;}
+        android.content.SharedPreferences prefs=getSharedPreferences("speech_settings",MODE_PRIVATE);
+        spec="tiny".equals(prefs.getString("model","base"))?SpeechModelFiles.TINY:SpeechModelFiles.BASE;
+        language="auto".equals(prefs.getString("language","ru"))?"auto":"ru";
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(14),dp(12),dp(14),dp(20));body.setBackgroundColor(palette.background);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(body);setContentView(scroll);
@@ -52,14 +55,16 @@ public final class MediaTranscriptActivity extends Activity {
         if("audio".equals(kind))body.addView(text("Речь и вокал в музыке могут распознаваться неточно; инструментальная музыка не превращается в текст.",13));
         body.addView(text("До 15 минут на запись. Время в тексте — начало приблизительного 20-секундного блока; слова на границах могут теряться.",13));
         modelButton=button("");body.addView(modelButton);
-        languageButton=button("Язык: русский");body.addView(languageButton);
+        languageButton=button(language.equals("ru")?"Язык: русский":"Язык: автоматически");body.addView(languageButton);
         modelButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Модель распознавания")
             .setSingleChoiceItems(new String[]{"Tiny INT8 · быстрее · ~104 МБ","Base INT8 · качественнее · ~161 МБ"},spec==SpeechModelFiles.TINY?0:1,(d,n)->{
-                spec=n==0?SpeechModelFiles.TINY:SpeechModelFiles.BASE;d.dismiss();refresh();
+                spec=n==0?SpeechModelFiles.TINY:SpeechModelFiles.BASE;
+                prefs.edit().putString("model",spec.key).apply();d.dismiss();refresh();
             }).setNegativeButton("Отмена",null).show());
         languageButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Язык речи")
             .setSingleChoiceItems(new String[]{"Русский","Определять автоматически"},language.equals("ru")?0:1,(d,n)->{
-                language=n==0?"ru":"auto";languageButton.setText(n==0?"Язык: русский":"Язык: автоматически");d.dismiss();
+                language=n==0?"ru":"auto";prefs.edit().putString("language",language).apply();
+                languageButton.setText(n==0?"Язык: русский":"Язык: автоматически");d.dismiss();
             }).setNegativeButton("Отмена",null).show());
         download=button("Скачать / проверить модель");body.addView(download);
         recognize=button("Распознать звук");body.addView(recognize);
@@ -122,6 +127,11 @@ public final class MediaTranscriptActivity extends Activity {
             try{
                 if(install)SpeechModelFiles.install(getNoBackupFilesDir(),selected,cancel,progress);
                 if(transcribe){
+                    if(android.os.Build.VERSION.SDK_INT>=29){
+                        android.os.PowerManager power=(android.os.PowerManager)getSystemService(POWER_SERVICE);
+                        if(power!=null&&power.getCurrentThermalStatus()>=android.os.PowerManager.THERMAL_STATUS_SEVERE)
+                            throw new IOException("Телефон перегрет. Дай ему остыть перед распознаванием.");
+                    }
                     ActivityManager am=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
                     ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
                     if(am!=null){am.getMemoryInfo(info);long minimum=selected==SpeechModelFiles.BASE?750L:500L;
