@@ -193,8 +193,8 @@ public class MainActivity extends Activity {
             home=state.getBoolean("ta_home",true);screen=state.getString("ta_screen","chat");
             q=state.getString("ta_search_query","");byAuthor=state.getString("ta_search_author","");
             deep=state.getBoolean("ta_search_deep",false);onlyMedia=state.getBoolean("ta_search_media",false);
-            chatOffset=Math.max(0,state.getInt("ta_chat_offset",0));autoLoaded=Math.max(PAGE,state.getInt("ta_chat_loaded",PAGE));
-            searchOffset=Math.max(0,state.getInt("ta_search_offset",0));searchLoaded=Math.max(PAGE,state.getInt("ta_search_loaded",PAGE));
+            chatOffset=Math.max(0,state.getInt("ta_chat_offset",0));autoLoaded=Math.min(HistoryPagePolicy.cap(false),Math.max(PAGE,state.getInt("ta_chat_loaded",PAGE)));
+            searchOffset=Math.max(0,state.getInt("ta_search_offset",0));searchLoaded=Math.min(HistoryPagePolicy.cap(true),Math.max(PAGE,state.getInt("ta_search_loaded",PAGE)));
             mediaOffset=Math.max(0,state.getInt("ta_media_offset",0));favOffset=Math.max(0,state.getInt("ta_fav_offset",0));
             mediaKind=state.getString("ta_media_kind","all");
             returnScreen=state.getString("ta_return_screen","");searchReturnsToAnalytics=state.getBoolean("ta_search_parent_analytics",false);
@@ -430,7 +430,7 @@ public class MainActivity extends Activity {
             .setPositiveButton("Готово",null).show();
     }
     private void performanceDialog(){
-        String[] options={"Классический · все сообщения остаются на экране",
+        String[] options={"Классический · до 400 сообщений на странице",
             "Плавность · окно до 200 сообщений, мягкие анимации",
             "Экономия · окно до 120 сообщений, без анимаций",
             "Автоматически · подстраивать окно под память устройства"};
@@ -1489,7 +1489,8 @@ public class MainActivity extends Activity {
         if(loadingMore||home||(!screen.equals("chat")&&!screen.equals("search")))return;
         boolean searching=screen.equals("search");
         int loaded=searching?searchLoaded:autoLoaded;
-        if(loaded>=total)return;
+        final int requestSize=HistoryPagePolicy.remaining(getOffset(),loaded,total,searching,PAGE);
+        if(requestSize==0){updateHistoryPager();return;}
         loadingMore=true;
         final int token=loadToken,offset=getOffset()+loaded;
         final long afterId=lastLoadedMessageId;
@@ -1498,7 +1499,7 @@ public class MainActivity extends Activity {
         worker.execute(()->{
             if(token!=loadToken)return;
             try{
-                List<MessageDb.Item> part=afterId>0?sourceDb.pageAfter(afterId,PAGE,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false):sourceDb.page(offset,PAGE,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false);
+                List<MessageDb.Item> part=afterId>0?sourceDb.pageAfter(afterId,requestSize,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false):sourceDb.page(offset,requestSize,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false);
                 Map<Long,List<MessageDb.Attachment>> files=sourceDb.attachmentsForMessages(part);
                 Map<Long,MessageDb.ReplyInfo> replies=sourceDb.replyPreviews(part);
                 runOnUiThread(()->{
@@ -1509,7 +1510,7 @@ public class MainActivity extends Activity {
                     lastLoadedMessageId=part.get(part.size()-1).id;
                     int y=scroll.getScrollY();
                     renderMessages(part,files,replies,searching,true);
-                    scroll.post(()->{if(token!=loadToken||isDestroyed())return;if(!searching)pruneChatWindow();else scroll.scrollTo(0,y);});
+                    scroll.post(()->{if(token!=loadToken||isDestroyed())return;if(!searching)pruneChatWindow();else scroll.scrollTo(0,y);updateHistoryPager();});
                     pageLabel.setText((getOffset()+1)+"–"+Math.min(total,getOffset()+(searching?searchLoaded:autoLoaded))+" / "+total);
                 });
             }catch(Exception error){runOnUiThread(()->{
@@ -1809,8 +1810,8 @@ public class MainActivity extends Activity {
         savedComposer=column();savedComposer.setVisibility(View.GONE);
         savedComposer.setBackground(glass(PANEL,16));base.addView(savedComposer,p(-1,-2));
         bottom.addView(backPage,p(95,44));bottom.addView(pageLabel,new LinearLayout.LayoutParams(0,-2,1));bottom.addView(nextPage,p(95,44));
-        backPage.setOnClickListener(v->{setOffset(Math.max(0,getOffset()-getLimit()));showPage();});
-        nextPage.setOnClickListener(v->{setOffset(getOffset()+getLimit());showPage();});
+        backPage.setOnClickListener(v->turnPage(false));
+        nextPage.setOnClickListener(v->turnPage(true));
         configureBars();
     }
     private void addTab(String label,String key){
@@ -2185,6 +2186,27 @@ public class MainActivity extends Activity {
     }
     private int getOffset(){switch(screen){case "media":return mediaOffset;case "search":return searchOffset;case "favorites":return favOffset;default:return chatOffset;}}
     private int getLimit(){return screen.equals("media")?MEDIA_PAGE:PAGE;}
+    private void updateHistoryPager(){
+        boolean searching="search".equals(screen);
+        if(!searching&&!"chat".equals(screen))return;
+        int offset=getOffset(),loaded=searching?searchLoaded:autoLoaded;
+        bottomPager.setVisibility((offset>0||loaded>=HistoryPagePolicy.cap(searching))?View.VISIBLE:View.GONE);
+        backPage.setEnabled(offset>0);
+        nextPage.setEnabled((long)offset+loaded<total);
+        pageLabel.setText(total==0?"0 / 0":(offset+1)+"–"+Math.min(total,(long)offset+loaded)+" / "+total);
+    }
+    private void turnPage(boolean forward){
+        boolean searching="search".equals(screen);
+        if(searching||"chat".equals(screen)){
+            int offset=getOffset(),loaded=searching?searchLoaded:autoLoaded;
+            int next=forward?(int)Math.min(total,(long)offset+loaded):HistoryPagePolicy.previous(offset,searching);
+            if(next==offset||next>=total)return;
+            int size=forward?PAGE:Math.max(PAGE,offset-next);
+            if(searching)searchLoaded=size;else autoLoaded=size;
+            setOffset(next);showPage();return;
+        }
+        setOffset(Math.max(0,getOffset()+(forward?getLimit():-getLimit())));showPage();
+    }
     private void setOffset(int x){switch(screen){case "media":mediaOffset=x;break;case "search":searchOffset=x;break;case "favorites":favOffset=x;break;default:chatOffset=x;}}
     private void showPage(){
         if("help".equals(screen)){renderHelpPage();return;}
@@ -2203,7 +2225,7 @@ public class MainActivity extends Activity {
         loadingMore=false; // A stale asynchronous page must not block the new tab.
         if(home){renderHome();return;}
         final String tab=screen,kind=mediaKind,search=q,who=byAuthor;
-        final int requested=getOffset(),chatLimit=Math.max(PAGE,autoLoaded),searchLimit=Math.max(PAGE,searchLoaded);final boolean deepMode=deep,hasMedia=onlyMedia;
+        final int requested=getOffset(),chatLimit=Math.min(HistoryPagePolicy.cap(false),Math.max(PAGE,autoLoaded)),searchLimit=Math.min(HistoryPagePolicy.cap(true),Math.max(PAGE,searchLoaded));final boolean deepMode=deep,hasMedia=onlyMedia;
         final MessageDb source=db;
         backPage.setEnabled(false);nextPage.setEnabled(false);status.setText("Загружаю…");
         worker.execute(()->{
@@ -2212,7 +2234,7 @@ public class MainActivity extends Activity {
                 if("analytics".equals(tab)){
                     // Run SQLite scan off the UI thread. The load token drops stale results
                     // after switching chats/tabs, without ever writing to the database.
-                    ChatAnalytics.Snapshot report=source.analytics();
+                    ChatAnalytics.Snapshot report=source.analytics(()->token!=loadToken||Thread.currentThread().isInterrupted());
                     runOnUiThread(()->{
                         if(isFinishing()||isDestroyed()||token!=loadToken)return;
                         lastAnalytics=report;list.removeAllViews();list.setBackgroundColor(BG);
@@ -2234,13 +2256,14 @@ public class MainActivity extends Activity {
                     return;
                 }
                 boolean gallery="media".equals(tab),find="search".equals(tab),favs="favorites".equals(tab);
-                int count=gallery?source.mediaCount(kind):source.count(find?search:"",find&&deepMode,find&&deepMode?who:"",find&&deepMode&&hasMedia,favs);
+                MessageDb.SearchStats stats=find?source.searchStats(search,deepMode,deepMode?who:"",deepMode&&hasMedia):null;
+                int count=gallery?source.mediaCount(kind):find?stats.messages:source.count("",false,"",false,favs);
+                if(token!=loadToken)return;
                 int pos=count==0?0:Math.min(requested,Math.max(0,count-1));
                 List<MessageDb.Attachment> attachments=gallery?source.mediaPage(kind,pos,MEDIA_PAGE):null;
                 List<MessageDb.Item> messages=gallery?null:source.page(pos,tab.equals("chat")?chatLimit:tab.equals("search")?searchLimit:PAGE,find?search:"",find&&deepMode,find&&deepMode?who:"",find&&deepMode&&hasMedia,favs);
                 Map<Long,List<MessageDb.Attachment>> links=messages==null?new HashMap<>():source.attachmentsForMessages(messages);
                 Map<Long,MessageDb.ReplyInfo> replies=messages==null?new HashMap<>():source.replyPreviews(messages);
-                MessageDb.SearchStats stats=find?source.searchStats(search,deepMode,deepMode?who:"",deepMode&&hasMedia):null;
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed()||token!=loadToken)return;
                     total=count;setOffset(pos);list.removeAllViews();
@@ -2263,7 +2286,9 @@ public class MainActivity extends Activity {
                             }
                         });
                     }
-                    bottomPager.setVisibility(tab.equals("chat")||tab.equals("search")?View.GONE:View.VISIBLE);
+                    if("chat".equals(tab)){autoLoaded=messages.size();updateHistoryPager();}
+                    else if(find){searchLoaded=messages.size();updateHistoryPager();}
+                    else bottomPager.setVisibility(View.VISIBLE);
                     int shown=gallery?attachments.size():messages.size();
                     verticalTimeline.setVisibility("chat".equals(tab)?View.VISIBLE:View.GONE);
                     if("chat".equals(tab))verticalTimeline.setPosition(pos,count);
@@ -2771,8 +2796,8 @@ public class MainActivity extends Activity {
         return span;
     }
     private void renderMessages(List<MessageDb.Item> messages,Map<Long,List<MessageDb.Attachment>> files,Map<Long,MessageDb.ReplyInfo> replies,boolean results,boolean append){
-        if(messages.isEmpty())return;
         if(!append)renderedMessageViews.clear();
+        if(messages.isEmpty())return;
         String last=append?lastRenderedDay:"";View focus=null;View glowBubble=null;int glowBase=0;long glowId=-1;
         for(MessageDb.Item m:messages){
             String date=day(m.date);if(!date.equals(last)){dateSeparator(date);last=date;}
@@ -4329,7 +4354,7 @@ public class MainActivity extends Activity {
         final String requestedArchive=activeKey;
         final int requestedLoad=loadToken;
         final int requestedPlayback=playbackGeneration;
-        mediaWorker.execute(()->{
+        mediaWorker.executeInteractive(()->{
             Uri result=null;try{result=current.resolve(path);}catch(Exception ignored){}
             Uri uri=result;runOnUiThread(()->{
                 // A slow SAF provider must never open media from a previously
@@ -4831,7 +4856,7 @@ public class MainActivity extends Activity {
                         String cacheKey=prefix+a.path;
                         if(thumbs.get(cacheKey)!=null)continue;
                         submitted++;
-                        mediaWorker.execute(()->{
+                        mediaWorker.execute(token,()->{
                             if(token!=loadToken||thumbs.get(cacheKey)!=null)return;
                             Bitmap preview=decodeThumbnail(mediaFolder,a.path,a.kind);
                             if(preview==null)return;
@@ -4928,18 +4953,20 @@ public class MainActivity extends Activity {
         thumbsRow.setBackground(glass(0xcb152a41,22));strip.addView(thumbsRow);
         FrameLayout.LayoutParams film=new FrameLayout.LayoutParams(-1,px(83),Gravity.BOTTOM);frame.addView(strip,film);
         final MessageDb.Attachment[] current={initial};
-        final int[] generation={0};
-        dialog.setOnDismissListener(ignored->{generation[0]++;picture.animate().cancel();});
+        final java.util.concurrent.atomic.AtomicInteger generation=new java.util.concurrent.atomic.AtomicInteger();
+        final MessageDb galleryDb=db;final int galleryToken=loadToken;
+        dialog.setOnDismissListener(ignored->{generation.incrementAndGet();picture.animate().cancel();picture.setImageDrawable(null);});
         final java.util.function.Consumer<MessageDb.Attachment>[] show=new java.util.function.Consumer[1];
         show[0]=item->{
-            current[0]=item;int id=++generation[0];picture.setScaleX(1f);picture.setScaleY(1f);
+            current[0]=item;int id=generation.incrementAndGet();picture.setScaleX(1f);picture.setScaleY(1f);
             picture.setPivotX(picture.getWidth()/2f);picture.setPivotY(picture.getHeight()/2f);
             picture.setTranslationX(0f);picture.setTranslationY(0f);
             picture.animate().cancel();picture.setImageDrawable(null);
             caption.setText(day(item.date)+" · "+(item.author==null?"Фото":item.author));
             DocumentFolder source=folder;
             if(source==null)return;
-            mediaWorker.execute(()->{
+            mediaWorker.executeInteractive(()->{
+                if(id!=generation.get()||galleryToken!=loadToken)return;
                 Bitmap bitmap=null;
                 android.graphics.drawable.Drawable animated=null;
                 try{
@@ -4968,7 +4995,7 @@ public class MainActivity extends Activity {
                 Bitmap loaded=bitmap;
                 android.graphics.drawable.Drawable loadedAnimation=animated;
                 runOnUiThread(()->{
-                    if(id!=generation[0]||!dialog.isShowing()||isFinishing()||isDestroyed()){
+                    if(id!=generation.get()||!dialog.isShowing()||isFinishing()||isDestroyed()){
                         // Closing a gallery during a slow SAF decode must free its
                         // bitmap instead of retaining several megabytes until GC.
                         if(loaded!=null&&!loaded.isRecycled())loaded.recycle();
@@ -4986,14 +5013,15 @@ public class MainActivity extends Activity {
                 });
             });
             worker.execute(()->{
+                if(id!=generation.get()||galleryToken!=loadToken)return;
                 ArrayList<MessageDb.Attachment> older=new ArrayList<>(),newer=new ArrayList<>();
                 MessageDb.Attachment cursor=item;
-                for(int i=0;i<5;i++){cursor=db.adjacentMedia("image",cursor.messageId,cursor.id,false);if(cursor==null)break;older.add(0,cursor);}
+                for(int i=0;i<5;i++){cursor=galleryDb.adjacentMedia("image",cursor.messageId,cursor.id,false);if(cursor==null)break;older.add(0,cursor);}
                 cursor=item;
-                for(int i=0;i<5;i++){cursor=db.adjacentMedia("image",cursor.messageId,cursor.id,true);if(cursor==null)break;newer.add(cursor);}
+                for(int i=0;i<5;i++){cursor=galleryDb.adjacentMedia("image",cursor.messageId,cursor.id,true);if(cursor==null)break;newer.add(cursor);}
                 ArrayList<MessageDb.Attachment> window=new ArrayList<>(older);window.add(item);window.addAll(newer);
                 runOnUiThread(()->{
-                    if(id!=generation[0]||!dialog.isShowing())return;
+                    if(id!=generation.get()||!dialog.isShowing())return;
                     thumbsRow.removeAllViews();
                     for(MessageDb.Attachment photo:window){
                         ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -5049,7 +5077,7 @@ public class MainActivity extends Activity {
                         picture.animate().translationX(dx<0?-px(85):px(85)).alpha(0f).setDuration(150).withEndAction(()->{
                             MessageDb.Attachment old=current[0];
                             worker.execute(()->{
-                                MessageDb.Attachment next=db.adjacentMedia("image",old.messageId,old.id,dx<0);
+                                MessageDb.Attachment next=galleryDb.adjacentMedia("image",old.messageId,old.id,dx<0);
                                 runOnUiThread(()->{if(next!=null&&dialog.isShowing())show[0].accept(next);else{picture.setAlpha(1);picture.setTranslationX(0);}});
                             });
                         }).start();

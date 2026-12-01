@@ -362,16 +362,28 @@ class MessageDb extends SQLiteOpenHelper {
 
     /** Stream the current chat without loading message bodies or attachments into a list.
      * Read-only: no schema migration, no files, no network access. Run on worker thread. */
-    ChatAnalytics.Snapshot analytics(){
+    ChatAnalytics.Snapshot analytics(){return analytics(()->false);}
+    /** Stop obsolete reports promptly, without publishing incomplete statistics. */
+    ChatAnalytics.Snapshot analytics(java.util.function.BooleanSupplier cancelled){
+        if(cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
         SQLiteDatabase database=getReadableDatabase();
         ChatAnalytics.Accumulator stats=new ChatAnalytics.Accumulator();
+        int scanned=0;
         try(Cursor rows=database.rawQuery("SELECT author,date_text,body FROM messages ORDER BY id",null)){
-            while(rows.moveToNext())stats.message(rows.getString(0),rows.getString(1),rows.getString(2));
+            while(rows.moveToNext()){
+                if((scanned++ & 63)==0&&cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
+                stats.message(rows.getString(0),rows.getString(1),rows.getString(2));
+            }
         }
+        if(cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
         try(Cursor media=database.rawQuery("SELECT m.author,a.kind,COUNT(*) FROM attachments a " +
                 "INNER JOIN messages m ON m.id=a.message_id GROUP BY m.author,a.kind",null)){
-            while(media.moveToNext())stats.media(media.getString(0),media.getString(1),media.getLong(2));
+            while(media.moveToNext()){
+                if(cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
+                stats.media(media.getString(0),media.getString(1),media.getLong(2));
+            }
         }
+        if(cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
         return stats.snapshot();
     }
 
