@@ -31,6 +31,11 @@ public class AnalystRankedRetrievalTest {
             DeepChatContext absent=DeepChatContext.read(ctx.getDatabasePath(DeepChatContext.dbName(key)),
                 "Раскольников",new AtomicBoolean());
             assertFalse("Fallback excerpts must not be presented as matching evidence",absent.hasTopicEvidence);
+            // A definition question must not turn a generic filler into topical evidence.
+            for(OfflineSynonymSearch.Plan plan:OfflineSynonymSearch.analystPlans("Кто такой Раскольников?")){
+                assertFalse(plan.fts,plan.terms.contains("такой"));
+                assertTrue(plan.fts,plan.terms.contains("раскольников"));
+            }
         }finally{db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));}
     }
     @Test public void compareProductionRetrievalOnFullNovel()throws Exception{
