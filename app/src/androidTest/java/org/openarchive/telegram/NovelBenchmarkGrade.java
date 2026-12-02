@@ -10,8 +10,21 @@ final class NovelBenchmarkGrade {
     private static final Pattern HEADER=Pattern.compile("^\\[#([0-9]{1,18})\\]\\s+");
     private NovelBenchmarkGrade(){}
     static String fold(String value){
-        return Normalizer.normalize(value==null?"":value,Normalizer.Form.NFKC)
-            .toLowerCase(Locale.ROOT).replace('ё','е').replaceAll("(?U)\\s+"," ").trim();
+        // Android ICU rejects Java's (?U) regex flag. Fold code points portably.
+        String normalized=Normalizer.normalize(value==null?"":value,Normalizer.Form.NFKC)
+            .toLowerCase(Locale.ROOT).replace('ё','е');
+        StringBuilder out=new StringBuilder(normalized.length());
+        boolean pending=false;
+        for(int i=0;i<normalized.length();){
+            int cp=normalized.codePointAt(i);i+=Character.charCount(cp);
+            if(Character.isWhitespace(cp)||Character.isSpaceChar(cp)||cp==0x85){
+                pending=out.length()>0;
+            }else{
+                if(pending)out.append(' ');
+                pending=false;out.appendCodePoint(cp);
+            }
+        }
+        return out.toString();
     }
     static boolean exactFact(String answer,String accepted){
         String value=fold(CITATION.matcher(answer==null?"":answer).replaceAll(""))

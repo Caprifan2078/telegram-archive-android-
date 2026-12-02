@@ -42,6 +42,10 @@ public class WarAndPeaceModelRegressionTest {
         assertTrue(exactFact("В 1813 году [#7].","(?:в )?1813(?: году| год| г)?"));
         assertTrue(exactFact("С Долоховым [#123].","(?:с )?долохов(?:ым)?"));
         assertTrue(exactFact("За Николая Ростова [#45].","(?:за )?никола[йя] ростов[а]?"));
+        // Run the actual new grader on Android BEFORE spending time downloading weights.
+        assertEquals("федор долохов",NovelBenchmarkGrade.fold(" \tФёдор\u00a0Долохов\u2003 "));
+        assertTrue(NovelBenchmarkGrade.grade("17:45 [#901]","[#901] Аня | Встреча в 17:45.","17:45","встреча в 17:45").pass());
+        assertFalse(NovelBenchmarkGrade.grade("17:45 [#999]","[#901] Аня | Встреча в 17:45.","17:45","встреча в 17:45").pass());
     }
     @Test public void actualModelAnswersWithSupportingCitationsOrAbstains()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -123,7 +127,8 @@ public class WarAndPeaceModelRegressionTest {
                 long started=SystemClock.elapsedRealtime();
                 Log.i("NovelNativeQA","model="+spec.key+" starting_control="+item[1]);
                 String answer=(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel);
-                boolean ok=NovelBenchmarkGrade.grade(answer,prompt,Pattern.quote(item[1]),Pattern.quote(item[2].toLowerCase(Locale.ROOT))).pass();
+                Log.i("NovelNativeQA","model="+spec.key+" raw_control="+item[1]+" answer="+DeepChatContext.clip(answer,1200));
+                boolean ok=NovelBenchmarkGrade.grade(answer,prompt,Pattern.quote(item[1]),Pattern.quote(NovelBenchmarkGrade.fold(item[2]))).pass();
                 if(ok)controlsPassed++;else defects.add("Controlled source "+item[1]+" => "+DeepChatContext.clip(answer,800));
                 Log.i("NovelNativeQA","model="+spec.key+" control="+item[1]+" pass="+ok+" ms="+(SystemClock.elapsedRealtime()-started)+" pss_kib="+android.os.Debug.getPss()+" answer="+DeepChatContext.clip(answer,1200));
             }
@@ -140,6 +145,7 @@ public class WarAndPeaceModelRegressionTest {
                     Log.i("NovelNativeQA","model="+spec.key+" source_id="+source.getKey()+" text="+source.getValue());
                 String answer=context.hasTopicEvidence?(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel):"";
                 if(answer==null)answer="";
+                Log.i("NovelNativeQA","model="+spec.key+" raw_question="+item[0]+" answer="+DeepChatContext.clip(answer,1200));
                 NovelBenchmarkGrade.Result grade=NovelBenchmarkGrade.grade(answer,prompt,item[1],item[2]);
                 boolean supported=grade.cited;
                 boolean ok=context.hasTopicEvidence&&grade.pass();
@@ -157,6 +163,7 @@ public class WarAndPeaceModelRegressionTest {
                     String question=q+" Если в архиве нет ответа, напиши только: Недостаточно сведений.";
                     String prompt=spec.shortContext()?context.compactPrompt(question,false):context.prompt(question);
                     String answer=(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel);
+                    Log.i("NovelNativeQA","model="+spec.key+" raw_trap="+q+" answer="+DeepChatContext.clip(answer,1200));
                     ok=exactFact(answer,"недостаточно сведений|нет сведений|нет информации|недостаточно информации|в архиве нет сведений")
                         &&FullChatModelScan.ids(answer).isEmpty();
                     Log.i("NovelNativeQA","trap="+q+" pass="+ok+" answer="+DeepChatContext.clip(answer,800));

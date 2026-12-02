@@ -2,8 +2,6 @@ name: QA147 full eleven-model offline novel tournament
 on:
   push:
     branches: [qa/qa147-ranked-offline-retrieval-20261202]
-  pull_request:
-    branches: [qa/qa146-war-and-peace-benchmark-20261202]
   workflow_dispatch:
 permissions:
   contents: read

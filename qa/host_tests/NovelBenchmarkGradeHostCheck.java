@@ -15,6 +15,8 @@ public final class NovelBenchmarkGradeHostCheck {
         check(!NovelBenchmarkGrade.exactFact("Не в 1813, а в 1815","1813"),"negation");
         check(NovelBenchmarkGrade.exactFact("  Фёдор Долохов [#2]. ","федор долохов"),"Russian normalization");
         check(!NovelBenchmarkGrade.grade(null,p,answer,evidence).pass(),"empty output");
+        check(NovelBenchmarkGrade.fold(" \tФёдор\u00a0Долохов\u2003 ").equals("федор долохов"),"portable Unicode whitespace");
+        check(NovelBenchmarkGrade.fold("A\u0085B").equals("a b"),"NEL whitespace");
         check(NovelBenchmarkGrade.sources("Вопрос: [#901] Встречу перенесли на 17:45").isEmpty(),"non-header source not counted");
     }
 }
