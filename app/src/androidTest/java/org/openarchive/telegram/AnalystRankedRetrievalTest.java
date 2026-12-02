@@ -33,4 +33,57 @@ public class AnalystRankedRetrievalTest {
             assertFalse("Fallback excerpts must not be presented as matching evidence",absent.hasTopicEvidence);
         }finally{db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));}
     }
+    @Test public void compareProductionRetrievalOnFullNovel()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Context test=InstrumentationRegistry.getInstrumentation().getContext();
+        String key="rank_ab_"+UUID.randomUUID().toString().replace("-","");
+        java.io.File folder=new java.io.File(ctx.getCacheDir(),key);assertTrue(folder.mkdirs());
+        MessageDb db=new MessageDb(ctx,key);
+        try{
+            try(java.io.InputStream in=test.getAssets().open("war-and-peace/messages.html");
+                java.io.OutputStream out=new java.io.FileOutputStream(new java.io.File(folder,"messages.html"))){
+                byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+            }
+            assertEquals(11247,TelegramImporter.importFiles(ctx.getContentResolver(),
+                new DocumentFolder(ctx.getContentResolver(),folder),db,ignored->{}));
+            java.io.File file=ctx.getDatabasePath(DeepChatContext.dbName(key));
+            String[][] cases={
+                {"За кого вышла замуж княжна Марья в 1814 году?","Том 4, строка 2015"},
+                {"В каком году Наташа вышла замуж?","Том 4, строка 2116"},
+                {"Сколько детей было у Наташи в 1820 году?","Том 4, строка 2116"},
+                {"Как звали солдата Каратаева?","Том 4, строка 332"},
+                {"С кем Пьер стрелялся на дуэли?","Том 2, строка 743"},
+                {"Какой город Каратаев назвал городам матью?","Том 4, строка 332"},
+                {"Что произошло со старым дубом, который увидел князь Андрей?","Том 2, строка 1327"},
+                {"Почему Пьер вызвал Долохова на дуэль?","Том 2, строка 199"}
+            };
+            int baseline=0,ranked=0;
+            for(String[] item:cases){
+                long begin=android.os.SystemClock.elapsedRealtime();
+                DeepChatContext a=DeepChatContext.read(file,item[0],new AtomicBoolean(),false);
+                long elapsedA=android.os.SystemClock.elapsedRealtime()-begin;
+                begin=android.os.SystemClock.elapsedRealtime();
+                DeepChatContext b=DeepChatContext.read(file,item[0],new AtomicBoolean(),true);
+                long elapsedB=android.os.SystemClock.elapsedRealtime()-begin;
+                boolean old=referenceInFirstTwelve(a,item[1]),next=referenceInFirstTwelve(b,item[1]);
+                if(old)baseline++;if(next)ranked++;
+                android.util.Log.i("NovelRankAB","question="+item[0]+" baseline="+old+" hybrid="+next+
+                    " ms_before="+elapsedA+" ms_after="+elapsedB+" budget=12");
+                assertTrue(a.sources.size()<=DeepChatContext.MAX_SOURCES);
+                assertTrue(b.sources.size()<=DeepChatContext.MAX_SOURCES);
+            }
+            android.util.Log.i("NovelRankAB","recall12 baseline="+baseline+"/8 hybrid="+ranked+"/8");
+            assertEquals(11247,db.totalMessages());
+            // Report recall without declaring victory on a tiny hand-selected corpus.
+        }finally{db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));ArchiveFileImport.deleteTree(folder);}
+    }
+    private static boolean referenceInFirstTwelve(DeepChatContext context,String author){
+        int n=0;
+        for(DeepChatContext.Source source:context.compactSources()){
+            if(n++==12)break;
+            if(author.equals(source.author))return true;
+        }
+        return false;
+    }
+
 }
