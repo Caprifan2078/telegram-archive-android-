@@ -28,6 +28,11 @@ jobs:
           gradle-version: '8.11.1'
       - name: Fetch and verify all four public-domain volumes and build HTML
         run: python3 qa/host_tests/prepare_war_and_peace.py app/src/androidTest/assets/war-and-peace
+      - name: Verify the answer grader before model inference
+        run: |
+          mkdir -p /tmp/novel-grade
+          javac -encoding UTF-8 -d /tmp/novel-grade app/src/androidTest/java/org/openarchive/telegram/NovelBenchmarkGrade.java qa/host_tests/NovelBenchmarkGradeHostCheck.java
+          java -cp /tmp/novel-grade org.openarchive.telegram.NovelBenchmarkGradeHostCheck
       - name: Host Java and SQLite retrieval comparison (same source budget)
         run: |
           set -o pipefail
