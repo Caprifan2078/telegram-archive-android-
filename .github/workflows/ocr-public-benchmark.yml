@@ -1,0 +1,26 @@
+name: Public Cyrillic OCR benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [qa/v059-text-energy]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: ${{ github.event.repository.private == false && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng
+      - run: python3 qa/host_tests/ocr_public_benchmark.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-ocr-metrics
+          path: ocr-public-results.json
+          if-no-files-found: warn
+          retention-days: 7

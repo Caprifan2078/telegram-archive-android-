@@ -241,16 +241,20 @@ final class OfflineSynonymSearch {
         String sourceMatch(String body){
             if(body==null||body.isEmpty())return "Совпадение в индексе (текст пуст)";
             String normalized=normalize(body);
-            List<String> words=Arrays.asList(normalized.split("[^\\p{L}\\p{N}]+"));
+            // Tokenize once; exact alternatives are O(1), not repeated full-text scans.
+            Set<String> words=new HashSet<>(Arrays.asList(normalized.split("[^\\p{L}\\p{N}]+")));
+            java.util.NavigableSet<String> prefixIndex=null;
             ArrayList<String> reports=new ArrayList<>();
             for(int i=0;i<terms.size();i++){
-                String exact=terms.get(i),found=null;
-                boolean exactMatch=words.contains(exact);
-                for(Variant variant:alternatives.get(i)){
-                    for(String word:words){
-                        if(variant.prefix?word.startsWith(normalize(variant.text)):word.equals(normalize(variant.text))){
-                            found=word;break;
-                        }
+                String exact=terms.get(i),found=words.contains(exact)?exact:null;
+                boolean exactMatch=found!=null;
+                if(found==null)for(Variant variant:alternatives.get(i)){
+                    // Variants are lowercased and validated at plan creation.
+                    if(!variant.prefix){if(words.contains(variant.text))found=variant.text;}
+                    else{
+                        if(prefixIndex==null)prefixIndex=new java.util.TreeSet<>(words);
+                        String candidate=prefixIndex.ceiling(variant.text);
+                        if(candidate!=null&&candidate.startsWith(variant.text))found=candidate;
                     }
                     if(found!=null)break;
                 }
