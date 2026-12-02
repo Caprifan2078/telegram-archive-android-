@@ -1061,7 +1061,10 @@ public final class DeepAnalystActivity extends Activity {
         busy("Подбираю сообщения, затем запускаю модель…");results.removeAllViews();
         submitModelTask(()->{
             try{
-                DeepChatContext first=DeepChatContext.read(getDatabasePath(DeepChatContext.dbName(archive)),q,taskCancel);
+                java.util.List<String> parts=AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel))&&compareArchive==null?
+                    AnalystQuestionParts.split(q):java.util.Collections.singletonList(q);
+                java.io.File selectedDatabase=getDatabasePath(DeepChatContext.dbName(archive));
+                DeepChatContext first=DeepChatContext.read(selectedDatabase,parts.get(0),taskCancel);
                 final DualAnalystContext dual;
                 if(compareArchive!=null){
                     if(taskCancel.get()||stopped.get())throw new IOException("Cancelled");
@@ -1071,7 +1074,7 @@ public final class DeepAnalystActivity extends Activity {
                 DeepChatContext context=dual==null?first:dual.context;
                 if(taskCancel.get())throw new IOException("Cancelled");
                 if(stopped.get())return;
-                if(!context.hasTopicEvidence||context.sources.isEmpty()){
+                if(parts.size()==1&&(!context.hasTopicEvidence||context.sources.isEmpty())){
                     runOnUiThread(()->{
                         if(stopped.get())return;
                         busy=false;refresh();
@@ -1086,32 +1089,52 @@ public final class DeepAnalystActivity extends Activity {
                 verifyModelForRun();
                 String prompt=AnalystModelCatalog.shortContext(selectedModel)?context.compactPrompt(q,dual!=null):dual==null?context.prompt(q):dual.prompt(q);
                 Class<?> runtime=Class.forName("org.openarchive.telegram.LocalLlmRuntime");
-                java.util.List<String> parts=AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel))&&dual==null?
-                    AnalystQuestionParts.split(q):java.util.Collections.singletonList(q);
                 String response;boolean missingPart=false;
+                final java.util.List<DeepChatContext.Source> sentSources=new java.util.ArrayList<>();
+                final java.util.Set<Long> cited;
+                final boolean unknown;
                 if(parts.size()>1){
-                    String[] prompts=new String[parts.size()];
-                    for(int n=0;n<prompts.length;n++)prompts[n]=AnalystModelCatalog.shortContext(selectedModel)?
-                        context.compactPrompt(parts.get(n),false):context.prompt(parts.get(n));
-                    String[] answers=(String[])runtime.getMethod("generateParts",String.class,String[].class,AtomicBoolean.class)
-                        .invoke(null,model.getAbsolutePath(),prompts,taskCancel);
+                    AnalystPartEvidence evidence=new AnalystPartEvidence();
+                    java.util.LinkedHashMap<Long,DeepChatContext.Source> sentById=new java.util.LinkedHashMap<>();
                     StringBuilder joined=new StringBuilder();
-                    for(int n=0;n<answers.length;n++){
-                        boolean grounded=AnalystQuestionParts.hasEvidence(answers[n],prompts[n]);missingPart|=!grounded;
+                    java.lang.reflect.Method generate=runtime.getMethod("generate",String.class,String.class,AtomicBoolean.class);
+                    for(int n=0;n<parts.size();n++){
+                        if(taskCancel.get()||stopped.get())throw new IOException("Cancelled");
+                        String part=parts.get(n);
+                        DeepChatContext item=n==0?first:DeepChatContext.read(selectedDatabase,part,taskCancel);
+                        if(taskCancel.get())throw new IOException("Cancelled");
+                        String partPrompt="";
+                        String partAnswer=null;
+                        if(item.hasTopicEvidence&&!item.sources.isEmpty()){
+                            partPrompt=AnalystModelCatalog.shortContext(selectedModel)?item.compactPrompt(part,false):item.prompt(part);
+                            partAnswer=(String)generate.invoke(null,model.getAbsolutePath(),partPrompt,taskCancel);
+                            for(DeepChatContext.Source src:item.sources)
+                                if(DeepChatContext.sentSource(partPrompt,src.id))sentById.putIfAbsent(src.id,src);
+                        }
+                        boolean grounded=evidence.record(partPrompt,partAnswer);
                         if(n>0)joined.append("\n\n");
-                        joined.append("Вопрос ").append(n+1).append(": ").append(parts.get(n)).append("\n")
-                            .append(grounded?answers[n]:"Не подтверждено источниками. "+(answers[n]==null?"":answers[n]));
+                        joined.append("Вопрос ").append(n+1).append(": ").append(part.replace("[#","［#")).append("\n")
+                            .append(grounded?partAnswer:!item.hasTopicEvidence?"Недостаточно тематических источников.":
+                                "Ответ не подтверждён номерами источников этой части.");
                     }
+                    missingPart=evidence.incomplete;
+                    unknown=evidence.unknown;
+                    cited=evidence.cited;
+                    sentSources.addAll(sentById.values());
                     response=joined.toString();
-                }else response=(String)runtime.getMethod("generate",String.class,String.class,AtomicBoolean.class)
-                    .invoke(null,model.getAbsolutePath(),prompt,taskCancel);
+                }else{
+                    response=(String)runtime.getMethod("generate",String.class,String.class,AtomicBoolean.class)
+                        .invoke(null,model.getAbsolutePath(),prompt,taskCancel);
+                    cited=FullChatModelScan.ids(response==null?"":response);
+                    unknown=!DeepChatContext.unknownCitations(response==null?"":response,prompt).isEmpty();
+                    for(DeepChatContext.Source src:context.sources)
+                        if(DeepChatContext.sentSource(prompt,src.id))sentSources.add(src);
+                }
                 final boolean incomplete=missingPart;
                 if(taskCancel.get())throw new IOException("Cancelled");
                 if(stopped.get())return;
                 final String answer=response==null?"":response.trim();
                 runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();results.removeAllViews();
-                    java.util.Set<Long> cited=FullChatModelScan.ids(answer);
-                    boolean unknown=!DeepChatContext.unknownCitations(answer,prompt).isEmpty();
                     boolean missingSide=dual!=null&&!dual.citesBoth(answer,prompt);
                     boolean unsupported=answer.isEmpty()||cited.isEmpty()||unknown||missingSide||incomplete;
                     results.addView(text(unsupported?"Ответ требует проверки":"Ответ модели · сверены номера цитат",18));revealResults();
@@ -1127,11 +1150,8 @@ public final class DeepAnalystActivity extends Activity {
                         TextView responseText=text(DeepChatContext.clip(answer,16000),15);
                         responseText.setTextIsSelectable(true);results.addView(responseText);
                     }
-                    long sent=context.sources.stream().filter(src->DeepChatContext.sentSource(prompt,src.id)).count();
-                    results.addView(text(context.method+" · "+sent+" выдержек из "+context.total+" сообщений",13));
-                    java.util.List<DeepChatContext.Source> sentSources=new java.util.ArrayList<>();
-                    for(DeepChatContext.Source src:context.sources)
-                        if(DeepChatContext.sentSource(prompt,src.id))sentSources.add(src);
+                    String method=parts.size()>1?"Независимый поиск для каждой части вопроса":context.method;
+                    results.addView(text(method+" · "+sentSources.size()+" выдержек из "+context.total+" сообщений",13));
                     appendSourcePreview(sentSources,cited,dual==null?java.util.Collections.emptyMap():dual.links,true);
                     if(!sentSources.isEmpty()&&!answer.isEmpty())appendFollowup(archive,compareArchive,q);
                     if(!answer.isEmpty())rememberAnalysis(q,unsupported?"Ответ требует проверки":"Ответ модели",answer,
