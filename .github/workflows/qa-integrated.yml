@@ -2,7 +2,7 @@ name: Integrated archive QA
 on:
   workflow_dispatch:
   pull_request:
-    branches: [qa/v057-storage-safety]
+    branches: [qa/v058-stress]
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
@@ -42,6 +42,7 @@ jobs:
           JSOUP_JAR=$(find "$HOME/.gradle/caches/modules-2/files-2.1/org.jsoup/jsoup/1.21.2" -name jsoup-1.21.2.jar -print -quit)
           test -f "$JSOUP_JAR"
           JSOUP_JAR="$JSOUP_JAR" python3 qa/host_tests/test_streaming_html.py
+          JSOUP_JAR="$JSOUP_JAR" python3 qa/host_tests/test_text_corpus_100m.py
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -63,7 +64,7 @@ jobs:
           mkdir -p qa-output
           apk=app/build/outputs/apk/compactQa/app-compactQa.apk
           test -f "$apk"
-          cp "$apk" qa-output/TelegramArchive_0.58.apk
+          cp "$apk" qa-output/TelegramArchive_0.59.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > qa-output/apk-badging.txt
           if grep -Fq android.permission.INTERNET qa-output/apk-badging.txt; then echo 'Unexpected network permission'; exit 1; fi
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
@@ -71,9 +72,9 @@ jobs:
       - name: Upload verified QA APK
         uses: actions/upload-artifact@v4
         with:
-          name: Archive-058-QA-verified-${{ github.run_id }}
+          name: Archive-059-QA-verified-${{ github.run_id }}
           path: |
-            qa-output/TelegramArchive_0.58.apk
+            qa-output/TelegramArchive_0.59.apk
             qa-output/SHA256SUMS.txt
             qa-output/apk-badging.txt
           if-no-files-found: error
@@ -82,7 +83,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Archive-058-diagnostics-${{ github.run_id }}
+          name: Archive-059-diagnostics-${{ github.run_id }}
           path: |
             qa-output/screens/
             qa-output/emulator-tail.txt
