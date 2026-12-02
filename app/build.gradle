@@ -14,7 +14,7 @@ android {
         testProguardFiles 'proguard-test-rules.pro'
         targetSdk 35
         versionCode ((project.findProperty('qaVersionCode') ?: '52').toString().toInteger())
-        versionName '0.52'
+        versionName ((project.findProperty('qaVersionName') ?: '0.52').toString())
     }
     // Stable QA signing is opt-in and supplied externally; never commit a keystore.
     signingConfigs {
@@ -221,7 +221,8 @@ android {
     buildTypes {
         protectedArchiveQa {
             initWith compactQa
-            applicationIdSuffix (project.findProperty('qaVerifiedHandoff') == 'true' ? '.polish20261127' : (project.findProperty('qaUnifiedHandoff') == 'true' ? '.unified20261127' : (project.findProperty('qaLocalSpeech') == 'true' ? '.speech20261201' : (project.findProperty('qaLocalModel') == 'true' ? '.analyst20261126' : '.premium20261126'))))
+            if (project.findProperty('qaConsolidatedCandidate') == 'true') { applicationIdSuffix '.candidate20261202' }
+            else { applicationIdSuffix (project.findProperty('qaVerifiedHandoff') == 'true' ? '.polish20261127' : (project.findProperty('qaUnifiedHandoff') == 'true' ? '.unified20261127' : (project.findProperty('qaLocalSpeech') == 'true' ? '.speech20261201' : (project.findProperty('qaLocalModel') == 'true' ? '.analyst20261126' : '.premium20261126')))) }
             if (project.findProperty('qaVerifiedHandoff') == 'true') { versionNameSuffix '-polish-20261127' }
             else if (project.findProperty('qaUnifiedHandoff') == 'true') { versionNameSuffix '-unified-20261127' }
             signingConfig signingConfigs.debug
