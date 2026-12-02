@@ -34,7 +34,6 @@ final class FullChatModelScan {
     }
     static final int LOGICAL_BLOCK=10000, MAX_VISIBLE_NOTES=1000, MAX_SOURCE_PREVIEWS=128;
     static final int MAX_BLOCK_FRAGMENTS=256, SOURCE_BATCH=32;
-    private static final Pattern REFERENCE=Pattern.compile("\\[#(\\d{1,18})\\]");
     static final class Report {
         long rows,total,blocks,passes,memoHits,chars,totalChars,mergeStepsWithLostRefs,mergeFallbacks;boolean complete,unverified;
         String notes="";
@@ -271,8 +270,6 @@ final class FullChatModelScan {
     }
     private static String decodeBody(byte[] bytes){return new String(bytes,java.nio.charset.StandardCharsets.UTF_8);}
     static Set<Long> ids(String text){
-        Set<Long> ids=new LinkedHashSet<>();
-        Matcher m=REFERENCE.matcher(text==null?"":text);
-        while(m.find())ids.add(Long.parseLong(m.group(1)));return ids;
+        return AnalystPartEvidence.ids(text,false);
     }
 }

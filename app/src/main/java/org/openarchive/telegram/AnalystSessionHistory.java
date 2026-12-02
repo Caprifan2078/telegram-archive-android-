@@ -16,16 +16,22 @@ final class AnalystSessionHistory {
         final String question,title,answer;
         final List<DeepChatContext.Source> sources;
         final Map<Long,DualAnalystContext.Link> links;
-        final boolean modelAnswer;
+        final boolean modelAnswer, answerTruncated;
         final int inputSourceCount, missingCitations;
         Entry(String question,String title,String answer,List<DeepChatContext.Source> sources,
                 Map<Long,DualAnalystContext.Link> links,boolean modelAnswer){
-            this.question=question;this.title=title;this.answer=DeepChatContext.clip(answer,MAX_ANSWER);
+            this.question=question;this.title=title;this.answer=AnalystNoteLimit.clip(answer,MAX_ANSWER);
+            answerTruncated=answer!=null&&answer.length()>MAX_ANSWER;
             inputSourceCount=sources.size();
-            Set<Long> cited=modelAnswer?AnalystPartEvidence.ids(this.answer,false):Collections.emptySet();
+            Set<Long> visible=modelAnswer?AnalystPartEvidence.ids(this.answer,false):Collections.emptySet();
+            Set<Long> cited=modelAnswer&&answerTruncated?AnalystPartEvidence.ids(answer,false):visible;
             // Preserve cited rows before filling unused slots; never invent missing rows.
             Map<Long,DeepChatContext.Source> kept=new LinkedHashMap<>();
             for(DeepChatContext.Source src:sources){
+                if(kept.size()>=MAX_SOURCES)break;
+                if(visible.contains(src.id))kept.putIfAbsent(src.id,src);
+            }
+            if(answerTruncated&&modelAnswer)for(DeepChatContext.Source src:sources){
                 if(kept.size()>=MAX_SOURCES)break;
                 if(cited.contains(src.id))kept.putIfAbsent(src.id,src);
             }

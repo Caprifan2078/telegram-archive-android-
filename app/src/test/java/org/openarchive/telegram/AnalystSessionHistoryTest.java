@@ -32,6 +32,21 @@ public class AnalystSessionHistoryTest {
         h.add("a",null,"q","t","[#200]",sources,Collections.emptyMap(),false);
         assertEquals(1,h.snapshot("a",null).get(0).sources.get(0).id);
     }
+    @Test public void clippedHistoryRetainsOriginalReferencesWithoutBreakingVisibleCitations(){
+        List<DeepChatContext.Source> rows=new ArrayList<>();
+        for(int i=1;i<=200;i++)rows.add(new DeepChatContext.Source(i,"Автор","date","body"));
+        AnalystSessionHistory h=new AnalystSessionHistory("a",null);
+        h.add("a",null,"q","t","[#199] "+"я".repeat(15990)+" [#200] [#999]",rows,Collections.emptyMap(),true);
+        AnalystSessionHistory.Entry e=h.snapshot("a",null).get(0);
+        assertTrue(e.answerTruncated);
+        assertTrue(e.answer.length()<=AnalystSessionHistory.MAX_ANSWER);
+        assertFalse(AnalystPartEvidence.invalidSyntax(e.answer));
+        assertEquals(199,e.sources.get(0).id);
+        assertEquals(200,e.sources.get(1).id);
+        assertEquals(1,e.missingCitations);
+        assertEquals(128,e.sources.size());
+        assertFalse(AnalystPartEvidence.ids(e.answer,false).contains(200L));
+    }
     @Test public void immutableSourcesKeepOnlyMatchingLinks(){
         AnalystSessionHistory h=new AnalystSessionHistory("a","b");
         List<DeepChatContext.Source> sources=new ArrayList<>();
@@ -45,7 +60,7 @@ public class AnalystSessionHistoryTest {
         assertEquals(1,entry.sources.size());assertEquals(1,entry.links.size());
         assertEquals("b",entry.links.get(1L).archive);
         assertEquals(81,entry.links.get(1L).messageId);
-        assertTrue(entry.answer.length()<=AnalystSessionHistory.MAX_ANSWER+1);
+        assertTrue(entry.answer.length()<=AnalystSessionHistory.MAX_ANSWER);
         try{entry.sources.clear();fail("Mutable snapshot");}catch(UnsupportedOperationException expected){}
     }
 }
