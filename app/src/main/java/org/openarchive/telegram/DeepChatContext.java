@@ -349,7 +349,26 @@ final class DeepChatContext {
         return added;
     }
     private static void collect(SQLiteDatabase db,String match,int limit,Map<Long,Source> rows,AtomicBoolean cancel,boolean recent){
-        try(Cursor c=db.rawQuery("SELECT m.id,m.author,m.date_text,substr(m.body,1,321) FROM messages_fts JOIN messages m ON m.id=messages_fts.docid WHERE messages_fts MATCH ? ORDER BY m.id "+(recent?"DESC":"ASC")+" LIMIT "+limit,new String[]{match})){add(c,rows,cancel);}
+        if(limit<=0||cancel.get())return;
+        // The FTS4 index can return document IDs in order without fetching all
+        // matching bodies. Stage the tiny result until referential integrity is checked.
+        Map<Long,Source> edge=new LinkedHashMap<>();
+        boolean fallback=false;
+        try(Cursor c=db.rawQuery(AnalystFtsEdgeQuery.sql(limit,recent,true),new String[]{match})){
+            while(!cancel.get()&&c.moveToNext()){
+                if(c.isNull(0)){fallback=true;break;}
+                long id=c.getLong(0);edge.put(id,new Source(id,c.getString(1),c.getString(2),c.getString(3)));
+            }
+        }catch(android.database.sqlite.SQLiteException unsupported){fallback=true;}
+        if(cancel.get())return;
+        if(fallback){
+            try(Cursor c=db.rawQuery(AnalystFtsEdgeQuery.sql(limit,recent,false),new String[]{match})){add(c,rows,cancel);}
+            return;
+        }
+        for(Source source:edge.values()){
+            if(cancel.get()||rows.size()>=MAX_SOURCES)break;
+            if(!rows.containsKey(source.id))rows.put(source.id,source);
+        }
     }
     private static void add(Cursor c,Map<Long,Source> rows,AtomicBoolean cancel){
         while(!cancel.get()&&rows.size()<MAX_SOURCES&&c.moveToNext()){

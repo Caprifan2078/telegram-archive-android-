@@ -1,9 +1,7 @@
-name: QA148 indexed archive migration and retrieval performance
+name: QA149 bounded FTS retrieval and migration QA
 on:
   push:
-    branches: [qa/qa148-index-memory-efficiency-20261202]
-  pull_request:
-    branches: [qa/qa147-ranked-offline-retrieval-20261202]
+    branches: [qa/qa149-bounded-fts-edges-20261202]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +28,10 @@ jobs:
         run: |
           set -o pipefail
           python3 qa/host_tests/benchmark_author_index.py | tee author-index-benchmark.txt
+      - name: Benchmark exact FTS edge query and verify parity
+        run: |
+          set -o pipefail
+          python3 qa/host_tests/benchmark_fts_edges.py | tee fts-edge-benchmark.txt
       - name: Fetch and verify all four public-domain volumes and build HTML
         run: python3 qa/host_tests/prepare_war_and_peace.py app/src/androidTest/assets/war-and-peace
       - name: Verify the answer grader before model inference
@@ -66,15 +68,15 @@ jobs:
           disk-size: 8192M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceCorpusRegressionTest,org.openarchive.telegram.AnalystRankedRetrievalTest,org.openarchive.telegram.AuthorIndexMigrationTest,org.openarchive.telegram.SchemaCollisionMigrationTest,org.openarchive.telegram.MediaUpgradeRegressionTest; result=$?; adb logcat -d -s TG_ARCHIVE_BENCH:I NovelRankAB:I '*:S' > novel-android-log.txt; cat novel-android-log.txt; exit "$result"
-      - name: Verify all nine instrumentation cases executed
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceCorpusRegressionTest,org.openarchive.telegram.AnalystRankedRetrievalTest,org.openarchive.telegram.AuthorIndexMigrationTest,org.openarchive.telegram.SchemaCollisionMigrationTest,org.openarchive.telegram.MediaUpgradeRegressionTest,org.openarchive.telegram.AnalystFtsEdgeQueryTest; result=$?; adb logcat -d -s TG_ARCHIVE_BENCH:I NovelRankAB:I '*:S' > novel-android-log.txt; cat novel-android-log.txt; exit "$result"
+      - name: Verify all ten instrumentation cases executed
         run: |
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           cases=[]
           for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
-              cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname") in ("org.openarchive.telegram.WarAndPeaceCorpusRegressionTest","org.openarchive.telegram.AnalystRankedRetrievalTest","org.openarchive.telegram.AuthorIndexMigrationTest","org.openarchive.telegram.SchemaCollisionMigrationTest","org.openarchive.telegram.MediaUpgradeRegressionTest")]
-          assert len(cases)==9, len(cases)
+              cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname") in ("org.openarchive.telegram.WarAndPeaceCorpusRegressionTest","org.openarchive.telegram.AnalystRankedRetrievalTest","org.openarchive.telegram.AuthorIndexMigrationTest","org.openarchive.telegram.SchemaCollisionMigrationTest","org.openarchive.telegram.MediaUpgradeRegressionTest","org.openarchive.telegram.AnalystFtsEdgeQueryTest")]
+          assert len(cases)==10, len(cases)
           assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
           assert "recall12 baseline=" in pathlib.Path("novel-android-log.txt").read_text()
           PY
@@ -82,7 +84,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: indexed-archive-android-qa148
+          name: bounded-fts-android-qa149
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
@@ -90,6 +92,7 @@ jobs:
             novel-android-log.txt
             novel-host-rank.txt
             author-index-benchmark.txt
+            fts-edge-benchmark.txt
             permissions.txt
             app/src/androidTest/assets/war-and-peace/expected.tsv
             app/src/androidTest/assets/war-and-peace/messages.html
