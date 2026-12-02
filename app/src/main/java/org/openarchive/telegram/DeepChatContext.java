@@ -495,9 +495,11 @@ final class DeepChatContext {
         out.append("Укажи [#число] для каждого вывода. Выборка неполная.\nИсточники:\n");
         List<Source> ranked=compactSources();
         int count=Math.min(4,ranked.size());
+        List<String> anchors=new ArrayList<>();
+        for(String term:AnalystRanker.terms(question))anchors.add(AnalystRanker.root(term));
         for(int i=0;i<count;i++){
             Source row=ranked.get(i);
-            out.append("[#").append(row.id).append("] ").append(data(row.author,32)).append(" | ").append(data(row.body,140)).append("\n");
+            out.append("[#").append(row.id).append("] ").append(data(row.author,32)).append(" | ").append(data(AnalystEvidenceWindow.select(row.body,anchors,140),140)).append("\n");
         }
         return out.append("Вопрос: ").append(data(AnalystFollowup.compactQuestion(question),180)).append("\nИтог:").toString();
     }
