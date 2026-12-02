@@ -1,7 +1,7 @@
 name: QA148 evidence handoff regression
 on:
   push:
-    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203, qa/qa153-unicode-navigation-20261203]
+    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203, qa/qa153-unicode-navigation-20261203, qa/qa154-dual-context-20261203]
   workflow_dispatch:
 permissions:
   contents: read
@@ -62,7 +62,7 @@ jobs:
       - name: Preserve compiled QA APK (not a device-certified release)
         uses: actions/upload-artifact@v4
         with:
-          name: qa153-compiled-apk
+          name: qa154-compiled-apk
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -122,7 +122,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa153-device-api${{ matrix.api }}
+          name: qa154-device-api${{ matrix.api }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
