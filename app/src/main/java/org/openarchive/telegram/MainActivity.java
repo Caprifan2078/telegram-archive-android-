@@ -8049,9 +8049,12 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams film=new FrameLayout.LayoutParams(-1,px(83),Gravity.BOTTOM);frame.addView(strip,film);
         final MessageDb.Attachment[] current={initial};
         final int[] generation={0};
-        dialog.setOnDismissListener(ignored->{generation[0]++;picture.animate().cancel();});
+        final int[] swipeGeneration={0};
+        dialog.setOnDismissListener(ignored->{generation[0]++;swipeGeneration[0]++;picture.animate().cancel();thumbsRow.animate().cancel();});
         final java.util.function.Consumer<MessageDb.Attachment>[] show=new java.util.function.Consumer[1];
         show[0]=item->{
+            swipeGeneration[0]++;
+            picture.animate().cancel();picture.setAlpha(1f);
             current[0]=item;int id=++generation[0];picture.setScaleX(1f);picture.setScaleY(1f);
             picture.setPivotX(picture.getWidth()/2f);picture.setPivotY(picture.getHeight()/2f);
             picture.setTranslationX(0f);picture.setTranslationY(0f);
@@ -8096,13 +8099,15 @@ public class MainActivity extends Activity {
                             ((android.graphics.drawable.AnimatedImageDrawable)loadedAnimation).stop();
                         return;
                     }
-                    picture.animate().cancel();picture.setAlpha(0f);picture.setTranslationX(px(12));
+                    picture.animate().cancel();
+                    final int entranceDuration=motionDuration(260);
+                    picture.setAlpha(entranceDuration>0?0f:1f);picture.setTranslationX(entranceDuration>0?px(12):0f);
                     if(loadedAnimation!=null){
                         picture.setImageDrawable(loadedAnimation);
                         if(Build.VERSION.SDK_INT>=28&&loadedAnimation instanceof android.graphics.drawable.AnimatedImageDrawable)
                             ((android.graphics.drawable.AnimatedImageDrawable)loadedAnimation).start();
                     }else if(loaded!=null)picture.setImageBitmap(loaded);
-                    picture.animate().alpha(1f).translationX(0).setDuration(motionDuration(260)).setInterpolator(new DecelerateInterpolator()).start();
+                    if(entranceDuration>0)picture.animate().alpha(1f).translationX(0).setDuration(entranceDuration).setInterpolator(new DecelerateInterpolator()).start();
                 });
             });
             worker.execute(()->{
@@ -8123,8 +8128,11 @@ public class MainActivity extends Activity {
                         loadThumbnail(photo.path,"image",thumb);
                         thumb.setOnClickListener(v->show[0].accept(photo));
                     }
-                    thumbsRow.setAlpha(0.45f);thumbsRow.animate().alpha(1f).setDuration(motionDuration(240)).start();
-                    strip.post(()->strip.smoothScrollTo(Math.max(0,(older.size()-2)*px(71)),0));
+                    thumbsRow.animate().cancel();
+                    int duration=motionDuration(240);
+                    thumbsRow.setAlpha(duration>0?.45f:1f);
+                    if(duration>0)thumbsRow.animate().alpha(1f).setDuration(duration).start();
+                    strip.post(()->{if(id!=generation[0]||!dialog.isShowing())return;int position=Math.max(0,(older.size()-2)*px(71));if(duration>0)strip.smoothScrollTo(position,0);else strip.scrollTo(position,0);});
                 });
             });
         };
@@ -8150,7 +8158,9 @@ public class MainActivity extends Activity {
                 photoZoom.onTouchEvent(e);
                 int action=e.getActionMasked();
                 if(action==MotionEvent.ACTION_DOWN){
-                    picture.animate().cancel();x=lastX=e.getX();y=lastY=e.getY();usedPinch=false;return true;
+                    swipeGeneration[0]++;picture.animate().cancel();picture.setAlpha(1f);
+                    if(picture.getScaleX()<=1.01f){picture.setTranslationX(0f);picture.setTranslationY(0f);}
+                    x=lastX=e.getX();y=lastY=e.getY();usedPinch=false;return true;
                 }
                 if(action==MotionEvent.ACTION_POINTER_DOWN){usedPinch=true;return true;}
                 if(e.getPointerCount()>1)return true;
@@ -8166,13 +8176,23 @@ public class MainActivity extends Activity {
                 if(action==MotionEvent.ACTION_UP){
                     float dx=e.getX()-x;
                     if(!usedPinch&&picture.getScaleX()<=1.01f&&Math.abs(dx)>px(55)&&Math.abs(dx)>Math.abs(e.getY()-y)){
-                        picture.animate().translationX(dx<0?-px(85):px(85)).alpha(0f).setDuration(150).withEndAction(()->{
-                            MessageDb.Attachment old=current[0];
-                            worker.execute(()->{
-                                MessageDb.Attachment next=db.adjacentMedia("image",old.messageId,old.id,dx<0);
-                                runOnUiThread(()->{if(next!=null&&dialog.isShowing())show[0].accept(next);else{picture.setAlpha(1);picture.setTranslationX(0);}});
+                        final int request=++swipeGeneration[0];
+                        final int sourceGeneration=generation[0];
+                        final MessageDb.Attachment old=current[0];
+                        worker.execute(()->{
+                            MessageDb.Attachment next=db.adjacentMedia("image",old.messageId,old.id,dx<0);
+                            runOnUiThread(()->{
+                                if(request!=swipeGeneration[0]||sourceGeneration!=generation[0]||!dialog.isShowing()||isFinishing()||isDestroyed()||next==null)return;
+                                Runnable navigate=()->{
+                                    if(request==swipeGeneration[0]&&sourceGeneration==generation[0]&&dialog.isShowing()&&!isFinishing()&&!isDestroyed())show[0].accept(next);
+                                };
+                                int duration=motionDuration(150);
+                                if(duration==0){navigate.run();return;}
+                                picture.animate().cancel();
+                                picture.animate().translationX(dx<0?-px(85):px(85)).alpha(0f)
+                                    .setDuration(duration).setInterpolator(new DecelerateInterpolator()).withEndAction(navigate).start();
                             });
-                        }).start();
+                        });
                     }return true;
                 }return true;
             }
