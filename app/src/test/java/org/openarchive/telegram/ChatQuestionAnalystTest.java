@@ -30,7 +30,7 @@ public class ChatQuestionAnalystTest {
     }
     @Test public void unsupportedQuestionDoesNotInvent(){
         assertEquals(ChatQuestionAnalyst.Kind.UNKNOWN,ChatQuestionAnalyst.parse("Почему она меня игнорирует?").kind);
-        assertEquals(ChatQuestionAnalyst.Kind.UNKNOWN,ChatQuestionAnalyst.parse("Сколько сообщений за 2020?").kind);
+        assertEquals(ChatQuestionAnalyst.Kind.UNKNOWN,ChatQuestionAnalyst.parse("Сколько сообщений с 05.02.2026 по 01.02.2026?").kind);
         assertEquals(ChatQuestionAnalyst.Kind.UNKNOWN,ChatQuestionAnalyst.parse("Что писали 31.02.2026?").kind);
     }
     @Test public void leadersAndDay(){
@@ -105,5 +105,38 @@ public class ChatQuestionAnalystTest {
         assertEquals(93,answer.sources.get(1).id);
         assertTrue(answer.sources.stream().allMatch(e->e.author.equals("Ирина")));
         assertFalse(ChatQuestionAnalyst.supports("Кто виноват в конфликте и почему?"));
+    }
+
+    @Test public void naturalLiteralQueryCountsOccurrencesSeparatelyFromMessages(){
+        ChatQuestionAnalyst.Accumulator a=query("Сколько раз упоминали ёлку?");
+        a.add(1,"А","2026-02-01","ёлку елку");
+        a.add(2,"Б","2026-02-02","ЁЛКУ");
+        a.add(3,"А","2026-02-03","лес");
+        assertEquals(2,a.finish().sources.size());
+        assertTrue(a.finish().text.contains("»: 2"));
+        assertTrue(a.finish().text.contains("вхождений: 3"));
+        assertEquals(ChatQuestionAnalyst.Kind.TOPIC,ChatQuestionAnalyst.parse("Найди встреча завтра").kind);
+    }
+    @Test public void yearAndInclusiveRangeRespectUnsortedDates(){
+        for(String q:new String[]{"Сколько сообщений за 2026?","Сколько сообщений за 2026 год?","Сколько сообщений с 01.01.2026 по 31.12.2026?"}){
+            ChatQuestionAnalyst.Accumulator a=query(q);
+            assertEquals(ChatQuestionAnalyst.Kind.DATE_RANGE,a.query.kind);
+            a.add(1,"А","2026-12-31 23:59","Конец");
+            a.add(2,"Б","2025-12-31","Вне периода");
+            a.add(3,"А","2026-01-01","Начало");
+            a.add(4,"Б","bad","Без даты");
+            a.add(5,"А","2027-01-01","Вне периода");
+            assertEquals(2,a.finish().sources.size());
+            assertTrue(a.finish().text.contains("включительно: 2"));
+            assertTrue(a.finish().text.contains("неизвестной датой: 1"));
+        }
+    }
+    @Test public void normalizationPreservesOriginalSourceSnippet(){
+        ChatQuestionAnalyst.Accumulator a=query("Найди встреча завтра");
+        String body="😀  ".repeat(600)+"ВСТРЕЧА\n\u00a0ЗАВТРА";
+        a.add(11,"А","2026-01-01",body);
+        assertEquals(1,a.finish().sources.size());
+        assertTrue(a.finish().sources.get(0).excerpt.contains("ВСТРЕЧА\n\u00a0ЗАВТРА"));
+        assertEquals(11,a.finish().sources.get(0).id);
     }
 }
