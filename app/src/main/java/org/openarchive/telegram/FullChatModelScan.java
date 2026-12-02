@@ -42,8 +42,8 @@ final class FullChatModelScan {
         final List<DeepChatContext.Source> sources=new ArrayList<>();
         final Set<Long> independentRefs=new LinkedHashSet<>();
         boolean sourceLimitReached;
-        void rememberRefs(String note){
-            for(long id:ids(note)){
+        void rememberRefs(Set<Long> refs){
+            for(long id:refs){
                 if(independentRefs.contains(id))continue;
                 if(independentRefs.size()>=MAX_SOURCE_PREVIEWS){sourceLimitReached=true;break;}
                 independentRefs.add(id);
@@ -92,7 +92,7 @@ final class FullChatModelScan {
         }
         private static String safe(String value){return value==null?"":value.replace((char)0,'\uFFFD').replace("[#","［#").replace('\r',' ').replace('\n',' ');}
         private void check()throws InterruptedException{if(cancel.get())throw new InterruptedException();}
-        private String call(String task,String data)throws Exception{
+        private String call(String task,String data,boolean captureOriginalRefs)throws Exception{
             check();
             String prompt=task+" Вопрос: "+question+
                 "\nКаждая строка имеет [#ID], имя автора и дату. Имя после ID — единственный источник авторства; не приписывай реплику другому участнику."+
@@ -101,7 +101,7 @@ final class FullChatModelScan {
                 "\nВопрос: "+question+"\nИмя после [#ID] — автор сообщения. Не перепутай участников. Отвечай по тексту сообщения, а не времени его отправки. Один факт и его [#ID] на строку. Если фактов нет, ответь только НЕТ. До "+noteLimit+" знаков.";
             if(small&&prompt.length()>1300)throw new java.io.IOException("Short model prompt exceeds budget");
             String cached=memo.get(prompt);
-            if(cached!=null){check();report.memoHits++;return cached;}
+            if(cached!=null){check();report.memoHits++;if(captureOriginalRefs)report.rememberRefs(ids(cached));return cached;}
             boolean retried=false;
             String next=generator.generate(prompt);check();report.passes++;
             // A deterministic repeat of the identical prompt often returns
@@ -113,16 +113,13 @@ final class FullChatModelScan {
             }
             if(next==null||next.trim().isEmpty())throw new java.io.IOException("Empty inference after bounded retry");
             if(small&&noFacts(next)){report.unverified=true;return "НЕТ";}
-            Set<Long> allowed=ids(data),claimed=ids(next);
-            boolean invalidSyntax=AnalystPartEvidence.invalidSyntax(next);
-            if(invalidSyntax||(claimed.isEmpty()&&!allowed.isEmpty())||!allowed.containsAll(claimed))report.unverified=true;
-            String result=AnalystPartEvidence.sanitize(next,allowed).trim();
-            boolean clipped=result.length()>noteLimit;
-            if(clipped){report.unverified=true;result=AnalystNoteLimit.clip(result,noteLimit);}
-            // Reuse only complete reference-preserving results from the identical prompt.
-            // Citation membership is a structural check, not proof of semantic correctness.
-            if(!retried&&!clipped&&!invalidSyntax&&!allowed.isEmpty()&&allowed.equals(claimed))memo.put(prompt,result);
-            return result;
+            AnalystNoteResult result=AnalystNoteResult.from(next,ids(data),noteLimit);
+            report.unverified|=result.unverified;
+            // Keep validated original IDs even if the bounded visible note loses them.
+            // Never append a missing ID to unrelated generated prose.
+            if(captureOriginalRefs)report.rememberRefs(result.originalRefs);
+            if(!retried&&result.cacheable)memo.put(prompt,result.text);
+            return result.text;
         }
         static String recoveryPrompt(String original){
             String cue="\nДай сразу итоговый ответ с [#ID], без рассуждений. Если фактов нет: НЕТ.";
@@ -150,7 +147,7 @@ final class FullChatModelScan {
                 if(joined.length()<=noteLimit&&!ids(first).isEmpty()&&!ids(second).isEmpty())return joined;
             }
             String input=first+"\n---\n"+second;
-            String result=call("Объедини два конспекта по порядку. Сохрани важные факты из обоих.",input);
+            String result=call("Объедини два конспекта по порядку. Сохрани важные факты из обоих.",input,false);
             // Check the actual retained output, after sanitizing and clipping.
             // This signals lossy evidence compression, not a semantic verdict.
             if(!ids(result).containsAll(ids(input))){
@@ -194,10 +191,7 @@ final class FullChatModelScan {
         }
         private void flushMicro()throws Exception{
             if(micro.length()==0)return;
-            String note=call("Кратко ответь по этим сообщениям.",micro.toString());
-            // Save validated reference IDs before lossy reduction. This is bounded,
-            // preserves original message access, and requires no extra inference.
-            report.rememberRefs(note);
+            String note=call("Кратко ответь по этим сообщениям.",micro.toString(),true);
             current.add(note);report.chars+=pendingChars;pendingChars=0;micro.setLength(0);
             progress.update(report.rows,report.total,report.blocks);progress.detail(report.chars,report.totalChars,report.blocks,report.passes);
         }

@@ -1,0 +1,27 @@
+package org.openarchive.telegram;
+
+import java.util.Collections;
+import java.util.Set;
+
+/** Separate bounded display text from structurally valid original references.
+ * Membership is not a semantic verification of the generated claim. */
+final class AnalystNoteResult {
+    final String text;
+    final Set<Long> originalRefs;
+    final boolean unverified, cacheable;
+    private AnalystNoteResult(String text,Set<Long> originalRefs,boolean unverified,boolean cacheable){
+        this.text=text;this.originalRefs=Collections.unmodifiableSet(originalRefs);
+        this.unverified=unverified;this.cacheable=cacheable;
+    }
+    static AnalystNoteResult from(String answer,Set<Long> allowed,int budget){
+        boolean malformed=AnalystPartEvidence.invalidSyntax(answer);
+        Set<Long> claimed=AnalystPartEvidence.ids(answer,false);
+        String clean=AnalystPartEvidence.sanitize(answer,allowed).trim();
+        Set<Long> refs=AnalystPartEvidence.ids(clean,false);
+        refs.retainAll(allowed);
+        boolean clipped=clean.length()>budget;
+        boolean bad=malformed||(!allowed.isEmpty()&&claimed.isEmpty())||!allowed.containsAll(claimed)||clipped;
+        return new AnalystNoteResult(AnalystNoteLimit.clip(clean,budget),refs,bad,
+            !bad&&!allowed.isEmpty()&&allowed.equals(refs));
+    }
+}

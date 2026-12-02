@@ -1,7 +1,7 @@
 name: QA148 evidence handoff regression
 on:
   push:
-    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202]
+    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202]
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,11 +32,14 @@ jobs:
             app/src/main/java/org/openarchive/telegram/AnalystFinalAnswer.java \
             qa/host_tests/FinalAnswerHostCheck.java \
             app/src/main/java/org/openarchive/telegram/AnalystNoteLimit.java \
-            qa/host_tests/AnalystNoteLimitHostCheck.java
+            qa/host_tests/AnalystNoteLimitHostCheck.java \
+            app/src/main/java/org/openarchive/telegram/AnalystNoteResult.java \
+            qa/host_tests/AnalystNoteResultHostCheck.java
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystPartEvidenceHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.TruncatedCitationHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.FinalAnswerHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystNoteLimitHostCheck
+          java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystNoteResultHostCheck
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -53,7 +56,7 @@ jobs:
       - name: Preserve compiled QA APK (not a device-certified release)
         uses: actions/upload-artifact@v4
         with:
-          name: qa150-compiled-apk
+          name: qa151-compiled-apk
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -113,7 +116,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa150-device-api${{ matrix.api }}
+          name: qa151-device-api${{ matrix.api }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/

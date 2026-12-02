@@ -19,7 +19,11 @@ public class DeepAnalystOfflineUiTest {
         try{
             SQLiteDatabase sql=db.getWritableDatabase();
             db.stage(sql,"Аня","2026-01-01 10:00","Я люблю тебя",null,"");
-            db.stage(sql,"Борис","2026-01-01 10:01","Спасибо",null,"");db.publishStaged(sql);
+            db.stage(sql,"Борис","2026-01-01 10:01","Спасибо",null,"");
+            // Long synthetic matches force multiple 1200-character handoff packets.
+            for(int i=0;i<10;i++)db.stage(sql,"Аня",String.format(java.util.Locale.ROOT,"2026-01-01 10:%02d",i+2),
+                "Я люблю тебя. "+("Подробности "+i+" ").repeat(24),null,"");
+            db.publishStaged(sql);
             db.close();
             ctx.startActivity(new Intent(ctx,DeepAnalystActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 .putExtra("archive",key).putExtra("relationships",true)
@@ -79,6 +83,30 @@ public class DeepAnalystOfflineUiTest {
             assertNotNull(device.wait(Until.findObject(By.text("История текущего сеанса")),5000));
             UiObject2 previous=device.wait(Until.findObject(By.textContains("Какие признания в любви встречались?")),5000);
             assertNotNull(previous);previous.click();
+            assertNotNull(device.wait(Until.findObject(By.text("Предыдущий результат")),5000));
+            UiObject2 handoff=device.findObject(By.text("Конспект для другой модели  ›"));
+            if(handoff==null){
+                new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(new UiSelector().text("Конспект для другой модели  ›"));
+                handoff=device.wait(Until.findObject(By.text("Конспект для другой модели  ›")),5000);
+            }
+            assertNotNull("History must expose local handoff",handoff);handoff.click();
+            UiObject2 compact=device.wait(Until.findObject(By.text("Компактный · до 1200 символов")),5000);
+            assertNotNull(compact);compact.click();
+            UiObject2 firstPacket=device.wait(Until.findObject(By.textStartsWith("Блок 1 / ")),5000);
+            assertNotNull(firstPacket);firstPacket.click();
+            assertNotNull(device.wait(Until.findObject(By.textStartsWith("Блок 1/")),5000));
+            UiObject2 back=device.wait(Until.findObject(By.text("Назад")),5000);
+            UiObject2 next=device.wait(Until.findObject(By.text("Далее")),5000);
+            assertNotNull(back);assertNotNull(next);assertFalse(back.isEnabled());
+            assertTrue("Long evidence must produce multiple packets",next.isEnabled());
+            next.click();assertNotNull(device.wait(Until.findObject(By.textStartsWith("Блок 2/")),5000));
+            back=device.wait(Until.findObject(By.text("Назад")),5000);
+            assertNotNull(back);assertTrue(back.isEnabled());back.click();
+            assertNotNull(device.wait(Until.findObject(By.textStartsWith("Блок 1/")),5000));
+            back=device.wait(Until.findObject(By.text("Назад")),5000);
+            assertNotNull(back);assertFalse(back.isEnabled());
+            UiObject2 closePacket=device.wait(Until.findObject(By.text("Закрыть")),5000);
+            assertNotNull(closePacket);closePacket.click();
             assertNotNull(device.wait(Until.findObject(By.text("Предыдущий результат")),5000));
             UiObject2 restore=device.wait(Until.findObject(By.text("Вернуть вопрос")),5000);
             assertNotNull(restore);restore.click();

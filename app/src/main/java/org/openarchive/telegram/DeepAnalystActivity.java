@@ -557,16 +557,36 @@ public final class DeepAnalystActivity extends Activity {
                 android.app.AlertDialog list=new FontDialog.Builder(this).setTitle("Конспект цитат · "+packets.size()+" блоков")
                     .setItems(labels,(a,n)->{
                         if(isFinishing()||isDestroyed()||!sessionHistory.matches(archive,compareArchive))return;
-                        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(12),dp(8),dp(12),dp(8));
-                        content.addView(text("Личные сообщения. Копируй только осознанно; внешняя модель может сохранить их. Никакой автоматической отправки.",13));
-                        TextView packet=text(packets.get(n),14);packet.setTextIsSelectable(true);content.addView(packet);
-                        ScrollView scroll=new ScrollView(this);scroll.addView(content);
-                        android.app.AlertDialog preview=new FontDialog.Builder(this).setTitle(labels[n]).setView(scroll).setPositiveButton("Закрыть",null).create();
-                        preview.show();if(preview.getWindow()!=null)preview.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                        showEvidencePacketPreview(packets,labels,n);
                     }).setNegativeButton("Закрыть",null).create();
                 list.show();if(list.getWindow()!=null)list.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             }).setNegativeButton("Отмена",null).create();
         choose.show();if(choose.getWindow()!=null)choose.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    /** Page through a bounded local packet list without reopening the history.
+     * Each page remains selectable and protected from screenshots. */
+    private void showEvidencePacketPreview(java.util.List<String> packets,String[] labels,int initial){
+        if(packets.isEmpty()||initial<0||initial>=packets.size()||isFinishing()||isDestroyed()||
+            !sessionHistory.matches(archive,compareArchive))return;
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(12),dp(8),dp(12),dp(8));
+        content.addView(text("Личные сообщения. Копируй только осознанно; внешняя модель может сохранить их. Никакой автоматической отправки.",13));
+        TextView packet=text(packets.get(initial),14);packet.setTextIsSelectable(true);content.addView(packet);
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);
+        android.app.AlertDialog preview=new FontDialog.Builder(this).setTitle(labels[initial]).setView(scroll)
+            .setNeutralButton("Назад",null).setNegativeButton("Закрыть",null).setPositiveButton("Далее",null).create();
+        preview.show();if(preview.getWindow()!=null)preview.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        int[] index={initial};
+        Button back=preview.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
+        Button next=preview.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+        Runnable render=()->{
+            if(isFinishing()||isDestroyed()||!sessionHistory.matches(archive,compareArchive)){preview.dismiss();return;}
+            preview.setTitle(labels[index[0]]);packet.setText(packets.get(index[0]));
+            back.setEnabled(index[0]>0);next.setEnabled(index[0]+1<packets.size());
+            scroll.scrollTo(0,0);
+        };
+        back.setOnClickListener(v->{if(index[0]>0){index[0]--;render.run();}});
+        next.setOnClickListener(v->{if(index[0]+1<packets.size()){index[0]++;render.run();}});
+        render.run();
     }
     /** A continuation is explicit and editable; it never trusts earlier generated claims. */
     private void appendFollowup(String key,String compare,String previous){

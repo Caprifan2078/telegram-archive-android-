@@ -170,6 +170,19 @@ public class FullChatModelScanTest {
         assertTrue(report.unverified);
         assertEquals(1,report.mergeStepsWithLostRefs);
     }
+    @Test public void clippedMicroNotePreservesValidatedOriginalReferenceLedger()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        FullChatModelScan.Session session=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),
+            p->"[#1] "+"я".repeat(300)+" [#2] [#999]",(a,b,c)->{});
+        session.add(1,"А","date","первое");
+        session.add(2,"Б","date","второе");
+        session.finish();
+        assertEquals(new LinkedHashSet<>(Arrays.asList(1L,2L)),report.independentRefs);
+        assertFalse(FullChatModelScan.ids(report.notes).contains(2L));
+        assertFalse(report.independentRefs.contains(999L));
+        assertTrue(report.unverified);
+        assertEquals(1,report.passes);
+    }
     @Test public void clippingModelOutputCannotHideDroppedReference()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
         FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] "+String.join("",Collections.nCopies(350,"я"))+" [#2]",(a,b,c)->{});
