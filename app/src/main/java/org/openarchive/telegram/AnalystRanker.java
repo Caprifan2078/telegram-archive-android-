@@ -27,7 +27,7 @@ final class AnalystRanker {
         java.util.regex.Matcher m=WORD.matcher(question.toLowerCase(Locale.ROOT));
         while(m.find()&&out.size()<MAX_TERMS){
             String word=m.group();
-            if(word.length()>40||word.length()<3||STOP.contains(word))continue;
+            if(word.length()>40||(word.length()<3&&!word.matches("[0-9]+"))||STOP.contains(word))continue;
             out.add(word);
         }
         return new ArrayList<>(out);
@@ -92,6 +92,7 @@ final class AnalystRanker {
             Comparator.comparingDouble((Hit h)->h.score).thenComparing((a,b)->Long.compare(b.id,a.id)));
         void add(long id,double score){
             if(id<=0||!Double.isFinite(score)||score<=0)return;
+            for(Hit existing:heap)if(existing.id==id)return;
             Hit h=new Hit(id,score);
             if(heap.size()<MAX_RESULTS){heap.add(h);return;}
             Hit worst=heap.peek();
