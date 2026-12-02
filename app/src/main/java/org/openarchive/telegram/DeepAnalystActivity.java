@@ -517,6 +517,10 @@ public final class DeepAnalystActivity extends Activity {
         TextView prompt=text(entry.question,14);prompt.setTextIsSelectable(true);body.addView(prompt);
         TextView answer=text(entry.answer,15);answer.setTextIsSelectable(true);body.addView(answer);
         body.addView(text("История хранится только до закрытия экрана. Ответ не считается новым доказательством.",12));
+        if(entry.inputSourceCount>entry.sources.size())
+            body.addView(text("Сохранено уникальных источников: "+entry.sources.size()+" из "+entry.inputSourceCount+" входных записей (лимит или дубликаты).",12));
+        if(entry.missingCitations>0)
+            body.addView(text("Не найдены в сохранённой подборке ID из ответа: "+entry.missingCitations+". Проверь оригинал.",13));
         java.util.Set<Long> cited=entry.modelAnswer?FullChatModelScan.ids(entry.answer):java.util.Collections.emptySet();
         java.util.List<DeepChatContext.Source> ordered=AnalystSourcePages.order(entry.sources,cited,src->src.id);
         for(int i=0;i<Math.min(4,ordered.size());i++)addSourceButton(body,ordered.get(i),cited,entry.links);
