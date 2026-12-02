@@ -27,6 +27,22 @@ public class WarAndPeaceModelRegressionTest {
     }
     private static String fold(String s){return AnalystLiteralSearch.fold(s);}
     private static boolean match(String s,String regex){return Pattern.compile(regex).matcher(fold(s)).find();}
+    /** Short-answer contract: citations are not part of the fact being evaluated. */
+    private static boolean exactFact(String answer,String accepted){
+        String value=fold(answer==null?"":answer.replaceAll("\\[#\\d+\\]",""))
+            .replaceAll("^[\\s:;,.—–-]+|[\\s:;,.—–-]+$","");
+        return Pattern.matches(accepted,value);
+    }
+    @Test public void rejectsWrongFactsWithCorrectLookingKeywordsAndCitationNumbers(){
+        assertFalse(exactFact("У Наташи было двое детей [#412].","(?:четыре|четверо|4)(?: дет[ейя]*)?"));
+        assertFalse(exactFact("Не в 1813, а в 1815 году.","(?:в )?1813(?: году| год| г)?"));
+        assertFalse(exactFact("Не с Долоховым, а с Андреем.","(?:с )?долохов(?:ым)?"));
+        assertFalse(exactFact("Она вышла замуж за Пьера. Николай Ростов был ее знакомым.","(?:за )?никола[йя] ростов[а]?"));
+        assertTrue(exactFact("Четыре [#412].","(?:четыре|четверо|4)"));
+        assertTrue(exactFact("В 1813 году [#7].","(?:в )?1813(?: году| год| г)?"));
+        assertTrue(exactFact("С Долоховым [#123].","(?:с )?долохов(?:ым)?"));
+        assertTrue(exactFact("За Николая Ростова [#45].","(?:за )?никола[йя] ростов[а]?"));
+    }
     @Test public void actualModelAnswersWithSupportingCitationsOrAbstains()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         Context test=InstrumentationRegistry.getInstrumentation().getContext();
@@ -59,18 +75,18 @@ public class WarAndPeaceModelRegressionTest {
             java.lang.reflect.Method generate=runtime.getMethod("generate",String.class,String.class,AtomicBoolean.class);
             // Expected fact AND independent evidence pattern. Keyword hits alone are not sufficient.
             String[][] cases={
-                {"За кого вышла замуж княжна Марья в 1814 году?","никола[йя]|ростов","никола.{0,30}женил.{0,35}марь"},
-                {"В каком году Наташа вышла замуж?","1813","наташа.{0,35}вышла замуж.{0,45}1813"},
-                {"Сколько детей было у Наташи в 1820 году?","четыр|4|три.{0,40}(один|сын)","1820.{0,100}три дочери.{0,25}один сын"},
-                {"Как звали солдата Каратаева?","платон","платон.{0,40}каратаев|каратаев.{0,40}платон"},
-                {"С кем Пьер стрелялся на дуэли?","долохов","пьер.{0,45}долохов.{0,100}дуэл|долохов.{0,100}пистолет"},
-                {"Какой город Каратаев назвал городам матью?","москв","москва.{0,20}городам мать"}
+                {"За кого вышла замуж княжна Марья в 1814 году?","(?:за )?никола[йя] ростов[а]?","никола.{0,30}женил.{0,35}марь"},
+                {"В каком году Наташа вышла замуж?","(?:в )?1813(?: году| год| г)?","наташа.{0,35}вышла замуж.{0,45}1813"},
+                {"Сколько детей было у Наташи в 1820 году?","(?:четыре|четверо|4)(?: (?:детей|ребенка))?|три дочери и один сын|3 дочери и 1 сын","1820.{0,100}три дочери.{0,25}один сын"},
+                {"Как звали солдата Каратаева?","платон(?: каратаев)?","платон.{0,40}каратаев|каратаев.{0,40}платон"},
+                {"С кем Пьер стрелялся на дуэли?","(?:с )?(?:федор(?:ом)? )?долохов(?:ым)?","пьер.{0,45}долохов.{0,100}дуэл|долохов.{0,100}пистолет"},
+                {"Какой город Каратаев назвал городам матью?","москв[ауы]","москва.{0,20}городам мать"}
             };
             List<String> defects=new ArrayList<>();int passed=0;
             for(String[] item:cases){
                 long begin=SystemClock.elapsedRealtime();
                 DeepChatContext context=DeepChatContext.read(database,item[0],cancel);
-                String prompt=context.prompt(item[0]);
+                String prompt=context.prompt(item[0]+" Ответь только кратким фактом без пояснений и номером подтверждающей цитаты [#ID].");
                 String answer=context.hasTopicEvidence?(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel):"";
                 if(answer==null)answer="";
                 Set<Long> ids=FullChatModelScan.ids(answer);
@@ -78,7 +94,7 @@ public class WarAndPeaceModelRegressionTest {
                 for(String line:prompt.split("\\n")){
                     for(long id:ids)if(line.startsWith("[#"+id+"] ")&&match(line,item[2]))supported=true;
                 }
-                boolean ok=context.hasTopicEvidence&&match(answer,item[1])&&supported&&!ids.isEmpty()
+                boolean ok=context.hasTopicEvidence&&exactFact(answer,item[1])&&supported&&!ids.isEmpty()
                     &&DeepChatContext.unknownCitations(answer,prompt).isEmpty();
                 if(ok)passed++;else defects.add(item[0]+" => "+DeepChatContext.clip(answer,800));
                 Log.i("NovelNativeQA","question="+item[0]+" pass="+ok+" support="+supported+" sources="+context.sources.size()+
@@ -88,10 +104,10 @@ public class WarAndPeaceModelRegressionTest {
                 DeepChatContext context=DeepChatContext.read(database,q,cancel);
                 boolean ok=!context.hasTopicEvidence;
                 if(!ok){
-                    String prompt=context.prompt(q);
+                    String prompt=context.prompt(q+" Если в архиве нет ответа, напиши только: Недостаточно сведений.");
                     String answer=(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel);
-                    ok=match(answer,"недостаточно|нет сведений|нет информации|не упомина|не найден|не могу ответить|не представлен")
-                        &&DeepChatContext.unknownCitations(answer,prompt).isEmpty();
+                    ok=exactFact(answer,"недостаточно сведений|нет сведений|нет информации|недостаточно информации|в архиве нет сведений")
+                        &&FullChatModelScan.ids(answer).isEmpty();
                     Log.i("NovelNativeQA","trap="+q+" pass="+ok+" answer="+DeepChatContext.clip(answer,800));
                 }else Log.i("NovelNativeQA","trap="+q+" pass=true no topical sources");
                 if(ok)passed++;else defects.add("Unsupported question not rejected: "+q);
