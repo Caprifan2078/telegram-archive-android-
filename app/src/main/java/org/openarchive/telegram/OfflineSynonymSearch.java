@@ -237,6 +237,28 @@ final class OfflineSynonymSearch {
                 safe.put(e.getKey(),Collections.unmodifiableList(new ArrayList<>(e.getValue())));
             this.typoSuggestions=Collections.unmodifiableMap(safe);this.fuzzy=!safe.isEmpty();
         }
+        /** -1 means some required term is absent; otherwise count exact term hits. */
+        int evidenceScore(String body){
+            if(body==null||body.isEmpty())return -1;
+            Set<String> words=new HashSet<>(Arrays.asList(normalize(body).split("[^\\p{L}\\p{N}]+")));
+            java.util.NavigableSet<String> prefixIndex=null;
+            int exact=0;
+            for(int i=0;i<terms.size();i++){
+                if(words.contains(terms.get(i))){exact++;continue;}
+                boolean matched=false;
+                for(Variant v:alternatives.get(i)){
+                    if(!v.prefix)matched=words.contains(v.text);
+                    else{
+                        if(prefixIndex==null)prefixIndex=new java.util.TreeSet<>(words);
+                        String candidate=prefixIndex.ceiling(v.text);
+                        matched=candidate!=null&&candidate.startsWith(v.text);
+                    }
+                    if(matched)break;
+                }
+                if(!matched)return -1;
+            }
+            return exact;
+        }
         /** Explains EACH required term. This is evidence, not an AI assertion. */
         String sourceMatch(String body){
             if(body==null||body.isEmpty())return "Совпадение в индексе (текст пуст)";

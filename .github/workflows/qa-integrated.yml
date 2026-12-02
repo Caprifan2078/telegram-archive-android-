@@ -2,7 +2,7 @@ name: Integrated archive QA
 on:
   workflow_dispatch:
   pull_request:
-    branches: [qa/v059-text-energy]
+    branches: [qa/v061-core-reliability]
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
@@ -31,6 +31,7 @@ jobs:
         run: |
           python3 qa/host_tests/test_state_machine_stress.py
           python3 qa/host_tests/test_discovery_preview.py
+          python3 qa/host_tests/test_literary_fixture.py
           python3 qa/host_tests/test_sqlite_corpus_100m.py
           python3 qa/host_tests/test_cache_trim.py
           python3 qa/host_tests/test_document_folder.py
@@ -60,13 +61,13 @@ jobs:
           emulator-boot-timeout: 300
           script: |
             mkdir -p qa-output
-            gradle connectedCompactQaAndroidTest --no-daemon --max-workers=2; result=$?; adb pull /sdcard/Android/data/org.openarchive.telegram.qa.preview51/files/qa-screens qa-output/screens || true; adb logcat -d -t 300 > qa-output/emulator-tail.txt; adb logcat -d -s ArchiveStress100M:I > qa-output/text100m-metrics.txt || true; exit $result
+            gradle connectedCompactQaAndroidTest --no-daemon --max-workers=2; result=$?; adb pull /sdcard/Android/data/org.openarchive.telegram.qa.preview51/files/qa-screens qa-output/screens || true; adb logcat -d -t 300 > qa-output/emulator-tail.txt; adb logcat -d -s ArchiveStress100M:I > qa-output/text100m-metrics.txt || true; adb logcat -d -s LiteraryArchiveQA:I > qa-output/literary-metrics.txt || true; exit $result
       - name: Package checks
         run: |
           mkdir -p qa-output
           apk=app/build/outputs/apk/compactQa/app-compactQa.apk
           test -f "$apk"
-          cp "$apk" qa-output/TelegramArchive_0.61.apk
+          cp "$apk" qa-output/TelegramArchive_0.62.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > qa-output/apk-badging.txt
           if grep -Fq android.permission.INTERNET qa-output/apk-badging.txt; then echo 'Unexpected network permission'; exit 1; fi
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
@@ -74,22 +75,30 @@ jobs:
       - name: Upload verified QA APK
         uses: actions/upload-artifact@v4
         with:
-          name: Archive-061-QA-verified-${{ github.run_id }}
+          name: Archive-062-QA-verified-${{ github.run_id }}
           path: |
-            qa-output/TelegramArchive_0.61.apk
+            qa-output/TelegramArchive_0.62.apk
             qa-output/SHA256SUMS.txt
             qa-output/apk-badging.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload War and Peace import fixture
+        uses: actions/upload-artifact@v4
+        with:
+          name: War-and-Peace-Telegram-HTML-${{ github.run_id }}
+          path: qa/literary_fixture/war_and_peace/
           if-no-files-found: error
           retention-days: 7
       - name: Upload diagnostics (not an APK)
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Archive-061-diagnostics-${{ github.run_id }}
+          name: Archive-062-diagnostics-${{ github.run_id }}
           path: |
             qa-output/screens/
             qa-output/emulator-tail.txt
             qa-output/text100m-metrics.txt
+            qa-output/literary-metrics.txt
             app/build/test-results/
             app/build/outputs/androidTest-results/
           if-no-files-found: warn
