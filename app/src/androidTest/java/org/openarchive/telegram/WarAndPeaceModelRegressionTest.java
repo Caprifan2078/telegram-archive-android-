@@ -110,21 +110,42 @@ public class WarAndPeaceModelRegressionTest {
                 {"Какой город Каратаев назвал городам матью?","москв[ауы]","москва.{0,20}городам мать"}
             };
             List<String> defects=new ArrayList<>();int passed=0;
+            // Controlled evidence distinguishes retrieval failure from the model's
+            // own inability to use a supplied source. The counterfactual times are
+            // synthetic and never claimed to come from the novel.
+            String[][] controls={
+                {"Во сколько встреча в чате?","17:45","Встречу перенесли на 17:45.","[#901]"},
+                {"Во сколько встреча в чате?","09:30","Встречу перенесли на 09:30.","[#902]"}
+            };
+            int controlsPassed=0;
+            for(String[] item:controls){
+                String prompt="Ответь только временем и ссылкой на источник.\n"+item[3]+" Аня | "+item[2]+"\nВопрос: "+item[0];
+                long started=SystemClock.elapsedRealtime();
+                Log.i("NovelNativeQA","model="+spec.key+" starting_control="+item[1]);
+                String answer=(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel);
+                boolean ok=NovelBenchmarkGrade.grade(answer,prompt,Pattern.quote(item[1]),Pattern.quote(item[2].toLowerCase(Locale.ROOT))).pass();
+                if(ok)controlsPassed++;else defects.add("Controlled source "+item[1]+" => "+DeepChatContext.clip(answer,800));
+                Log.i("NovelNativeQA","model="+spec.key+" control="+item[1]+" pass="+ok+" ms="+(SystemClock.elapsedRealtime()-started)+" pss_kib="+android.os.Debug.getPss()+" answer="+DeepChatContext.clip(answer,1200));
+            }
+            Log.i("NovelNativeQA","model="+spec.key+" controlled_pass="+controlsPassed+"/2");
             for(String[] item:cases){
                 long begin=SystemClock.elapsedRealtime();
                 DeepChatContext context=DeepChatContext.read(database,item[0],cancel);
                 String question=item[0]+" Ответь кратким фактом и номером подтверждающей цитаты.";
                 String prompt=spec.shortContext()?context.compactPrompt(question,false):context.prompt(question);
                 Log.i("NovelNativeQA","model="+spec.key+" starting="+item[0]+" prompt_chars="+prompt.length()+" pss_kib="+android.os.Debug.getPss());
+                NovelBenchmarkGrade.Result before=NovelBenchmarkGrade.grade("",prompt,item[1],item[2]);
+                Log.i("NovelNativeQA","model="+spec.key+" retrieval_support="+before.retrieved+" evidence_ids="+before.evidenceIds);
+                for(Map.Entry<Long,String> source:NovelBenchmarkGrade.sources(prompt).entrySet())
+                    Log.i("NovelNativeQA","model="+spec.key+" source_id="+source.getKey()+" text="+source.getValue());
                 String answer=context.hasTopicEvidence?(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel):"";
                 if(answer==null)answer="";
-                Set<Long> ids=FullChatModelScan.ids(answer);
-                boolean supported=false;
-                for(String line:prompt.split("\\n")){
-                    for(long id:ids)if(line.startsWith("[#"+id+"] ")&&match(line,item[2]))supported=true;
-                }
-                boolean ok=context.hasTopicEvidence&&exactFact(answer,item[1])&&supported&&!ids.isEmpty()
-                    &&DeepChatContext.unknownCitations(answer,prompt).isEmpty();
+                NovelBenchmarkGrade.Result grade=NovelBenchmarkGrade.grade(answer,prompt,item[1],item[2]);
+                boolean supported=grade.cited;
+                boolean ok=context.hasTopicEvidence&&grade.pass();
+                Log.i("NovelNativeQA","model="+spec.key+" verdict="+grade.status()+" fact="+grade.fact+
+                    " retrieved="+grade.retrieved+" cited="+grade.cited+" known="+grade.known+
+                    " evidence_ids="+grade.evidenceIds+" cited_ids="+grade.citedIds);
                 if(ok)passed++;else defects.add(item[0]+" => "+DeepChatContext.clip(answer,800));
                 Log.i("NovelNativeQA","model="+spec.key+" question="+item[0]+" pass="+ok+" support="+supported+" sources="+context.sources.size()+
                     " ms="+(SystemClock.elapsedRealtime()-begin)+" pss_kib="+android.os.Debug.getPss()+" answer="+DeepChatContext.clip(answer,1200));
@@ -143,23 +164,6 @@ public class WarAndPeaceModelRegressionTest {
                 if(ok)passed++;else defects.add("Unsupported question not rejected: "+q);
             }
             Log.i("NovelNativeQA","model="+spec.key+" semantic_pass="+passed+"/8");
-            // Controlled evidence distinguishes retrieval failure from the model's
-            // own inability to use a supplied source. The counterfactual times are
-            // synthetic and never claimed to come from the novel.
-            String[][] controls={
-                {"Во сколько встреча в чате?","17:45","Встречу перенесли на 17:45.","[#901]"},
-                {"Во сколько встреча в чате?","09:30","Встречу перенесли на 09:30.","[#902]"}
-            };
-            int controlsPassed=0;
-            for(String[] item:controls){
-                String prompt="Ответь только временем и ссылкой на источник.\n"+item[3]+" Аня | "+item[2]+"\nВопрос: "+item[0];
-                long started=SystemClock.elapsedRealtime();
-                String answer=(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel);
-                boolean ok=exactFact(answer,Pattern.quote(item[1]))&&answer!=null&&answer.contains(item[3])&&DeepChatContext.unknownCitations(answer,prompt).isEmpty();
-                if(ok)controlsPassed++;else defects.add("Controlled source "+item[1]+" => "+DeepChatContext.clip(answer,800));
-                Log.i("NovelNativeQA","model="+spec.key+" control="+item[1]+" pass="+ok+" ms="+(SystemClock.elapsedRealtime()-started)+" pss_kib="+android.os.Debug.getPss()+" answer="+DeepChatContext.clip(answer,1200));
-            }
-            Log.i("NovelNativeQA","model="+spec.key+" controlled_pass="+controlsPassed+"/2");
             assertEquals("Original novel not modified",11247,db.totalMessages());
             if(!offlineVerified)defects.add("Offline isolation not independently verified; answer-quality results are diagnostic only");
             assertTrue(defects.toString(),defects.isEmpty());
