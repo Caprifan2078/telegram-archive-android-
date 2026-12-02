@@ -28,9 +28,12 @@ jobs:
           javac -encoding UTF-8 -d "$RUNNER_TEMP/qa148-host" \
             app/src/main/java/org/openarchive/telegram/AnalystPartEvidence.java \
             qa/host_tests/AnalystPartEvidenceHostCheck.java \
-            qa/host_tests/TruncatedCitationHostCheck.java
+            qa/host_tests/TruncatedCitationHostCheck.java \
+            app/src/main/java/org/openarchive/telegram/AnalystFinalAnswer.java \
+            qa/host_tests/FinalAnswerHostCheck.java
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystPartEvidenceHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.TruncatedCitationHostCheck
+          java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.FinalAnswerHostCheck
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'

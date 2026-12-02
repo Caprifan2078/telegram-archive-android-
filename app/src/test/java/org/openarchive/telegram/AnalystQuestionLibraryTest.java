@@ -18,7 +18,7 @@ public class AnalystQuestionLibraryTest {
         for(String[] group:AnalystQuestionLibrary.DUAL)for(int i=1;i<group.length;i++){
             assertTrue(questions.add(group[i]));assertTrue(group[i].length()<=240);dual++;
         }
-        assertEquals(19,factual);assertEquals(36,single);assertEquals(15,dual);assertEquals(70,questions.size());
+        assertEquals(23,factual);assertEquals(36,single);assertEquals(15,dual);assertEquals(74,questions.size());
     }
     @Test public void unicodeLengthAndUnknownDatesDoNotInventFacts(){
         ChatQuestionAnalyst.Accumulator length=new ChatQuestionAnalyst.Accumulator(ChatQuestionAnalyst.parse("Средняя длина сообщения?"));
