@@ -18,25 +18,27 @@ final class AnalystSourcePages {
     /** Literal, case-insensitive AND matching on displayed excerpts only. */
     static <T> List<T> filter(List<T> sources,String query,boolean citedOnly,Set<Long> cited,
             ToLongFunction<T> id,java.util.function.Function<T,String> searchable){
-        String normalized=query==null?"":query.trim().toLowerCase(java.util.Locale.ROOT);
+        String normalized=AnalystLiteralSearch.fold(query);
         String[] terms=normalized.isEmpty()?new String[0]:normalized.split("\\s+");
         List<String> words=new ArrayList<>();
-        String exactId=null;
+        Long exactId=null;
         for(String term:terms){
-            if(term.matches("(?:\\[#|#)[0-9]+\\]?")){
+            if(term.matches("(?:#[0-9]+|\\[#[0-9]+\\])")){
                 String digits=term.replaceAll("[^0-9]","");
-                if(exactId!=null&&!exactId.equals(digits))return new ArrayList<>();
-                exactId=digits;
+                long number;
+                try{number=Long.parseLong(digits);}catch(NumberFormatException tooLarge){return new ArrayList<>();}
+                if(exactId!=null&&exactId.longValue()!=number)return new ArrayList<>();
+                exactId=number;
             }else words.add(term);
         }
         List<T> result=new ArrayList<>();
         for(T source:sources){
             long number=id.applyAsLong(source);
             if(citedOnly&&!cited.contains(number))continue;
-            if(exactId!=null&&!exactId.equals(Long.toString(number)))continue;
+            if(exactId!=null&&exactId.longValue()!=number)continue;
             if(words.isEmpty()){result.add(source);continue;}
             String value=searchable.apply(source);
-            String haystack=(value==null?"":value).toLowerCase(java.util.Locale.ROOT);
+            String haystack=AnalystLiteralSearch.fold(value);
             boolean matches=true;
             for(String term:words)if(!haystack.contains(term)){matches=false;break;}
             if(matches)result.add(source);
