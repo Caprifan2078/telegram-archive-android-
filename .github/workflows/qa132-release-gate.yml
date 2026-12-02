@@ -1,7 +1,7 @@
-name: QA143 conversation rhythm, reply links and transport polish
+name: QA144 gallery motion, drawer and video QA
 on:
   push:
-    branches: [qa/qa143-conversation-rhythm-20261201]
+    branches: [qa/qa144-gallery-motion-consolidation-20261202]
 permissions:
   contents: read
 concurrency:
@@ -18,6 +18,7 @@ jobs:
           - {api: 35, suite: qa143_analytics, shard: '', label: analytics}
           - {api: 30, suite: qa143_analytics, shard: '', label: analytics}
           - {api: 35, suite: qa143_transport, shard: '', label: transport}
+          - {api: 35, suite: qa144_motion, shard: '', label: motion}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -97,7 +98,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa143-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa144-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -106,7 +107,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa143-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa144-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
