@@ -144,7 +144,7 @@ public final class DeepAnalystActivity extends Activity {
         progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(palette.accent));
         progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(palette.raised));
         progress.setVisibility(android.view.View.GONE);modelCard.addView(progress);
-        question=new EditText(this);ViewerUi.styleInput(question,palette);question.setHint("Например, о чём договаривались насчёт встречи?");
+        question=new EditText(this);ViewerUi.styleInput(question,palette);question.setHint("Например: найди встреча завтра, сколько сообщений за 2026 год?");
         question.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(360)});
         question.setMaxLines(5);question.setGravity(android.view.Gravity.TOP|android.view.Gravity.START);
         question.setMinHeight(dp(82));question.setPadding(dp(14),dp(12),dp(14),dp(12));
@@ -390,12 +390,13 @@ public final class DeepAnalystActivity extends Activity {
                     results.addView(text(parsed.kind==ChatQuestionAnalyst.Kind.INSULT_PHRASES||parsed.kind==ChatQuestionAnalyst.Kind.APOLOGY_PHRASES||parsed.kind==ChatQuestionAnalyst.Kind.CONFLICT_PHRASES?"Совпадения формулировок · без нейросети":"Точный расчёт по архиву · без нейросети",18));revealResults();
                     results.addView(text(answer.text,15));
                     java.util.List<DeepChatContext.Source> historySources=new java.util.ArrayList<>();
-                    for(ChatQuestionAnalyst.Evidence src:answer.sources){
-                        Button link=button(src.author+" · "+src.date+"\n"+src.excerpt);
-                        link.setAllCaps(false);results.addView(link);
-                        link.setOnClickListener(v->{setResult(RESULT_OK,new Intent().putExtra("archive",archive).putExtra("message",src.id));finish();});
+                    for(ChatQuestionAnalyst.Evidence src:answer.sources)
                         historySources.add(new DeepChatContext.Source(src.id,src.author,src.date,src.excerpt));
+                    if(!historySources.isEmpty()){
+                        results.addView(text("Показаны примеры. Нажми на выдержку, чтобы перейти к оригиналу.",12));
+                        appendSourcePreview(historySources,java.util.Collections.emptySet(),java.util.Collections.emptyMap(),false);
                     }
+                    status.setText("Проверка завершена · без сети и модели");
                     rememberAnalysis(q,"Расчёт без ИИ",answer.text,historySources,java.util.Collections.emptyMap(),false);
                 });
             }catch(Exception failure){runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();
