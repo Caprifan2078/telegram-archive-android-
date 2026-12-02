@@ -1,7 +1,7 @@
 name: QA148 evidence handoff regression
 on:
   push:
-    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203]
+    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203, qa/qa153-unicode-retrieval-20261203]
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,6 +42,16 @@ jobs:
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystNoteLimitHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystNoteResultHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.EscapedCitationHostCheck
+      - name: Unicode search regression (Java and SQLite)
+        run: |
+          set -euo pipefail
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/qa148-host" \
+            app/src/main/java/org/openarchive/telegram/AnalystRanker.java \
+            qa/host_tests/AnalystRankerHostCheck.java \
+            qa/host_tests/UnicodeRankHostCheck.java
+          java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystRankerHostCheck
+          java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.UnicodeRankHostCheck
+          python3 qa/host_tests/test_unicode_retrieval.py "$RUNNER_TEMP/qa148-host"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -58,7 +68,7 @@ jobs:
       - name: Preserve compiled QA APK (not a device-certified release)
         uses: actions/upload-artifact@v4
         with:
-          name: qa152-compiled-apk
+          name: qa153-compiled-apk
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -118,7 +128,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa152-device-api${{ matrix.api }}
+          name: qa153-device-api${{ matrix.api }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
