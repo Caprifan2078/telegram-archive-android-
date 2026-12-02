@@ -33,7 +33,7 @@ public class AnalystEvidenceHandoffTest {
         List<DeepChatContext.Source> rows=new ArrayList<>();
         for(int i=1;i<=128;i++)rows.add(new DeepChatContext.Source(i,new String(author),new String(date),new String(body)));
         rows.add(rows.get(0));
-        for(int budget:new int[]{1200,3000}){
+        for(int budget:new int[]{800,1200,3000}){
             List<String> packets=AnalystEvidenceHandoff.pack(question,rows,Collections.emptyMap(),false,budget);
             for(int i=0;i<packets.size();i++){
                 String packet=packets.get(i);

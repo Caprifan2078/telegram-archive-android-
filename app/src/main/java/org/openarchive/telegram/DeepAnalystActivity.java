@@ -546,9 +546,9 @@ public final class DeepAnalystActivity extends Activity {
     private void showEvidenceHandoff(AnalystSessionHistory.Entry entry){
         if(isFinishing()||isDestroyed()||!sessionHistory.matches(archive,compareArchive))return;
         android.app.AlertDialog choose=new FontDialog.Builder(this).setTitle("Размер блока контекста")
-            .setItems(new String[]{"Компактный · до 1200 символов","Расширенный · до 3000 символов"},(d,i)->{
+            .setItems(new String[]{"Мини · до 800 символов (короче цитаты)","Компактный · до 1200 символов","Расширенный · до 3000 символов"},(d,i)->{
                 if(isFinishing()||isDestroyed()||!sessionHistory.matches(archive,compareArchive))return;
-                java.util.List<String> packets=AnalystEvidenceHandoff.pack(entry.question,entry.sources,entry.links,compareArchive!=null&&!compareArchive.isEmpty(),i==0?1200:3000);
+                java.util.List<String> packets=AnalystEvidenceHandoff.pack(entry.question,entry.sources,entry.links,compareArchive!=null&&!compareArchive.isEmpty(),i==0?800:i==1?1200:3000);
                 if(packets.isEmpty()){
                     new FontDialog.Builder(this).setTitle("Нет проверяемых источников").setPositiveButton("Закрыть",null).show();return;
                 }

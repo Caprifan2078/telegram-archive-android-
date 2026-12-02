@@ -20,11 +20,15 @@ public class DeepAnalystOfflineUiTest {
             SQLiteDatabase sql=db.getWritableDatabase();
             db.stage(sql,"Аня","2026-01-01 10:00","Я люблю тебя",null,"");
             db.stage(sql,"Борис","2026-01-01 10:01","Спасибо",null,"");
-            // Long synthetic matches force multiple 1200-character handoff packets.
+            // Exact lexical matches with long excerpts support the multi-packet fixture.
             for(int i=0;i<10;i++)db.stage(sql,"Аня",String.format(java.util.Locale.ROOT,"2026-01-01 10:%02d",i+2),
-                "Я люблю тебя. "+("Подробности "+i+" ").repeat(24),null,"");
+                "Признания в любви встречались. Я люблю тебя. "+("Подробности "+i+" ").repeat(24),null,"");
             db.publishStaged(sql);
             db.close();
+            String query="Какие признания в любви встречались?";
+            DeepChatContext retrieved=DeepChatContext.read(ctx.getDatabasePath(DeepChatContext.dbName(key)),query,new java.util.concurrent.atomic.AtomicBoolean());
+            java.util.List<String> expected=AnalystEvidenceHandoff.pack(query,retrieved.sources,java.util.Collections.emptyMap(),false,800);
+            assertTrue("Fixture must generate multiple packets before testing UI: sources="+retrieved.sources.size()+", packets="+expected.size(),expected.size()>1);
             ctx.startActivity(new Intent(ctx,DeepAnalystActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 .putExtra("archive",key).putExtra("relationships",true)
                 .putExtra("question","Какие признания в любви встречались?"));
@@ -90,7 +94,7 @@ public class DeepAnalystOfflineUiTest {
                 handoff=device.wait(Until.findObject(By.text("Конспект для другой модели  ›")),5000);
             }
             assertNotNull("History must expose local handoff",handoff);handoff.click();
-            UiObject2 compact=device.wait(Until.findObject(By.text("Компактный · до 1200 символов")),5000);
+            UiObject2 compact=device.wait(Until.findObject(By.text("Мини · до 800 символов (короче цитаты)")),5000);
             assertNotNull(compact);compact.click();
             UiObject2 firstPacket=device.wait(Until.findObject(By.textStartsWith("Блок 1 / ")),5000);
             assertNotNull(firstPacket);firstPacket.click();
@@ -98,7 +102,7 @@ public class DeepAnalystOfflineUiTest {
             UiObject2 back=device.wait(Until.findObject(By.text("Назад")),5000);
             UiObject2 next=device.wait(Until.findObject(By.text("Далее")),5000);
             assertNotNull(back);assertNotNull(next);assertFalse(back.isEnabled());
-            assertTrue("Long evidence must produce multiple packets",next.isEnabled());
+            assertTrue("Multiple preflight packets must enable Next",next.isEnabled());
             next.click();assertNotNull(device.wait(Until.findObject(By.textStartsWith("Блок 2/")),5000));
             back=device.wait(Until.findObject(By.text("Назад")),5000);
             assertNotNull(back);assertTrue(back.isEnabled());back.click();
