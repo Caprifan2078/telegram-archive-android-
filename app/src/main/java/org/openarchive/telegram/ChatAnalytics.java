@@ -18,7 +18,8 @@ import java.util.regex.Pattern;
 
 /** Read-only, offline chat statistics. No Android dependencies, telemetry or persisted text. */
 final class ChatAnalytics {
-    private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}]*(?:['’\\-][\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}]*)*");
+    // Possessive repetition avoids recursive regex backtracking on long hyphenated words.
+    private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}]*+(?:['’\\-][\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}]*+)*+");
     private static final Pattern ISO=Pattern.compile("^(\\d{4}-\\d{2}-\\d{2})");
     private static final Pattern RU_DATE=Pattern.compile("^(\\d{2})\\.(\\d{2})\\.(\\d{4})(?:\\D|$)");
     private static final int MAX_DICTIONARY=120_000;
@@ -72,12 +73,17 @@ final class ChatAnalytics {
         private java.time.LocalDateTime previousTime;
         private long switchCount,switchSeconds;
         private boolean capped;
+        private final Map<String,Person> rawAuthors=new LinkedHashMap<String,Person>(32,0.75f,true){
+            @Override protected boolean removeEldestEntry(Map.Entry<String,Person> e){return size()>256;}
+        };
         private Person person(String name){
+            Person cached=rawAuthors.get(name);if(cached!=null)return cached;
             String display=name==null?"":Normalizer.normalize(name,Normalizer.Form.NFKC).trim().replaceAll("\\s+"," ");
             if(display.isEmpty())display="Неизвестный отправитель";
             String key=display.toLowerCase(Locale.ROOT);
             Person p=byAuthor.get(key);
             if(p==null){p=new Person(key,display);byAuthor.put(key,p);}
+            if(name==null||name.length()<=256)rawAuthors.put(name,p);
             return p;
         }
         void message(String author,String date,String body){
@@ -93,16 +99,17 @@ final class ChatAnalytics {
             }
             previousAuthor=person.key;previousTime=time;
             person.messages++;messageCount++;
-            trends.message(person.key,date,body);
+            trends.messageParsed(person.key,stamp,body);
             String text=body==null?"":body;
             // Count Unicode code points rather than UTF-16 units (emoji count as one).
             long characters=text.codePointCount(0,text.length());
             charCount+=characters;person.characters+=characters;
             Matcher matcher=WORD.matcher(Normalizer.normalize(text,Normalizer.Form.NFKC));
             while(matcher.find()){
-                String token=Normalizer.normalize(matcher.group(),Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
-                if(token.isEmpty())continue;
                 wordCount++;person.words++;
+                // The input is already NFKC-normalized. Avoid allocating huge token strings.
+                if(matcher.end()-matcher.start()>80){capped=true;continue;}
+                String token=matcher.group().toLowerCase(Locale.ROOT);
                 // Do not retain arbitrarily long attacker-controlled tokens in the word map.
                 // This does not change the exact total-word counts.
                 if(token.length()>80){capped=true;continue;}
@@ -111,7 +118,7 @@ final class ChatAnalytics {
                 else if(vocabulary.size()<MAX_DICTIONARY)vocabulary.put(token,1L);
                 else capped=true;
             }
-            String day=parseDay(date);
+            String day=stamp==null?null:stamp.day.toString();
             if(day!=null)days.put(day,days.getOrDefault(day,0L)+1L);
         }
         void media(String author,String kind,long count){
