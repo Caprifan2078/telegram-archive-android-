@@ -77,6 +77,10 @@ final class DeepChatContext {
             // First prefer the intersection, then backfill individual terms. Never treat
             // a synonym match as proof of an actual event.
             List<OfflineSynonymSearch.Plan> plans=OfflineSynonymSearch.analystPlans(question);
+            // New ranked candidates reserve only six of the existing direct-hit slots.
+            // Keep chronological and reply evidence; ranking is not proof of meaning.
+            List<Long> ranked=behavior?Collections.emptyList():collectRanked(db,question,picked,cancelled);
+            if(!ranked.isEmpty())method+=" + ограниченное ранжирование BM25";
             List<Long> middle=new ArrayList<>();
             boolean firstPlan=true;
             for(OfflineSynonymSearch.Plan plan:plans){
@@ -202,7 +206,8 @@ final class DeepChatContext {
             ArrayList<Source> sources=new ArrayList<>(picked.values());sources.sort(Comparator.comparingLong(x->x.id));
             // One direct match plus a linked reply, then other direct matches and context.
             List<Long> priority=new ArrayList<>();
-            if(!direct.isEmpty())priority.add(direct.get(0));
+            if(!temporal&&!behavior)for(long id:ranked)if(direct.contains(id)&&!priority.contains(id)&&priority.size()<2)priority.add(id);
+            if(!direct.isEmpty()&&!priority.contains(direct.get(0)))priority.add(direct.get(0));
             if(!linked.isEmpty())priority.add(linked.get(0));
             if(temporal)for(long id:timeline)if(!priority.contains(id)&&priority.size()<4)priority.add(id);
             if(!temporal)for(long id:middle)if(direct.contains(id)&&!priority.contains(id)&&priority.size()<3)priority.add(id);
@@ -293,6 +298,33 @@ final class DeepChatContext {
             }
             if(cancel.get())break;
             if(id<lo||id>=hi||rows.containsKey(id))continue;
+            try(Cursor c=db.rawQuery("SELECT id,author,date_text,substr(body,1,321) FROM messages WHERE id=?",new String[]{Long.toString(id)})){
+                if(!cancel.get()&&c.moveToFirst()){
+                    rows.put(id,new Source(id,c.getString(1),c.getString(2),c.getString(3)));added.add(id);
+                }
+            }
+        }
+        return added;
+    }
+    private static List<Long> collectRanked(SQLiteDatabase db,String question,Map<Long,Source> rows,AtomicBoolean cancel){
+        if(cancel.get()||rows.size()>=MAX_DIRECT_HITS-3)return Collections.emptyList();
+        String match=AnalystRanker.query(question);
+        if(match.isEmpty())return Collections.emptyList();
+        AnalystRanker.Top top=new AnalystRanker.Top();
+        // Hard row cap and cooperative time/cancel budget. A cursor query may itself
+        // take longer; this is NOT a hard latency guarantee.
+        long until=System.nanoTime()+350_000_000L;
+        try(Cursor c=db.rawQuery("SELECT docid,matchinfo(messages_fts,'pcnalx') FROM messages_fts WHERE messages_fts MATCH ? LIMIT "+AnalystRanker.MAX_ROWS,new String[]{match})){
+            while(!cancel.get()&&System.nanoTime()<until&&c.moveToNext())
+                top.add(c.getLong(0),AnalystRanker.score(c.getBlob(1),1));
+        }catch(android.database.sqlite.SQLiteException incompatible){
+            // Older/OEM FTS variants can reject matchinfo; preserve original retrieval.
+            return Collections.emptyList();
+        }
+        List<Long> added=new ArrayList<>();
+        for(long id:top.ids()){
+            if(cancel.get()||rows.size()>=MAX_DIRECT_HITS-3)break;
+            if(rows.containsKey(id)){added.add(id);continue;}
             try(Cursor c=db.rawQuery("SELECT id,author,date_text,substr(body,1,321) FROM messages WHERE id=?",new String[]{Long.toString(id)})){
                 if(!cancel.get()&&c.moveToFirst()){
                     rows.put(id,new Source(id,c.getString(1),c.getString(2),c.getString(3)));added.add(id);
