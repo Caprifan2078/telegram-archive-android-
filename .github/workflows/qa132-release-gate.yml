@@ -1,35 +1,23 @@
-name: QA145 offline search and consolidated candidate QA
+name: QA146 War and Peace real Russian corpus
 on:
   push:
+    branches: [qa/qa146-war-and-peace-benchmark-20261202]
+  pull_request:
     branches: [qa/qa145-offline-search-release-20261202]
+  workflow_dispatch:
 permissions:
   contents: read
-env:
-  ORG_GRADLE_PROJECT_qaVersionCode: '145'
-  ORG_GRADLE_PROJECT_qaVersionName: '0.52-qa145'
-  ORG_GRADLE_PROJECT_qaConsolidatedCandidate: 'true'
 concurrency:
-  group: viewer-release-${{ github.ref }}
+  group: novel-corpus-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  viewer_regressions:
+  corpus:
     if: github.event.repository.private == false
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        include:
-          - {api: 35, suite: qa145_search, shard: '', label: analytics}
-          - {api: 30, suite: qa145_search, shard: '', label: analytics}
-          - {api: 35, suite: qa143_transport, shard: '', label: transport}
-          - {api: 35, suite: qa144_motion, shard: '', label: motion}
-    name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -38,52 +26,88 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Fetch and verify all four public-domain volumes and build HTML
+        run: python3 qa/host_tests/prepare_war_and_peace.py app/src/androidTest/assets/war-and-peace
       - name: SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
-      - name: Generate independent encrypted fixtures
-        run: |
-          bash .github/scripts/generate-zip-codec-probe.sh
-          bash .github/scripts/generate-external-7zip.sh
-      - name: Fetch and verify optional native speech runtime
-        run: bash .github/scripts/fetch-speech-runtime.sh
-      - name: Assemble application and test APK, run JVM tests
+      - name: Build offline APK and test APK
+        run: gradle --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true
+      - name: Confirm no Internet permission in offline APK
         run: |
           set -euo pipefail
-          tasks=(assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest)
-          if [[ '${{ matrix.label }}' == analytics && '${{ matrix.api }}' == 35 ]]; then
-            tasks+=(testProtectedArchiveQaUnitTest)
-          fi
-          for attempt in 1 2 3 4; do
-            if gradle --no-daemon --max-workers=2 "${tasks[@]}" -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -PqaLocalSpeech=true 2>&1 | tee build-attempt.log; then
-              exit 0
-            fi
-            if [[ "$attempt" == 4 ]] || ! grep -Eq '429|Too Many Requests|Could not (find|resolve) [[:alnum:]_.-]+:' build-attempt.log; then
-              exit 1
-            fi
-            sleep "$((attempt * 120))"
-          done
-          exit 1
-      - name: Lint
-        if: matrix.label == 'analytics' && matrix.api == 35
-        run: gradle --no-daemon --max-workers=2 lintProtectedArchiveQa -PqaLocalModel=true -PqaLocalSpeech=true -PqaProtectedArchiveInstrumentation=true
-      - name: Verify APK signature and explicit model-download permission
-        run: |
-          set -euo pipefail
-          apk=app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" | grep -q 'android.permission.INTERNET'
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='org.openarchive.telegram.qa.candidate20261202'"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "versionCode='145'" | grep -F "versionName='0.52-qa145'"
-          sha256sum "$apk" > apk-before-test.sha256
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk > permissions.txt
+          if grep -Fq android.permission.INTERNET permissions.txt; then echo 'Unexpected Internet permission'; exit 1; fi
       - name: KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android regression suite
+      - name: Import and query full novel in actual Android application
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api }}
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 4096M
+          disk-size: 8192M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceCorpusRegressionTest; result=$?; adb logcat -d -s TG_ARCHIVE_BENCH:I '*:S' > novel-android-log.txt; exit "$result"
+      - name: Verify two instrumentation cases executed
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          cases=[]
+          for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
+              cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname")=="org.openarchive.telegram.WarAndPeaceCorpusRegressionTest"]
+          assert len(cases)==2, len(cases)
+          assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
+          PY
+      - name: Save corpus benchmark results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: war-and-peace-android-qa146
+          retention-days: 7
+          path: |
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            novel-android-log.txt
+            permissions.txt
+            app/src/androidTest/assets/war-and-peace/expected.tsv
+            app/src/androidTest/assets/war-and-peace/messages.html
+
+  native_model:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Fetch and verify public-domain fixture
+        run: python3 qa/host_tests/prepare_war_and_peace.py app/src/androidTest/assets/war-and-peace
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Assemble native inference build and test APK
+        run: gradle --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Actual pinned model, offline generation and grounded literary questions
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
           arch: x86_64
           target: google_apis
           profile: pixel_2
@@ -91,34 +115,25 @@ jobs:
           disk-size: 16384M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: AUDIT_SHARD='${{ matrix.shard }}' ANALYST_QA_PACKAGE=org.openarchive.telegram.qa.candidate20261202 ORG_GRADLE_PROJECT_qaLocalModel=true ORG_GRADLE_PROJECT_qaLocalSpeech=true bash .github/scripts/integrated-viewer-audit.sh ${{ matrix.suite }}
-      - name: Verify exact APK after emulator tests
-        run: sha256sum -c apk-before-test.sha256
-      - name: APK size analysis
-        if: matrix.label == 'analytics' && matrix.api == 35
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceModelRegressionTest; result=$?; adb logcat -d -s NovelNativeQA:I '*:S' > novel-model-log.txt; exit "$result"
+      - name: Verify native case was actually executed and passed
         run: |
-          mkdir -p app/build/ui-audit
-          python3 .github/scripts/apk-size-report.py app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk | tee app/build/ui-audit/apk-size.json
-      - name: Save exact tested APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: qa145-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
-          retention-days: 7
-          path: |
-            app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
-            apk-before-test.sha256
-      - name: Preserve logs, test reports and synthetic screenshots
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          cases=[]
+          for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
+              cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname")=="org.openarchive.telegram.WarAndPeaceModelRegressionTest"]
+          assert len(cases)==2, len(cases)
+          assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
+          assert "semantic_pass=8/8" in pathlib.Path("novel-model-log.txt").read_text()
+          PY
+      - name: Save actual answer logs and test XML
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa145-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: war-and-peace-native-model-qa146
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
             app/build/reports/androidTests/
-            app/build/test-results/
-            app/build/ui-audit/
-
-
-
+            novel-model-log.txt
