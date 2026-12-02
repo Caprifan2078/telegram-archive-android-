@@ -66,10 +66,30 @@ public class WarAndPeaceModelRegressionTest {
             shell("cmd connectivity airplane-mode enable");shell("svc wifi disable");shell("svc data disable");
             assertEquals("Airplane mode required","1",shell("settings get global airplane_mode_on"));
             assertEquals("Wi-Fi must be disabled","0",shell("settings get global wifi_on"));
-            // Check the emulator's actual default route, not merely the airplane icon.
-            String connectivity=shell("dumpsys connectivity");
-            assertTrue("An active default network is still present",
-                connectivity.contains("Active default network: none")||connectivity.contains("Active default network: null"));
+            // The platform may need time to tear down a network. Inspect the actual
+            // default network via the Android API, not an OEM-dependent dumpsys string.
+            boolean offlineVerified=false;
+            android.app.UiAutomation automation=InstrumentationRegistry.getInstrumentation().getUiAutomation();
+            automation.adoptShellPermissionIdentity(android.Manifest.permission.ACCESS_NETWORK_STATE);
+            try{
+                android.net.ConnectivityManager cm=(android.net.ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+                if(cm!=null){
+                    for(int i=0;i<30;i++){
+                        if(cm.getActiveNetwork()==null){offlineVerified=true;break;}
+                        SystemClock.sleep(500);
+                    }
+                    Log.i("NovelNativeQA","offline_verified="+offlineVerified+" active_network="+cm.getActiveNetwork());
+                }
+            }catch(SecurityException unavailable){
+                Log.w("NovelNativeQA","Offline API check unavailable",unavailable);
+            }finally{automation.dropShellPermissionIdentity();}
+            if(!offlineVerified){
+                for(String line:shell("dumpsys connectivity").split("\\n")){
+                    if(line.toLowerCase(Locale.ROOT).contains("default network"))Log.i("NovelNativeQA","network_diagnostic="+line.trim());
+                }
+                // Do not lose the answer-quality diagnostics. Fail the gate after
+                // inference, and mark these answers as not independently offline-verified.
+            }
             File database=ctx.getDatabasePath(DeepChatContext.dbName(key));
             Class<?> runtime=Class.forName("org.openarchive.telegram.LocalLlmRuntime");
             java.lang.reflect.Method generate=runtime.getMethod("generate",String.class,String.class,AtomicBoolean.class);
@@ -114,6 +134,7 @@ public class WarAndPeaceModelRegressionTest {
             }
             Log.i("NovelNativeQA","semantic_pass="+passed+"/8");
             assertEquals("Original novel not modified",11247,db.totalMessages());
+            if(!offlineVerified)defects.add("Offline isolation not independently verified; answer-quality results are diagnostic only");
             assertTrue(defects.toString(),defects.isEmpty());
         }finally{
             if(networkChanged){shell("cmd connectivity airplane-mode disable");shell("svc wifi enable");shell("svc data enable");}
