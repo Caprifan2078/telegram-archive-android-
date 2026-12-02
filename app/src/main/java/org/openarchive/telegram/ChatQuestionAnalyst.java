@@ -8,17 +8,19 @@ import java.text.Normalizer;
 
 /** Deterministic question answering over a single imported chat. No network or model. */
 final class ChatQuestionAnalyst {
-    enum Kind { FIRST, LAST, TOTAL, MOST, TOPIC, FIRST_TOPIC, LAST_TOPIC, DAY, ACTIVE_DAYS, BUSIEST_DAY, LONGEST_GAP, QUESTIONS, AUTHOR_COUNT, PARTICIPANTS, LEAST, TEXT_COUNT, LONGEST_TEXT, AVG_LENGTH, AVG_DAY, PEAK_HOUR, WEEKEND, INSULT_PHRASES, APOLOGY_PHRASES, CONFLICT_PHRASES, UNKNOWN }
+    enum Kind { FIRST, LAST, TOTAL, MOST, TOPIC, FIRST_TOPIC, LAST_TOPIC, DAY, DATE_RANGE, ACTIVE_DAYS, BUSIEST_DAY, LONGEST_GAP, QUESTIONS, AUTHOR_COUNT, PARTICIPANTS, LEAST, TEXT_COUNT, LONGEST_TEXT, AVG_LENGTH, AVG_DAY, PEAK_HOUR, WEEKEND, INSULT_PHRASES, APOLOGY_PHRASES, CONFLICT_PHRASES, UNKNOWN }
     static final String HELP="Примеры: Кто первый написал? · Кто написал последним? · Сколько сообщений? · Кто больше всего писал? · Найди «встреча» · Когда впервые упоминали «встреча»? · Что писали 01.02.2026?";
     static final class Query {
-        final Kind kind; final String phrase; final LocalDate day;
-        Query(Kind k,String p,LocalDate d){kind=k;phrase=p;day=d;}
+        final Kind kind; final String phrase; final LocalDate day,endDay;
+        Query(Kind k,String p,LocalDate d){this(k,p,d,d);}
+        Query(Kind k,String p,LocalDate d,LocalDate end){kind=k;phrase=p;day=d;endDay=end;}
     }
     static final String[][] PRESETS={
         {"Начало и история","Кто первый написал?","Кто написал последним?"},
         {"Активность","Сколько сообщений?","Кто больше всего писал?","Сколько дней общались?"},
         {"Ритм общения","Самый активный день?","Самый долгий перерыв?"},
-        {"Содержание","Сколько сообщений с вопросами?","Найди «встреча»","Когда впервые упоминали «встреча»?","Когда последний раз упоминали «встреча»?"},
+        {"Содержание","Сколько сообщений с вопросами?","Найди «встреча»","Когда впервые упоминали «встреча»?","Когда последний раз упоминали «встреча»?","Сколько раз упоминали «встреча»?"},
+        {"Периоды","Что писали 01.02.2026?","Сколько сообщений за 2026 год?","Сколько сообщений с 01.02.2026 по 28.02.2026?"},
         {"Участники и привычки","Сколько участников?","Кто меньше всего писал?","Сколько сообщений с текстом?","Самое длинное сообщение?","Средняя длина сообщения?"},
         {"Распорядок общения","Сколько сообщений в активный день?","Самый активный час?","Сколько сообщений по выходным?"}
     };
@@ -26,7 +28,7 @@ final class ChatQuestionAnalyst {
         return Normalizer.normalize(s==null?"":s,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replace('ё','е');
     }
     static Query parse(String raw){
-        String q=fold(raw).trim().replaceAll("[?!.]+$","").replaceAll("\\s+"," ");
+        String q=AnalystLiteralSearch.fold(raw).replaceAll("[?!.]+$","");
         if(q.matches("кто (оскорбил|оскорблял|оскорбила|оскорбляла)( собеседника)?[,;]? (а )?и? ?кто (извинился|извинялся|извинилась|извинялась|просил прощения|просила прощения)")||
             q.matches("кто (извинился|извинялся|извинилась|извинялась)[,;]? (а )?и? ?кто (оскорбил|оскорблял|оскорбила|оскорбляла)( собеседника)?"))
             return new Query(Kind.CONFLICT_PHRASES,"",null);
@@ -56,8 +58,25 @@ final class ChatQuestionAnalyst {
             Kind k=action.contains("впервые")||action.contains("первым")?Kind.FIRST_TOPIC:action.contains("последний")?Kind.LAST_TOPIC:Kind.TOPIC;
             return new Query(k,m.group(2).trim(),null);
         }
-        m=Pattern.compile("^что писали (\\d{2}\\.\\d{2}\\.\\d{4}|\\d{4}-\\d{2}-\\d{2})$").matcher(q);
+        m=Pattern.compile("^(найди|найти|сколько раз упоминали|когда впервые упоминали|кто первым упомянул|когда последний раз упоминали) ([^«»\\\"]{1,160})$").matcher(q);
+        if(m.matches()&&!m.group(2).trim().isEmpty()){
+            String action=m.group(1);
+            Kind k=action.contains("впервые")||action.contains("первым")?Kind.FIRST_TOPIC:action.contains("последний")?Kind.LAST_TOPIC:Kind.TOPIC;
+            return new Query(k,m.group(2).trim(),null);
+        }
+        String date="(\\d{2}\\.\\d{2}\\.\\d{4}|\\d{4}-\\d{2}-\\d{2})";
+        m=Pattern.compile("^(?:что писали|сколько сообщений за) "+date+"$").matcher(q);
         if(m.matches()){ChatTrends.Moment t=ChatTrends.parse(m.group(1));if(t!=null)return new Query(Kind.DAY,"",t.day);}
+        m=Pattern.compile("^сколько сообщений с "+date+" по "+date+"$").matcher(q);
+        if(m.matches()){
+            ChatTrends.Moment from=ChatTrends.parse(m.group(1)),to=ChatTrends.parse(m.group(2));
+            if(from!=null&&to!=null&&!from.day.isAfter(to.day))return new Query(Kind.DATE_RANGE,"",from.day,to.day);
+        }
+        m=Pattern.compile("^сколько сообщений за ([0-9]{4})(?: год)?$").matcher(q);
+        if(m.matches()){
+            int year=Integer.parseInt(m.group(1));
+            if(year>0)return new Query(Kind.DATE_RANGE,"",LocalDate.of(year,1,1),LocalDate.of(year,12,31));
+        }
         return new Query(Kind.UNKNOWN,"",null);
     }
     static boolean supports(String question){return parse(question).kind!=Kind.UNKNOWN;}
@@ -113,7 +132,7 @@ final class ChatQuestionAnalyst {
             this.id=id;this.author=author==null||author.trim().isEmpty()?"Неизвестный отправитель":author.trim();
             this.date=date==null?"":date;day=t==null?null:t.day;time=t==null?null:t.clock;
             String s=body==null?"":body;
-            int at=phrase.isEmpty()?-1:s.toLowerCase(Locale.ROOT).replace('ё','е').indexOf(phrase);
+            int at=AnalystLiteralSearch.rawOffset(s,AnalystLiteralSearch.fold(phrase));
             int start=at<0?0:Math.min(s.length(),Math.max(0,at-80)),end=Math.min(s.length(),start+280);
             if(start>0&&start<s.length()&&Character.isLowSurrogate(s.charAt(start)))start--;
             if(end<s.length()&&end>0&&Character.isHighSurrogate(s.charAt(end-1)))end++;
@@ -125,7 +144,7 @@ final class ChatQuestionAnalyst {
         Answer(String t,List<Evidence> s){text=t;sources=Collections.unmodifiableList(new ArrayList<>(s));}
     }
     static final class Accumulator {
-        final Query query;long total,matched,unknownDate,unknownTime;
+        final Query query;long total,matched,occurrences,unknownDate,unknownTime;
         final Map<String,Long> authors=new HashMap<>();
         final TreeMap<LocalDate,Long> days=new TreeMap<>();
         final List<Evidence> examples=new ArrayList<>();
@@ -209,17 +228,23 @@ final class ChatQuestionAnalyst {
                 return;
             }
             ChatTrends.Moment stamp=ChatTrends.parse(date);
-            if(query.kind==Kind.DAY){if(stamp==null){unknownDate++;return;}if(!query.day.equals(stamp.day))return;}
-            if(query.kind==Kind.TOPIC||query.kind==Kind.FIRST_TOPIC||query.kind==Kind.LAST_TOPIC)
-                if(!fold(body).contains(query.phrase))return;
+            if(query.kind==Kind.DAY||query.kind==Kind.DATE_RANGE){
+                if(stamp==null){unknownDate++;return;}
+                if(stamp.day.isBefore(query.day)||stamp.day.isAfter(query.endDay))return;
+            }
+            if(query.kind==Kind.TOPIC||query.kind==Kind.FIRST_TOPIC||query.kind==Kind.LAST_TOPIC){
+                long n=AnalystLiteralSearch.count(body,query.phrase);
+                if(n==0)return;
+                occurrences+=n;
+            }
             matched++;
             if(stamp==null)unknownDate++;
             else if(stamp.clock==null)unknownTime++;
             Evidence row=null;
-            if(examples.size()<8&&(query.kind==Kind.DAY||query.kind==Kind.TOPIC)){
+            if(examples.size()<8&&(query.kind==Kind.DAY||query.kind==Kind.DATE_RANGE||query.kind==Kind.TOPIC)){
                 row=new Evidence(id,author,date,body,stamp,query.phrase);examples.add(row);
             }
-            if(stamp==null||query.kind==Kind.DAY||query.kind==Kind.TOPIC)return;
+            if(stamp==null||query.kind==Kind.DAY||query.kind==Kind.DATE_RANGE||query.kind==Kind.TOPIC)return;
             boolean earliest=query.kind==Kind.FIRST||query.kind==Kind.FIRST_TOPIC;
             Evidence current=earliest?first:last;
             int dayOrder=current==null?0:stamp.day.compareTo(current.day);
@@ -312,10 +337,10 @@ final class ChatQuestionAnalyst {
                 String names=String.join(", ",leaders.subList(0,Math.min(8,n)));
                 return new Answer((query.kind==Kind.LEAST?(n>1?"Одинаковый минимум: ":"Меньше всего сообщений: "):(n>1?"Одинаковый максимум: ":"Больше всего сообщений: "))+names+" — по "+max+" из "+total+(n>8?" (всего лидеров: "+n+")":"")+". Учитываются имена из экспорта, не идентификаторы людей."+scope,Collections.emptyList());
             }
-            if(matched==0)return new Answer("Подходящих сообщений не найдено. Проверено: "+total+"."+(query.kind==Kind.DAY&&unknownDate>0?" Сообщений с неизвестной датой: "+unknownDate+".":"")+scope,Collections.emptyList());
-            if(query.kind==Kind.DAY||query.kind==Kind.TOPIC){
-                String what=query.kind==Kind.DAY?"Сообщений за "+query.day:"Сообщений с буквальным упоминанием «"+query.phrase+"»";
-                return new Answer(what+": "+matched+". Показано до 8 примеров в порядке импорта; это не смысловой пересказ."+(query.kind==Kind.DAY&&unknownDate>0?" Сообщений с неизвестной датой: "+unknownDate+".":"")+scope,examples);
+            if(matched==0)return new Answer("Подходящих сообщений не найдено. Проверено: "+total+"."+((query.kind==Kind.DAY||query.kind==Kind.DATE_RANGE)&&unknownDate>0?" Сообщений с неизвестной датой: "+unknownDate+".":"")+scope,Collections.emptyList());
+            if(query.kind==Kind.DAY||query.kind==Kind.DATE_RANGE||query.kind==Kind.TOPIC){
+                String what=query.kind==Kind.DAY?"Сообщений за "+query.day:query.kind==Kind.DATE_RANGE?"Сообщений с "+query.day+" по "+query.endDay+" включительно":"Сообщений с буквальным упоминанием «"+query.phrase+"»";
+                return new Answer(what+": "+matched+"."+(query.kind==Kind.TOPIC?" Всего непересекающихся вхождений: "+occurrences+".":"")+" Показано до 8 примеров в порядке импорта; это не смысловой пересказ."+((query.kind==Kind.DAY||query.kind==Kind.DATE_RANGE)&&unknownDate>0?" Сообщений с неизвестной датой: "+unknownDate+".":"")+scope,examples);
             }
             boolean earliest=query.kind==Kind.FIRST||query.kind==Kind.FIRST_TOPIC;
             Evidence e=earliest?first:last;boolean tie=earliest?(firstTie||firstIncomplete):(lastTie||lastIncomplete);
