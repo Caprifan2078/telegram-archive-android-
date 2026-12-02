@@ -65,7 +65,7 @@ for q,vol,line in cases:
     start=time.monotonic();expr=query(q)
     ids=[x[0] for x in db.execute("SELECT docid FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid",(expr,))]
     ranked=rank(rows(expr));baseline=chrono(ids,12)
-    combined=unique(ranked+chrono(ids,12))[:12]
+    combined=unique(ranked+chrono(ids,6)+baseline)[:12]
     target=locations[(vol,line)]
     old=target in baseline;new=target in combined
     base+=old;hybrid+=new
