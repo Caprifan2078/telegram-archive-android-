@@ -23,7 +23,7 @@ public class SchemaCollisionMigrationTest {
   }finally{old.close();}
   MessageDb migrated=new MessageDb(ctx,key);
   try{
-   assertEquals(14,migrated.getReadableDatabase().getVersion());assertEquals(1,migrated.totalMessages());assertEquals(1,migrated.count("",false,"",false,true));
+   assertEquals(15,migrated.getReadableDatabase().getVersion());assertEquals(1,migrated.totalMessages());assertEquals(1,migrated.count("",false,"",false,true));
    if(reliability){assertEquals("@local",migrated.localProfile()[1]);assertEquals("1990-01-01",migrated.calendarPeriods().get(0).start);assertTrue(migrated.replyPreviews(migrated.page(0,10,"",false,"",false,false)).isEmpty());}
    else{assertEquals(1,migrated.replyPreviews(migrated.page(0,10,"",false,"",false,false)).size());assertTrue(migrated.calendarPeriods().isEmpty());assertEquals("",migrated.localProfile()[0]);}
   }finally{migrated.close();ctx.deleteDatabase("telegram_"+key+".db");}
