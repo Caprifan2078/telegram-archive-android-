@@ -160,6 +160,16 @@ public class FullChatModelScanTest {
         assertEquals(0,report.mergeStepsWithLostRefs);
         assertFalse(report.unverified);
     }
+    @Test public void clippedNotesNeverCarryHalfOfCitationOrExceedBudget()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        FullChatModelScan.Session session=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),
+            p->"[#1] "+"я".repeat(270)+" [#2] конец",(a,b,c)->{});
+        String result=session.merge("[#1] "+"а".repeat(150),"[#2] "+"б".repeat(150));
+        assertTrue(result.length()<=session.noteLimit);
+        assertFalse(AnalystPartEvidence.invalidSyntax(result));
+        assertTrue(report.unverified);
+        assertEquals(1,report.mergeStepsWithLostRefs);
+    }
     @Test public void clippingModelOutputCannotHideDroppedReference()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
         FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] "+String.join("",Collections.nCopies(350,"я"))+" [#2]",(a,b,c)->{});

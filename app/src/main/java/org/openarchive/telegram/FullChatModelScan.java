@@ -118,7 +118,7 @@ final class FullChatModelScan {
             if(invalidSyntax||(claimed.isEmpty()&&!allowed.isEmpty())||!allowed.containsAll(claimed))report.unverified=true;
             String result=AnalystPartEvidence.sanitize(next,allowed).trim();
             boolean clipped=result.length()>noteLimit;
-            if(clipped){report.unverified=true;result=DeepChatContext.clip(result,noteLimit);}
+            if(clipped){report.unverified=true;result=AnalystNoteLimit.clip(result,noteLimit);}
             // Reuse only complete reference-preserving results from the identical prompt.
             // Citation membership is a structural check, not proof of semantic correctness.
             if(!retried&&!clipped&&!invalidSyntax&&!allowed.isEmpty()&&allowed.equals(claimed))memo.put(prompt,result);

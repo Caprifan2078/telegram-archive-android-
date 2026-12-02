@@ -1,7 +1,7 @@
 name: QA148 evidence handoff regression
 on:
   push:
-    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202]
+    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,10 +30,13 @@ jobs:
             qa/host_tests/AnalystPartEvidenceHostCheck.java \
             qa/host_tests/TruncatedCitationHostCheck.java \
             app/src/main/java/org/openarchive/telegram/AnalystFinalAnswer.java \
-            qa/host_tests/FinalAnswerHostCheck.java
+            qa/host_tests/FinalAnswerHostCheck.java \
+            app/src/main/java/org/openarchive/telegram/AnalystNoteLimit.java \
+            qa/host_tests/AnalystNoteLimitHostCheck.java
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystPartEvidenceHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.TruncatedCitationHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.FinalAnswerHostCheck
+          java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystNoteLimitHostCheck
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -50,7 +53,7 @@ jobs:
       - name: Preserve compiled QA APK (not a device-certified release)
         uses: actions/upload-artifact@v4
         with:
-          name: qa149-compiled-apk
+          name: qa150-compiled-apk
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -65,3 +68,54 @@ jobs:
           path: |
             app/build/test-results/
             app/build/reports/tests/
+
+  emulator:
+    if: github.event.repository.private == false
+    needs: regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android analytics and stress regression
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ORG_GRADLE_PROJECT_qaLocalModel: 'true'
+          ANALYST_QA_PACKAGE: org.openarchive.telegram.qa.analyst20261126
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: bash .github/scripts/integrated-viewer-audit.sh analytics && bash .github/scripts/integrated-viewer-audit.sh analyst_stress
+      - name: Preserve device test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa150-device-api${{ matrix.api }}
+          retention-days: 7
+          path: |
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            app/build/ui-audit/
