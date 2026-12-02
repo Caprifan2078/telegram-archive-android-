@@ -122,4 +122,63 @@ public class DeepAnalystOfflineUiTest {
             db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));
         }
     }
+
+    @Test public void comparisonSourceBrowserSeparatesIdenticalOriginalIds() throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+        String prefix="qa_dual_"+UUID.randomUUID().toString().replace("-","");
+        String a=prefix+"_a",b=prefix+"_b";
+        MessageDb left=new MessageDb(ctx,a),right=new MessageDb(ctx,b);
+        try{
+            SQLiteDatabase sql=left.getWritableDatabase();
+            long original=left.stage(sql,"Анна","2026-01-01 10:00","Встреча в библиотеке",null,"");
+            left.publishStaged(sql);left.close();
+            sql=right.getWritableDatabase();
+            long other=right.stage(sql,"Борис","2026-01-01 10:00","Встреча в парке",null,"");
+            right.publishStaged(sql);right.close();
+            assertEquals("Fixture must reuse the same original ID in both archives",original,other);
+            ctx.startActivity(new Intent(ctx,DeepAnalystActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("archive",a).putExtra("compare_archive",b).putExtra("question","Встреча"));
+            AnalyticsUiProbe.require(device,By.text("Сравнение двух переписок"),"Comparison title");
+            UiObject2 ask=device.wait(Until.findObject(By.text("Найти источники")),10000);
+            assertNotNull(ask);ask.click();
+            assertNotNull(device.wait(Until.findObject(By.text("Подборка источников · без нейросети")),15000));
+            UiObject2 all=device.findObject(By.textStartsWith("Все источники · "));
+            if(all==null){
+                new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(new UiSelector().textStartsWith("Все источники · "));
+                all=device.wait(Until.findObject(By.textStartsWith("Все источники · ")),5000);
+            }
+            assertNotNull(all);all.click();
+            assertNotNull(device.wait(Until.findObject(By.text("Источники")),5000));
+            UiObject2 field=device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000);
+            assertNotNull(field);
+            String[] queries={"А:#"+original,"Б:#"+original,"#1","#2","А:#"+original+" #2"};
+            String[] expected={"[#1] Оригинал А:#"+original,"[#2] Оригинал Б:#"+original,
+                "[#1] Оригинал А:#"+original,"[#2] Оригинал Б:#"+original};
+            for(int i=0;i<queries.length;i++){
+                field=device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000);
+                assertNotNull(field);field.setText(queries[i]);
+                UiObject2 apply=device.wait(Until.findObject(By.text("Найти в источниках")),5000);
+                assertNotNull(apply);apply.click();
+                if(i==4){
+                    assertNotNull("Conflicting local and original IDs must not select a wrong archive",
+                        device.wait(Until.findObject(By.textStartsWith("Совпадений нет · всего ")),5000));
+                }else{
+                    assertNotNull("Exactly one original must match "+queries[i],
+                        device.wait(Until.findObject(By.text("1–1 из 1 · всего 2")),5000));
+                    UiObject2 hit=device.wait(Until.findObject(By.textStartsWith(expected[i])),5000);
+                    assertNotNull("Wrong archive or local ID for "+queries[i],hit);
+                    assertTrue(hit.getText().contains(i%2==0?"Встреча в библиотеке":"Встреча в парке"));
+                }
+            }
+            UiObject2 close=device.wait(Until.findObject(By.text("Закрыть")),5000);
+            assertNotNull(close);close.click();
+        }finally{
+            device.pressBack();
+            device.wait(Until.gone(By.text("Сравнение двух переписок")),5000);
+            left.close();right.close();
+            ctx.deleteDatabase(DeepChatContext.dbName(a));ctx.deleteDatabase(DeepChatContext.dbName(b));
+        }
+    }
 }

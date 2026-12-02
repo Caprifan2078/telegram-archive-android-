@@ -641,7 +641,9 @@ public final class DeepAnalystActivity extends Activity {
     }
     private void addSourceButton(LinearLayout parent,DeepChatContext.Source src,java.util.Set<Long> cited,
             java.util.Map<Long,DualAnalystContext.Link> links){
-        Button source=button("[#"+src.id+"] "+(cited.contains(src.id)?"В ответе · ":"")+src.author+" · "+src.date+"\n"+src.body);
+        DualAnalystContext.Link original=links.get(src.id);
+        String origin=original==null?"":"Оригинал "+original.side+":#"+original.messageId+" · ";
+        Button source=button("[#"+src.id+"] "+origin+(cited.contains(src.id)?"В ответе · ":"")+src.author+" · "+src.date+"\n"+src.body);
         source.setAllCaps(false);source.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
         ViewerUi.styleButton(source,cited.contains(src.id)?palette.chip:palette.raised,palette.text,palette.light);
         source.setTextSize(14);source.setLineSpacing(dp(3),1f);source.setPadding(dp(12),dp(10),dp(12),dp(10));
@@ -653,7 +655,8 @@ public final class DeepAnalystActivity extends Activity {
             java.util.Map<Long,DualAnalystContext.Link> links){
         if(sources.isEmpty()||isFinishing()||isDestroyed())return;
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(6),dp(12),dp(6));
-        root.addView(text("Поиск по найденным выдержкам, не по всему архиву. #123 — точный номер.",12));
+        root.addView(text(links.isEmpty()?"Поиск по найденным выдержкам, не по всему архиву. #123 — точный номер.":
+            "Поиск по выдержкам. #123 — номер цитаты ИИ; А:#123 или Б:#123 — оригинал в выбранном чате.",12));
         EditText query=new EditText(this);ViewerUi.styleInput(query,palette);query.setSingleLine(true);
         query.setHint("Текст, автор, дата или #ID");query.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(160)});
         query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);root.addView(query,new LinearLayout.LayoutParams(-1,-2));
@@ -670,7 +673,9 @@ public final class DeepAnalystActivity extends Activity {
             java.util.List<DeepChatContext.Source> visible=sources;
             void filter(){
                 visible=AnalystSourcePages.filter(sources,query.getText().toString(),only.isChecked(),cited,src->src.id,
-                    src->src.author+" "+src.date+" "+src.body);
+                    src->src.author+" "+src.date+" "+src.body,
+                    links.isEmpty()?null:src->{DualAnalystContext.Link link=links.get(src.id);return link==null?"":link.side;},
+                    links.isEmpty()?null:src->{DualAnalystContext.Link link=links.get(src.id);return link==null?0L:link.messageId;});
                 offset=0;render();
             }
             void render(){
