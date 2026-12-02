@@ -17,10 +17,9 @@ final class AnalystFinalAnswer {
         }
         if(depth==0)appendVisible(visible,raw,from,raw.length());
         String s=visible.toString().trim();
-        // Native Gemma sometimes Markdown-escapes a literal citation hash.
-        // Canonicalize only a complete numeric citation; the existing
-        // provenance validator must still reject IDs absent from the prompt.
-        s=s.replaceAll("\\[\\\\#([0-9]{1,18})\\]", "[#$1]");
+        // Normalize escaped numeric-looking markers even when malformed or unfinished.
+        // Validation must see them, rather than silently accepting a mixed answer.
+        s=s.replaceAll("\\[\\\\#(?=[\\p{N}+\\-])", "[#");
         // Canonicalize explicit bare source references emitted by small models.
         // Never turn ordinary numbers or times into citations; unknown IDs remain unknown.
         return s.replaceAll("(?<![\\p{L}\\p{N}\\[＃])#([0-9]{1,18})(?![\\p{L}\\p{N}\\]])", "[#$1]");
