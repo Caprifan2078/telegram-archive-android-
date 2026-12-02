@@ -2,6 +2,8 @@ name: QA146 War and Peace real Russian corpus
 on:
   push:
     branches: [qa/qa146-war-and-peace-benchmark-20261202]
+  pull_request:
+    branches: [qa/qa145-offline-search-release-20261202]
   workflow_dispatch:
 permissions:
   contents: read
@@ -121,7 +123,7 @@ jobs:
           cases=[]
           for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
               cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname")=="org.openarchive.telegram.WarAndPeaceModelRegressionTest"]
-          assert len(cases)==1, len(cases)
+          assert len(cases)==2, len(cases)
           assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
           assert "semantic_pass=8/8" in pathlib.Path("novel-model-log.txt").read_text()
           PY
