@@ -9,8 +9,8 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         testProguardFiles 'proguard-test-rules.pro'
         targetSdk 35
-        versionCode ((project.findProperty('qaVersionCode') ?: '58').toString().toInteger())
-        versionName '0.58'
+        versionCode ((project.findProperty('qaVersionCode') ?: '59').toString().toInteger())
+        versionName '0.59'
     }
     // Stable QA signing is opt-in and supplied externally; never commit a keystore.
     signingConfigs {
