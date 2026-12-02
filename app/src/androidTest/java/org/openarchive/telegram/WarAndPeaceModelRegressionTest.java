@@ -49,8 +49,13 @@ public class WarAndPeaceModelRegressionTest {
         String key="novel_model_"+UUID.randomUUID().toString().replace("-","");
         File folder=new File(ctx.getCacheDir(),key);assertTrue(folder.mkdirs());
         MessageDb db=new MessageDb(ctx,key);
-        AnalystModelCatalog.Model spec=AnalystModelCatalog.MODELS[10];
-        File model=AnalystModelCatalog.file(ctx.getNoBackupFilesDir(),10);
+        String requested=InstrumentationRegistry.getArguments().getString("analystModel","gemmae2baltprobe");
+        AnalystModelCatalog.Model chosen=null;
+        for(AnalystModelCatalog.Model item:AnalystModelCatalog.MODELS)if(item.key.equals(requested))chosen=item;
+        assertNotNull("Unknown catalog model: "+requested,chosen);
+        final AnalystModelCatalog.Model spec=chosen;
+        File model=spec.file(ctx.getNoBackupFilesDir());
+        Log.i("NovelNativeQA","model="+spec.key+" weight_bytes="+spec.size+" sha256="+spec.sha);
         boolean existed=model.exists(),networkChanged=false;
         AtomicBoolean cancel=new AtomicBoolean(false);
         try{
@@ -60,7 +65,9 @@ public class WarAndPeaceModelRegressionTest {
             }
             assertEquals(11247,TelegramImporter.importFiles(ctx.getContentResolver(),
                 new DocumentFolder(ctx.getContentResolver(),folder),db,ignored->{}));
+            long downloadStart=SystemClock.elapsedRealtime();
             if(!existed)AnalystModelDownload.fetch(spec,model,cancel,n->{});
+            Log.i("NovelNativeQA","model="+spec.key+" download_ms="+(SystemClock.elapsedRealtime()-downloadStart));
             assertTrue("Pinned model verification",AnalystModelDownload.matches(model,spec.size,spec.sha,cancel));
             networkChanged=true;
             shell("cmd connectivity airplane-mode enable");shell("svc wifi disable");shell("svc data disable");
@@ -106,7 +113,9 @@ public class WarAndPeaceModelRegressionTest {
             for(String[] item:cases){
                 long begin=SystemClock.elapsedRealtime();
                 DeepChatContext context=DeepChatContext.read(database,item[0],cancel);
-                String prompt=context.prompt(item[0]+" Ответь только кратким фактом без пояснений и номером подтверждающей цитаты [#ID].");
+                String question=item[0]+" Ответь кратким фактом и номером подтверждающей цитаты.";
+                String prompt=spec.shortContext()?context.compactPrompt(question,false):context.prompt(question);
+                Log.i("NovelNativeQA","model="+spec.key+" starting="+item[0]+" prompt_chars="+prompt.length()+" pss_kib="+android.os.Debug.getPss());
                 String answer=context.hasTopicEvidence?(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel):"";
                 if(answer==null)answer="";
                 Set<Long> ids=FullChatModelScan.ids(answer);
@@ -117,14 +126,15 @@ public class WarAndPeaceModelRegressionTest {
                 boolean ok=context.hasTopicEvidence&&exactFact(answer,item[1])&&supported&&!ids.isEmpty()
                     &&DeepChatContext.unknownCitations(answer,prompt).isEmpty();
                 if(ok)passed++;else defects.add(item[0]+" => "+DeepChatContext.clip(answer,800));
-                Log.i("NovelNativeQA","question="+item[0]+" pass="+ok+" support="+supported+" sources="+context.sources.size()+
-                    " ms="+(SystemClock.elapsedRealtime()-begin)+" answer="+DeepChatContext.clip(answer,1200));
+                Log.i("NovelNativeQA","model="+spec.key+" question="+item[0]+" pass="+ok+" support="+supported+" sources="+context.sources.size()+
+                    " ms="+(SystemClock.elapsedRealtime()-begin)+" pss_kib="+android.os.Debug.getPss()+" answer="+DeepChatContext.clip(answer,1200));
             }
             for(String q:new String[]{"Кто такой Раскольников?","Кто такой Шерлок Холмс?"}){
                 DeepChatContext context=DeepChatContext.read(database,q,cancel);
                 boolean ok=!context.hasTopicEvidence;
                 if(!ok){
-                    String prompt=context.prompt(q+" Если в архиве нет ответа, напиши только: Недостаточно сведений.");
+                    String question=q+" Если в архиве нет ответа, напиши только: Недостаточно сведений.";
+                    String prompt=spec.shortContext()?context.compactPrompt(question,false):context.prompt(question);
                     String answer=(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel);
                     ok=exactFact(answer,"недостаточно сведений|нет сведений|нет информации|недостаточно информации|в архиве нет сведений")
                         &&FullChatModelScan.ids(answer).isEmpty();
@@ -132,7 +142,24 @@ public class WarAndPeaceModelRegressionTest {
                 }else Log.i("NovelNativeQA","trap="+q+" pass=true no topical sources");
                 if(ok)passed++;else defects.add("Unsupported question not rejected: "+q);
             }
-            Log.i("NovelNativeQA","semantic_pass="+passed+"/8");
+            Log.i("NovelNativeQA","model="+spec.key+" semantic_pass="+passed+"/8");
+            // Controlled evidence distinguishes retrieval failure from the model's
+            // own inability to use a supplied source. The counterfactual times are
+            // synthetic and never claimed to come from the novel.
+            String[][] controls={
+                {"Во сколько встреча в чате?","17:45","Встречу перенесли на 17:45.","[#901]"},
+                {"Во сколько встреча в чате?","09:30","Встречу перенесли на 09:30.","[#902]"}
+            };
+            int controlsPassed=0;
+            for(String[] item:controls){
+                String prompt="Ответь только временем и ссылкой на источник.\n"+item[3]+" Аня | "+item[2]+"\nВопрос: "+item[0];
+                long started=SystemClock.elapsedRealtime();
+                String answer=(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel);
+                boolean ok=exactFact(answer,Pattern.quote(item[1]))&&answer!=null&&answer.contains(item[3])&&DeepChatContext.unknownCitations(answer,prompt).isEmpty();
+                if(ok)controlsPassed++;else defects.add("Controlled source "+item[1]+" => "+DeepChatContext.clip(answer,800));
+                Log.i("NovelNativeQA","model="+spec.key+" control="+item[1]+" pass="+ok+" ms="+(SystemClock.elapsedRealtime()-started)+" pss_kib="+android.os.Debug.getPss()+" answer="+DeepChatContext.clip(answer,1200));
+            }
+            Log.i("NovelNativeQA","model="+spec.key+" controlled_pass="+controlsPassed+"/2");
             assertEquals("Original novel not modified",11247,db.totalMessages());
             if(!offlineVerified)defects.add("Offline isolation not independently verified; answer-quality results are diagnostic only");
             assertTrue(defects.toString(),defects.isEmpty());
