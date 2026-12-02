@@ -30,6 +30,7 @@ jobs:
       - name: Host checks and optimized APK
         run: |
           python3 qa/host_tests/test_state_machine_stress.py
+          python3 qa/host_tests/test_sqlite_corpus_100m.py
           python3 qa/host_tests/test_cache_trim.py
           python3 qa/host_tests/test_document_folder.py
           python3 qa/host_tests/test_reply050.py
@@ -58,7 +59,7 @@ jobs:
           emulator-boot-timeout: 300
           script: |
             mkdir -p qa-output
-            gradle connectedCompactQaAndroidTest --no-daemon --max-workers=2; result=$?; adb pull /sdcard/Android/data/org.openarchive.telegram.qa.preview51/files/qa-screens qa-output/screens || true; adb logcat -d -t 300 > qa-output/emulator-tail.txt; exit $result
+            gradle connectedCompactQaAndroidTest --no-daemon --max-workers=2; result=$?; adb pull /sdcard/Android/data/org.openarchive.telegram.qa.preview51/files/qa-screens qa-output/screens || true; adb logcat -d -t 300 > qa-output/emulator-tail.txt; adb logcat -d -s ArchiveStress100M:I > qa-output/text100m-metrics.txt || true; exit $result
       - name: Package checks
         run: |
           mkdir -p qa-output
@@ -87,6 +88,7 @@ jobs:
           path: |
             qa-output/screens/
             qa-output/emulator-tail.txt
+            qa-output/text100m-metrics.txt
             app/build/test-results/
             app/build/outputs/androidTest-results/
           if-no-files-found: warn
