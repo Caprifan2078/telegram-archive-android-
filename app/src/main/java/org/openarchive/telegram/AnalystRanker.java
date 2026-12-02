@@ -24,7 +24,7 @@ final class AnalystRanker {
     static List<String> terms(String question){
         LinkedHashSet<String> out=new LinkedHashSet<>();
         if(question==null)return new ArrayList<>();
-        java.util.regex.Matcher m=WORD.matcher(question.toLowerCase(Locale.ROOT));
+        java.util.regex.Matcher m=WORD.matcher(java.text.Normalizer.normalize(question,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT));
         while(m.find()&&out.size()<MAX_TERMS){
             String word=m.group();
             if(word.length()>40||(word.length()<3&&!word.matches("[0-9]+"))||STOP.contains(word))continue;

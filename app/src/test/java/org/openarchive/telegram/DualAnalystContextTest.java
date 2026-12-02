@@ -43,6 +43,49 @@ public class DualAnalystContextTest {
         assertFalse(d.citesBoth("[#1] [#16]",prompt));
         assertFalse(DeepChatContext.sentSource(prompt,16));
     }
+    @Test public void comparativeFollowupPreservesClarificationAndRejectsMixedInvalidReferences(){
+        DualAnalystContext d=DualAnalystContext.combine("first",sample("A",16),"second",sample("B",16));
+        String last="Кто первым предложил встречу?";
+        String prompt=d.prompt("я".repeat(300)+"\n"+last);
+        assertTrue(prompt.contains(last));
+        assertTrue(prompt.length()<=DeepChatContext.MAX_PROMPT_CHARS);
+        assertTrue(d.citesBoth("[#1] [#2]",prompt));
+        assertFalse(d.citesBoth("[#01] [#2]",prompt));
+        assertFalse(d.citesBoth("[#1] [#2] [#999]",prompt));
+        assertFalse(d.citesBoth("[#1] [#2] [#999",prompt));
+    }
+    @Test public void randomizedDualSelectionPreservesUniqueSourcesAndPriorities(){
+        Random rng=new Random(154);
+        for(int trial=0;trial<1000;trial++){
+            int a=rng.nextInt(29),b=rng.nextInt(29);
+            boolean priority=rng.nextBoolean();
+            DeepChatContext left=duplicated(a,rng.nextBoolean(),priority);
+            DeepChatContext right=duplicated(b,rng.nextBoolean(),priority);
+            DualAnalystContext d=DualAnalystContext.combine("a",left,"b",right);
+            Set<Long> first=new HashSet<>(),second=new HashSet<>();
+            int number=0;
+            for(DualAnalystContext.Link link:d.links.values()){
+                assertEquals(++number,link.promptId);
+                assertTrue(("А".equals(link.side)?first:second).add(link.messageId));
+            }
+            assertEquals(Math.min(8,a),first.size());
+            assertEquals(Math.min(8,b),second.size());
+            assertEquals(d.context.sources.size(),d.links.size());
+            if(priority&&a>0)assertEquals(a,d.links.get(1L).messageId);
+            String latest="Кто первым предложил встречу?";
+            String q="😀".repeat(120+rng.nextInt(40))+"\n"+latest;
+            assertTrue(d.prompt(q).contains(latest));
+        }
+    }
+    private static DeepChatContext duplicated(int count,boolean duplicates,boolean priority){
+        List<DeepChatContext.Source> rows=new ArrayList<>();
+        for(int i=1;i<=count;i++){
+            DeepChatContext.Source row=new DeepChatContext.Source(i,"Имя","дата","текст "+i);
+            rows.add(row);if(duplicates)rows.add(row);
+        }
+        return new DeepChatContext(rows,count,"facts","test",
+            priority&&count>0?Collections.singletonList((long)count):Collections.emptyList(),count>0);
+    }
     @Test public void comparativeAnswerMustCiteBothRealSources(){
         DualAnalystContext d=DualAnalystContext.combine("first",sample("A",1),"second",sample("B",1));
         String prompt=d.prompt("Сравни чаты");

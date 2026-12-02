@@ -1,7 +1,7 @@
 name: QA148 evidence handoff regression
 on:
   push:
-    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203, qa/qa153-unicode-navigation-20261203]
+    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203, qa/qa153-unicode-navigation-20261203, qa/qa154-dual-context-20261203]
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,7 +38,10 @@ jobs:
             qa/host_tests/EscapedCitationHostCheck.java \
             app/src/main/java/org/openarchive/telegram/AnalystBlockNavigator.java \
             app/src/main/java/org/openarchive/telegram/AnalystLiteralSearch.java \
-            qa/host_tests/NavigationHostCheck.java
+            qa/host_tests/NavigationHostCheck.java \
+            app/src/main/java/org/openarchive/telegram/AnalystRanker.java \
+            qa/host_tests/AnalystRankerHostCheck.java \
+            qa/host_tests/RankUnicodeHostCheck.java
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystPartEvidenceHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.TruncatedCitationHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.FinalAnswerHostCheck
@@ -46,13 +49,16 @@ jobs:
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystNoteResultHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.EscapedCitationHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.NavigationHostCheck
+          java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystRankerHostCheck
+          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.RankUnicodeHostCheck
+          python3 qa/host_tests/test_ranked_retrieval.py "$RUNNER_TEMP/qa154-rank"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
       - name: SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: JVM regression and compile APK
-        run: gradle --no-daemon --max-workers=2 testProtectedArchiveQaUnitTest assembleProtectedArchiveQa -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 testProtectedArchiveQaUnitTest assembleProtectedArchiveQa -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true
       - name: Verify QA APK and record checksum
         run: |
           set -euo pipefail
@@ -62,7 +68,7 @@ jobs:
       - name: Preserve compiled QA APK (not a device-certified release)
         uses: actions/upload-artifact@v4
         with:
-          name: qa153-compiled-apk
+          name: qa154-compiled-apk
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -122,7 +128,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa153-device-api${{ matrix.api }}
+          name: qa154-device-api${{ matrix.api }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
