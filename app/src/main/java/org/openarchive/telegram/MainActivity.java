@@ -153,6 +153,7 @@ public class MainActivity extends Activity {
     private boolean deep=false,onlyMedia=false,importing=false,searchReturnsToAnalytics=false;
     private int chatOffset=0,searchOffset=0,mediaOffset=0,favOffset=0,total=0;
     private volatile int loadToken=0;
+    private volatile int discoveryRequest=0;
     private int searchReturnScroll=-1,pendingSearchScroll=-1;
     private int analyticsReturnScroll=-1,pendingAnalyticsScroll=-1;
     private long highlightId=-1;private long lastVisibleMessage=-1;private int lastVisibleTop=0;private final Map<Long,View> renderedMessageViews=new HashMap<>();private long pendingRestoreId=-1;private int pendingRestoreTop=0;private boolean restoringBackup=false;private boolean fullBackupMode=true;private char[] backupPassword=null;private String selectedBackupName="";
@@ -817,8 +818,10 @@ public class MainActivity extends Activity {
                 keys.add(item.optString("key"));names.add(item.optString("name","Чат"));
             }
         }
+        final int request=++discoveryRequest,token=loadToken;
         status.setText("Ищу в "+keys.size()+" локальных чатах…");
         worker.execute(()->{
+            if(request!=discoveryRequest||token!=loadToken)return;
             ArrayList<DiscoveryRules.Hit> result=new ArrayList<>();
             ArrayList<DiscoveryRules.Hit> earliestCandidates=new ArrayList<>();
             int unavailable=0;
@@ -840,8 +843,11 @@ public class MainActivity extends Activity {
                 params.add(String.format(Locale.ROOT,"%04d",year));params.add(String.format(Locale.ROOT,"%04d",year));
             }
             if(media)where.append(" AND EXISTS (SELECT 1 FROM attachments a WHERE a.message_id=messages.id)");
-            String sql="SELECT id,author,date_text,body FROM messages"+where+" ORDER BY id DESC LIMIT 36";
+            // Search the full indexed body but retain only bounded excerpts for result cards.
+            String columns="SELECT id,author,date_text,substr(body,1,"+DiscoveryRules.PREVIEW_CHARS+"),length(body) FROM messages";
+            String sql=columns+where+" ORDER BY id DESC LIMIT 36";
             for(int i=0;i<keys.size();i++){
+                if(request!=discoveryRequest||token!=loadToken)return;
                 String key=keys.get(i);
                 try{
                     java.io.File file=dualChatDbFile(key);
@@ -859,16 +865,17 @@ public class MainActivity extends Activity {
                         if(chatPlan!=null)perChatPlans.put(key,chatPlan);
                         try(android.database.Cursor c=d.rawQuery(sql,localParams.toArray(new String[0]))){
                         while(c.moveToNext()){
-                            result.add(new DiscoveryRules.Hit(key,names.get(i),c.getLong(0),c.getString(1),c.getString(2),c.getString(3)));
+                            if(request!=discoveryRequest||token!=loadToken)return;
+                            result.add(new DiscoveryRules.Hit(key,names.get(i),c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getLong(4)>DiscoveryRules.PREVIEW_CHARS));
                         }
                         }
                         // Separate earliest lookup is necessary: the main UI shows recent hits.
                         // FTS4 matches older messages without scanning the text on the UI thread.
                         if(plan!=null){
-                            String firstSql="SELECT id,author,date_text,body FROM messages"+where+" ORDER BY id ASC LIMIT 1";
+                            String firstSql=columns+where+" ORDER BY id ASC LIMIT 1";
                             try(android.database.Cursor first=d.rawQuery(firstSql,localParams.toArray(new String[0]))){
                                 if(first.moveToNext())earliestCandidates.add(new DiscoveryRules.Hit(
-                                    key,names.get(i),first.getLong(0),first.getString(1),first.getString(2),first.getString(3)));
+                                    key,names.get(i),first.getLong(0),first.getString(1),first.getString(2),first.getString(3),first.getLong(4)>DiscoveryRules.PREVIEW_CHARS));
                             }
                         }
                     }
@@ -892,17 +899,20 @@ public class MainActivity extends Activity {
                 return compare!=0?compare:Long.compare(b.id,a.id);
             });
             if(result.size()>80)result.subList(80,result.size()).clear();
+            // Tokenization, sorting and evidence explanations stay off the main thread.
+            String[] labels=new String[result.size()];
+            for(int i=0;i<labels.length;i++){
+                if(request!=discoveryRequest||token!=loadToken)return;
+                DiscoveryRules.Hit hit=result.get(i);
+                OfflineSynonymSearch.Plan explained=perChatPlans.get(hit.key);
+                labels[i]=hit.name+" · "+(hit.truncated?"Фрагмент текста · ":"")+
+                    (explained==null?"":explained.sourceMatch(hit.body)+" · ")+hit.label();
+            }
             runOnUiThread(()->{
-                if(isFinishing())return;
+                if(isFinishing()||isDestroyed()||request!=discoveryRequest||token!=loadToken)return;
                 status.setText("Поиск завершён · показано "+result.size()+" результатов (список ограничен)");
                 if(result.isEmpty()){toast("Совпадений не найдено"+(misses>0?" · недоступно чатов: "+misses:"")+
                     (fuzzyUnavailable?" · поиск опечаток не поддержан":""));return;}
-                String[] labels=new String[result.size()];
-                for(int i=0;i<labels.length;i++){
-                    DiscoveryRules.Hit hit=result.get(i);
-                    OfflineSynonymSearch.Plan explained=perChatPlans.get(hit.key);
-                    labels[i]=hit.name+" · "+(explained==null?"":explained.sourceMatch(hit.body)+" · ")+hit.label();
-                }
                 AlertDialog.Builder foundDialog=new FontDialog.Builder(this).setTitle("Поиск · показано "+result.size())
                     .setMessage((plan==null?"Обычный поиск: проверены последние 100 000 ID на чат. ":
                         "Полный FTS4 индекс каждого доступного чата; "+plan.description+". ")+
@@ -911,15 +921,17 @@ public class MainActivity extends Activity {
                         (misses>0?"Недоступно чатов: "+misses+". ":"")+
                         (fuzzyUnavailable?"На некоторых устройствах расширение опечаток недоступно. ":"")+
                         (typoMode?"Опечатки ищутся только среди индексированных слов с похожим началом; не гарантируется полнота. ":"")+
-                        (earliest!=null?"\nСамое раннее подтверждённое совпадение по дате: "+earliest.date+" · "+earliest.name+".":"")+
+                        (earliest!=null?"\nРаннее совпадение среди первых найденных ID каждого чата: "+earliest.date+" · "+earliest.name+".":"")+
                         " Список ограничен, поэтому не все совпадения показаны.")
                     .setItems(labels,(d,index)->{
+                        if(request!=discoveryRequest||token!=loadToken)return;
                         DiscoveryRules.Hit item=result.get(index);
                         if(!canOpenQuoteArchive(item.key)){toast("Чат отсутствует");return;}
                         openSavedQuote(item.id,item.key);
                     });
-                if(earliest!=null)foundDialog.setNeutralButton("Перейти к раннему",(d,w)->
-                    openSavedQuote(earliest.id,earliest.key));
+                if(earliest!=null)foundDialog.setNeutralButton("Перейти к раннему",(d,w)->{
+                    if(request==discoveryRequest&&token==loadToken)openSavedQuote(earliest.id,earliest.key);
+                });
                 foundDialog.setNegativeButton("Закрыть",null).show();
             });
         });
@@ -1798,7 +1810,7 @@ public class MainActivity extends Activity {
         searchArea=column();toolArea.addView(searchArea,p(-1,-2));
         status=text("",11,SUB);status.setPadding(px(8),px(4),px(8),px(6));status.setMaxLines(3);base.addView(status,p(-1,-2));
         scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);
-        scroll.setOnScrollChangeListener((View.OnScrollChangeListener)(v,x,y,ox,oy)->{if(!home&&(screen.equals("chat")||screen.equals("search"))&&!loadingMore&&list.getHeight()>0&&y>oy&&y+scroll.getHeight()>list.getHeight()-px(300)&&((screen.equals("chat")?autoLoaded:searchLoaded)<total)){appendMessages();}if(!home&&"chat".equals(screen)){scheduleFloatingCheck();scheduleReadingSave();}});
+        scroll.setOnScrollChangeListener((View.OnScrollChangeListener)(v,x,y,ox,oy)->{if(!home&&(screen.equals("chat")||screen.equals("search"))&&!loadingMore&&list.getHeight()>0&&y>oy&&y+scroll.getHeight()>list.getHeight()-px(300)&&HistoryPagePolicy.remaining(getOffset(),screen.equals("chat")?autoLoaded:searchLoaded,total,screen.equals("search"),PAGE)>0){appendMessages();}if(!home&&"chat".equals(screen)){scheduleFloatingCheck();scheduleReadingSave();}});
         FrameLayout scrollHost=new FrameLayout(this);
         base.addView(scrollHost,new LinearLayout.LayoutParams(-1,0,1));
         scrollHost.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
@@ -1976,13 +1988,17 @@ public class MainActivity extends Activity {
                 }).show();
     }
     private void chooseDate(){
+        final MessageDb source=db;final int token=loadToken;
         Calendar c=Calendar.getInstance();
         new DatePickerDialog(this,(view,y,m,d)->{
+            if(!currentArchiveRequest(source,token))return;
             final String requested=String.format(Locale.ROOT,"%04d-%02d-%02d",y,m+1,d);
             status.setText("Ищу переписку по дате "+requested+"…");
             worker.execute(()->{
-                MessageDb.DateMatch found=db.nearestDate(y,m+1,d);
+                if(token!=loadToken)return;
+                MessageDb.DateMatch found=source.nearestDate(y,m+1,d);
                 runOnUiThread(()->{
+                    if(!currentArchiveRequest(source,token))return;
                     if(found.position<0){toast("В переписке нет сообщений с распознанной датой");return;}
                     screen="chat";chatOffset=Math.max(0,found.position-5);highlightId=-1;returnScreen="";searchReturnsToAnalytics=false;
                     showPage();
@@ -2169,14 +2185,16 @@ public class MainActivity extends Activity {
     }
     private void importArchive(){
         if(folder==null||importing)return;closeFloatingRound();stopPlayback();importing=true;folderButton.setEnabled(false);status.setText("Создаю локальную базу, не копируя медиа…");
-        list.removeAllViews();DocumentFolder current=folder;
+        list.removeAllViews();DocumentFolder current=folder;final MessageDb source=db;
+        ++loadToken;
         worker.execute(()->{
             String failure=null;
-            try{TelegramImporter.importFiles(getContentResolver(),current,db,s->runOnUiThread(()->status.setText(s)));info="Импорт завершён";}
+            try{TelegramImporter.importFiles(getContentResolver(),current,source,s->runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&db==source)status.setText(s);}));info="Импорт завершён";}
             catch(Exception e){failure=e.getMessage();if(failure==null||failure.trim().isEmpty())failure="Не удалось импортировать архив. Проверь файлы и повтори попытку.";info="Ошибка импорта: "+failure;}
             final String importFailure=failure;
             runOnUiThread(()->{
-                importing=false;folderButton.setEnabled(true);status.setText(info);
+                importing=false;if(isDestroyed()||isFinishing()||db!=source)return;
+                folderButton.setEnabled(true);status.setText(info);
                 chatOffset=0;mediaOffset=0;searchOffset=0;favOffset=0;showPage();
                 // showPage replaces the transient status immediately. Keep failures
                 // visible so that users know the old archive was retained.
@@ -3810,18 +3828,24 @@ public class MainActivity extends Activity {
         int start=Selection.getSelectionStart(sequence),end=Selection.getSelectionEnd(sequence);
         return QuoteFormatter.excerpt(sequence.toString(),start,end);
     }
+    private boolean currentArchiveRequest(MessageDb source,int token){
+        return !isFinishing()&&!isDestroyed()&&source==db&&token==loadToken;
+    }
     private void chooseMessageAttachment(long messageId){
+        final MessageDb source=db;final int token=loadToken;
         worker.execute(()->{
+            if(token!=loadToken)return;
             MessageDb.Item selected=new MessageDb.Item();selected.id=messageId;
-            Map<Long,List<MessageDb.Attachment>> result=db.attachmentsForMessages(java.util.Collections.singletonList(selected));
+            Map<Long,List<MessageDb.Attachment>> result=source.attachmentsForMessages(java.util.Collections.singletonList(selected));
             List<MessageDb.Attachment> media=result.get(messageId);
             runOnUiThread(()->{
+                if(!currentArchiveRequest(source,token))return;
                 if(media==null||media.isEmpty()){toast("У этого сообщения нет вложений");return;}
                 if(media.size()==1){mediaActions(media.get(0));return;}
                 String[] items=new String[media.size()];
                 for(int i=0;i<media.size();i++)items[i]=mediaLabel(media.get(i).kind)+" · "+(i+1);
                 new FontDialog.Builder(this).setTitle("Выбери вложение")
-                    .setItems(items,(dlg,index)->mediaActions(media.get(index))).show();
+                    .setItems(items,(dlg,index)->{if(currentArchiveRequest(source,token))mediaActions(media.get(index));}).show();
             });
         });
     }
@@ -4121,19 +4145,20 @@ public class MainActivity extends Activity {
         });
     }
     private void showCollectionPicker(){
-        final String archive=activeKey;
+        final String archive=activeKey;final MessageDb source=db;final int token=loadToken;
         worker.execute(()->{
-            List<MessageDb.MediaCollection> names=db.collections();
+            if(token!=loadToken)return;
+            List<MessageDb.MediaCollection> names=source.collections();
             runOnUiThread(()->{
-                if(!archive.equals(activeKey)||isFinishing())return;
+                if(!currentArchiveRequest(source,token))return;
                 if(names.isEmpty()){
                     toast("Коллекций пока нет. Долго нажми на медиа и выбери «Добавить в коллекцию».");return;
                 }
                 String[] choices=new String[names.size()];
                 for(int i=0;i<names.size();i++)choices[i]=names.get(i).name+" · "+names.get(i).count;
                 new FontDialog.Builder(this).setTitle("Мои коллекции")
-                    .setItems(choices,(d,idx)->showCollectionMedia(names.get(idx)))
-                    .setNeutralButton("Управлять",(d,unused)->manageCollections(names))
+                    .setItems(choices,(d,idx)->{if(currentArchiveRequest(source,token))showCollectionMedia(names.get(idx));})
+                    .setNeutralButton("Управлять",(d,unused)->{if(currentArchiveRequest(source,token))manageCollections(names);})
                     .setNegativeButton("Закрыть",null).show();
             });
         });
@@ -4160,11 +4185,12 @@ public class MainActivity extends Activity {
             .setNegativeButton("Отмена",null).show();
     }
     private void showCollectionMedia(MessageDb.MediaCollection collection){
-        final String archive=activeKey;
+        final MessageDb source=db;final int token=loadToken;
         worker.execute(()->{
-            List<MessageDb.Attachment> media=db.collectionMedia(collection.id,200);
+            if(token!=loadToken)return;
+            List<MessageDb.Attachment> media=source.collectionMedia(collection.id,200);
             runOnUiThread(()->{
-                if(!archive.equals(activeKey)||isFinishing())return;
+                if(!currentArchiveRequest(source,token))return;
                 list.removeAllViews();list.setBackgroundColor(BG);
                 TextView header=text("← Назад в медиатеку · "+collection.name,17,FG);
                 header.setPadding(px(12),px(15),px(12),px(15));list.addView(header);
@@ -5140,9 +5166,11 @@ public class MainActivity extends Activity {
         });
     }
     private void participantSettings(){
-       worker.execute(()->{List<String> authors=db.participants();runOnUiThread(()->{
+       final MessageDb source=db;final int token=loadToken;
+       worker.execute(()->{if(token!=loadToken)return;List<String> authors=source.participants();runOnUiThread(()->{
+          if(!currentArchiveRequest(source,token))return;
           if(authors.isEmpty()){toast("Сначала импортируй сообщения");return;}
-          new FontDialog.Builder(this).setTitle("Цвета участников").setItems(authors.toArray(new String[0]),(dlg,which)->pickAuthorColor(authors.get(which))).show();
+          new FontDialog.Builder(this).setTitle("Цвета участников").setItems(authors.toArray(new String[0]),(dlg,which)->{if(currentArchiveRequest(source,token))pickAuthorColor(authors.get(which));}).show();
        });});
     }
     private void pickAuthorColor(String name){

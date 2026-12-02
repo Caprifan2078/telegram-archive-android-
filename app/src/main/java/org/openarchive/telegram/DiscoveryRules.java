@@ -2,7 +2,7 @@ package org.openarchive.telegram;
 import java.util.Locale;
 /** Safe and bounded offline search presentation helpers; no server APIs. */
 final class DiscoveryRules {
-    static final int PER_CHAT_LIMIT=36,GLOBAL_LIMIT=80,MAX_CHATS=25;
+    static final int PER_CHAT_LIMIT=36,GLOBAL_LIMIT=80,MAX_CHATS=25,PREVIEW_CHARS=4096;
     static String likePattern(String raw){
         if(raw==null)throw new IllegalArgumentException("null");
         String s=raw.trim().toLowerCase(Locale.ROOT);
@@ -12,7 +12,12 @@ final class DiscoveryRules {
     static final class Hit {
         final String key,name,author,date,body;
         final long id;
+        final boolean truncated;
         Hit(String key,String name,long id,String author,String date,String body){
+            this(key,name,id,author,date,body,false);
+        }
+        Hit(String key,String name,long id,String author,String date,String body,boolean truncated){
+            this.truncated=truncated;
             if(key==null||!key.matches("[a-zA-Z0-9_-]{1,80}")||id<=0)
                 throw new IllegalArgumentException("invalid source");
             this.key=key;this.name=name==null?"":name;this.id=id;
