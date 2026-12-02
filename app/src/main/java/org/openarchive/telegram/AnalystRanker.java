@@ -2,6 +2,7 @@ package org.openarchive.telegram;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.text.Normalizer;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -24,7 +25,10 @@ final class AnalystRanker {
     static List<String> terms(String question){
         LinkedHashSet<String> out=new LinkedHashSet<>();
         if(question==null)return new ArrayList<>();
-        java.util.regex.Matcher m=WORD.matcher(question.toLowerCase(Locale.ROOT));
+        // Canonical composition before tokenization prevents decomposed й/ё
+        // from being split into unrelated search terms. Keep compatibility
+        // characters unchanged because the existing FTS index stores raw text.
+        java.util.regex.Matcher m=WORD.matcher(Normalizer.normalize(question,Normalizer.Form.NFC).toLowerCase(Locale.ROOT));
         while(m.find()&&out.size()<MAX_TERMS){
             String word=m.group();
             if(word.length()>40||(word.length()<3&&!word.matches("[0-9]+"))||STOP.contains(word))continue;
