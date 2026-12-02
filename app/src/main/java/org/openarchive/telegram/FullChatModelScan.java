@@ -114,16 +114,14 @@ final class FullChatModelScan {
             if(next==null||next.trim().isEmpty())throw new java.io.IOException("Empty inference after bounded retry");
             if(small&&noFacts(next)){report.unverified=true;return "НЕТ";}
             Set<Long> allowed=ids(data),claimed=ids(next);
-            if((claimed.isEmpty()&&!allowed.isEmpty())||!allowed.containsAll(claimed))report.unverified=true;
-            Matcher m=REFERENCE.matcher(next);StringBuffer clean=new StringBuffer();
-            while(m.find())m.appendReplacement(clean,Matcher.quoteReplacement(allowed.contains(Long.parseLong(m.group(1)))?m.group():"[неизвестный источник]"));
-            m.appendTail(clean);
-            String result=clean.toString().trim();
+            boolean invalidSyntax=AnalystPartEvidence.invalidSyntax(next);
+            if(invalidSyntax||(claimed.isEmpty()&&!allowed.isEmpty())||!allowed.containsAll(claimed))report.unverified=true;
+            String result=AnalystPartEvidence.sanitize(next,allowed).trim();
             boolean clipped=result.length()>noteLimit;
             if(clipped){report.unverified=true;result=DeepChatContext.clip(result,noteLimit);}
             // Reuse only complete reference-preserving results from the identical prompt.
             // Citation membership is a structural check, not proof of semantic correctness.
-            if(!retried&&!clipped&&!allowed.isEmpty()&&allowed.equals(claimed))memo.put(prompt,result);
+            if(!retried&&!clipped&&!invalidSyntax&&!allowed.isEmpty()&&allowed.equals(claimed))memo.put(prompt,result);
             return result;
         }
         static String recoveryPrompt(String original){
