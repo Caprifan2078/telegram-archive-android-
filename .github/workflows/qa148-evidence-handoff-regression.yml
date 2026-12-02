@@ -1,7 +1,7 @@
 name: QA148 evidence handoff regression
 on:
   push:
-    branches: [qa/qa148-evidence-handoff-20261202]
+    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202]
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,6 +41,21 @@ jobs:
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: JVM regression and compile APK
         run: gradle --no-daemon --max-workers=2 testProtectedArchiveQaUnitTest assembleProtectedArchiveQa -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true
+      - name: Verify QA APK and record checksum
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          sha256sum "$apk" > qa-apk.sha256
+      - name: Preserve compiled QA APK (not a device-certified release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa149-compiled-apk
+          retention-days: 7
+          path: |
+            app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
+            qa-apk.sha256
+          if-no-files-found: error
       - name: Preserve test results
         if: always()
         uses: actions/upload-artifact@v4

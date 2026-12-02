@@ -19,7 +19,12 @@ final class AnalystFollowup {
         if(budget<8)throw new IllegalArgumentException("Invalid question budget");
         String q=question==null?"":question;
         if(q.length()<=budget)return q;
-        int split=q.lastIndexOf('\n');
+        // Ignore trailing whitespace before choosing the last nonempty line.
+        int end=q.length();
+        while(end>0&&(Character.isWhitespace(q.charAt(end-1))||Character.isSpaceChar(q.charAt(end-1))))end--;
+        q=q.substring(0,end);
+        if(q.length()<=budget)return q;
+        int split=Math.max(q.lastIndexOf('\n'),q.lastIndexOf('\r'));
         if(split<0)return DeepChatContext.clip(q,budget-1);
         String topic=q.substring(0,split).trim(),last=q.substring(split+1).trim();
         if(last.length()>=budget-5)return DeepChatContext.clip(last,budget-1);

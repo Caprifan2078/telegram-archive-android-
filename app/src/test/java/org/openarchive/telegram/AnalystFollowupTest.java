@@ -20,6 +20,28 @@ public final class AnalystFollowupTest {
         assertTrue(compact.length()<=180);assertTrue(compact.endsWith(last));assertTrue(compact.contains("…"));
         assertEquals("Короткая тема\n"+last,AnalystFollowup.compactQuestion("Короткая тема\n"+last));
     }
+    @Test public void trailingBlankLinesDoNotEraseClarification(){
+        String tail="Кто первым предложил встречу?";
+        String topic=String.join("",java.util.Collections.nCopies(250,"а"));
+        assertTrue(AnalystFollowup.compactQuestion(topic+"\n"+tail+"\n\n").endsWith(tail));
+        assertTrue(AnalystFollowup.compactQuestion(topic+"\r\n"+tail+"\r\n  ").endsWith(tail));
+        assertTrue(AnalystFollowup.compactQuestion(topic+"\n"+tail+"\n\u00a0").endsWith(tail));
+        assertTrue(AnalystFollowup.compactQuestion(topic+"\r"+tail+"\r").endsWith(tail));
+        java.util.Random r=new java.util.Random(149);
+        for(int i=0;i<2000;i++){
+            int budget=40+r.nextInt(141);
+            String question=String.join("",java.util.Collections.nCopies(100+r.nextInt(30),"😀"))+"\n"+tail+String.join("",java.util.Collections.nCopies(1+r.nextInt(6),"\n"));
+            String result=AnalystFollowup.compactQuestion(question,budget);
+            assertTrue(result.length()<=budget);
+            assertTrue(result.endsWith(tail));
+            for(int j=0;j<result.length();j++){
+                char ch=result.charAt(j);
+                if(Character.isHighSurrogate(ch)){
+                    assertTrue(j+1<result.length()&&Character.isLowSurrogate(result.charAt(++j)));
+                }else assertFalse(Character.isLowSurrogate(ch));
+            }
+        }
+    }
     @Test public void singleTermFallbackPreservesDictionaryVariants(){
         OfflineSynonymSearch.Plan p=OfflineSynonymSearch.make("laptop",true,false);
         assertTrue(p.singleTermQueries().contains("body:ноутбук*"));
