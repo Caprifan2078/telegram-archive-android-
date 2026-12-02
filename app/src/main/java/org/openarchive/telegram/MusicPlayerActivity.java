@@ -66,7 +66,7 @@ public final class MusicPlayerActivity extends Activity {
                 refreshPlayback();
             }catch(Exception ignored){}
         }
-        if(!isFinishing()&&!isDestroyed()&&foreground)ui.postDelayed(this,400);
+
     }};
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private static String time(int ms){int s=Math.max(0,ms)/1000;return String.format(Locale.ROOT,"%d:%02d",s/60,s%60);}
@@ -287,6 +287,7 @@ public final class MusicPlayerActivity extends Activity {
                 }catch(Exception e){feedback("Ошибка запуска аудио. Проверь формат файла.");}
                 refreshPlayback();
             });
+            mp.setOnSeekCompleteListener(p->{if(p==player&&request==serial&&foreground)ticker.run();});
             mp.setOnCompletionListener(p->{if(p!=player||request!=serial)return;
                 if(queue!=null&&queue.adjacent(position,true)>=0)openTrack(queue.adjacent(position,true));
                 else {refreshPlayback();feedback("Конец очереди");}
@@ -299,7 +300,7 @@ public final class MusicPlayerActivity extends Activity {
         }catch(Exception e){releasePlayer();feedback("Файл не поддерживается или недоступен. Оригинал сохранён.");}
     }
     private void releasePlayer(){
-        clearPrepareTimeout();prepared=false;
+        ui.removeCallbacks(ticker);clearPrepareTimeout();prepared=false;
         if(seek!=null)seek.setEnabled(false);
         if(player!=null){MediaPlayer old=player;player=null;try{old.reset();}catch(Exception ignored){}
             try{old.release();}catch(Exception ignored){}}
@@ -347,11 +348,20 @@ public final class MusicPlayerActivity extends Activity {
         if(previous!=null)previous.setEnabled(queue!=null&&position>0);
         if(next!=null)next.setEnabled(queue!=null&&position<queue.tracks.size()-1);
     }
-    private void refreshPlayback(){if(toggle!=null&&player!=null&&prepared){
-        try{toggle.setText(player.isPlaying()?"Ⅱ":"▶");}catch(Exception ignored){toggle.setText("▶");}
-    }}
+    private void refreshPlayback(){
+        // No periodic UI work while paused, buffering, or in the background.
+        ui.removeCallbacks(ticker);
+        if(toggle!=null&&player!=null&&prepared){
+            try{
+                boolean playing=player.isPlaying();
+                String label=playing?"Ⅱ":"▶";
+                if(!label.contentEquals(toggle.getText()))toggle.setText(label);
+                if(playing&&foreground&&!isFinishing()&&!isDestroyed())ui.postDelayed(ticker,400);
+            }catch(Exception ignored){toggle.setText("▶");}
+        }
+    }
     @Override protected void onSaveInstanceState(Bundle b){b.putFloat("speed",speed);super.onSaveInstanceState(b);}
-    @Override protected void onResume(){super.onResume();foreground=true;ui.removeCallbacks(ticker);ui.post(ticker);}
+    @Override protected void onResume(){super.onResume();foreground=true;refreshPlayback();}
     @Override protected void onPause(){
         foreground=false;ui.removeCallbacks(ticker);
         if(player!=null&&prepared)try{player.pause();refreshPlayback();}catch(Exception ignored){}
