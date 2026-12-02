@@ -4,6 +4,7 @@ import java.util.Locale;
 /** Explicit small prefetch budget: images only, never videos/voice or unbounded jobs. */
 final class MediaPrefetchPolicy {
     static final int MAX_NEXT_PAGE_PREVIEWS=2;
+    static boolean allowed(boolean batterySaver,int performanceMode){return !batterySaver&&performanceMode!=2;}
     static boolean eligible(String kind,String path){
         if(path==null||path.isEmpty()||kind==null)return false;
         String normalized=path.toLowerCase(Locale.ROOT).split("[?#]",2)[0];
