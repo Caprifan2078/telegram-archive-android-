@@ -25,6 +25,26 @@ public class AnalystEvidenceHandoffTest {
         assertTrue(result.contains("Чат А [#42]"));assertTrue(result.contains("Чат Б [#42]"));
         assertFalse(result.contains("[#999]"));assertFalse(result.contains("[#777]"));assertFalse(result.contains("hidden"));assertFalse(result.contains("a |"));
     }
+    @Test public void longClarificationAndPacketNumbering(){
+        char[] prefix=new char[330];Arrays.fill(prefix,'т');
+        String question=new String(prefix)+" КТО ПЕРВЫМ ОТВЕТИЛ?";
+        char[] author=new char[90],date=new char[60],body=new char[320];
+        Arrays.fill(author,'а');Arrays.fill(date,'д');Arrays.fill(body,'я');
+        List<DeepChatContext.Source> rows=new ArrayList<>();
+        for(int i=1;i<=128;i++)rows.add(new DeepChatContext.Source(i,new String(author),new String(date),new String(body)));
+        rows.add(rows.get(0));
+        for(int budget:new int[]{1200,3000}){
+            List<String> packets=AnalystEvidenceHandoff.pack(question,rows,Collections.emptyMap(),false,budget);
+            for(int i=0;i<packets.size();i++){
+                String packet=packets.get(i);
+                assertTrue(packet.startsWith("Блок "+(i+1)+"/"+packets.size()+"\n"));
+                assertTrue(packet.length()<=budget);
+                assertTrue(packet.contains(question));
+            }
+            String joined=String.join("",packets);
+            for(int i=1;i<=128;i++)assertEquals(1,joined.split(java.util.regex.Pattern.quote("[#"+i+"]"),-1).length-1);
+        }
+    }
     @Test public void emptySourcesAndInvalidBudget(){
         assertTrue(AnalystEvidenceHandoff.pack("q",Collections.emptyList(),Collections.emptyMap(),false,1200).isEmpty());
         try{AnalystEvidenceHandoff.pack("q",Collections.emptyList(),Collections.emptyMap(),false,100);fail();}catch(IllegalArgumentException expected){}
