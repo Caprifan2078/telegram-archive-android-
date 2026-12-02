@@ -1044,8 +1044,9 @@ public class MainActivity extends Activity {
         Window w=dialog.getWindow();
         if(w!=null)styleDrawerWindow(w,themeIndex==2);
         androidx.core.view.ViewCompat.requestApplyInsets(overlay);
-        pane.setTranslationX(-width);pane.animate().translationX(0).setDuration(motionDuration(260))
-            .setInterpolator(new DecelerateInterpolator()).start();
+        int duration=motionDuration(260);
+        if(duration>0){pane.setTranslationX(-width);pane.animate().translationX(0).setDuration(duration)
+            .setInterpolator(new DecelerateInterpolator()).start();}else pane.setTranslationX(0f);
     }
     /** A true edge-to-edge drawer, with system-bar icon contrast matching the theme. */
     static void styleDrawerWindow(Window window,boolean lightSystemBars){
@@ -1078,10 +1079,14 @@ public class MainActivity extends Activity {
         window.setLayout(-1,-1);
     }
     private void closeDrawer(Dialog dialog,View pane,Runnable next){
-        if(!dialog.isShowing())return;
+        if(!dialog.isShowing()||Boolean.TRUE.equals(pane.getTag()))return;
+        pane.setTag(Boolean.TRUE);
         pane.animate().cancel();
-        pane.animate().translationX(-pane.getWidth()).alpha(.85f).setDuration(motionDuration(210))
-            .withEndAction(()->{dialog.dismiss();if(next!=null)next.run();}).start();
+        Runnable finish=()->{if(!dialog.isShowing())return;dialog.dismiss();if(next!=null&&!isFinishing()&&!isDestroyed())next.run();};
+        int duration=motionDuration(210);
+        if(duration==0){finish.run();return;}
+        pane.animate().translationX(-pane.getWidth()).alpha(.85f).setDuration(duration)
+            .setInterpolator(new DecelerateInterpolator()).withEndAction(finish).start();
     }
     private void sideMenuSection(LinearLayout parent,String name,boolean opened,
                                  java.util.function.Consumer<LinearLayout> populate){
@@ -1097,17 +1102,21 @@ public class MainActivity extends Activity {
         title.setOnClickListener(v->{boolean expand=contents.getVisibility()!=View.VISIBLE;
             title.setText((expand?"⌄  ":"›  ")+name);
             title.setContentDescription((expand?"Свернуть ":"Развернуть ")+name);
+            contents.animate().cancel();
             contents.setVisibility(expand?View.VISIBLE:View.GONE);
+            contents.setAlpha(1f);
             if(expand){
-                contents.setAlpha(0f);contents.animate().alpha(1f)
-                    .setDuration(motionDuration(170)).start();
+                int duration=motionDuration(170);
+                if(duration>0){contents.setAlpha(0f);contents.animate().alpha(1f)
+                    .setDuration(duration).setInterpolator(new DecelerateInterpolator()).start();}
                 // A section expanded near the bottom must reveal its actions;
                 // otherwise users can tap a heading and see no visible change.
                 group.post(()->{
                     if(contents.getVisibility()!=View.VISIBLE)return;
                     if(parent.getParent() instanceof ScrollView){
                         ScrollView menu=(ScrollView)parent.getParent();
-                        menu.smoothScrollTo(0,Math.max(0,group.getTop()-px(12)));
+                        int y=Math.max(0,group.getTop()-px(12));
+                        if(duration>0)menu.smoothScrollTo(0,y);else menu.scrollTo(0,y);
                     }
                 });
             }
@@ -7547,8 +7556,11 @@ public class MainActivity extends Activity {
         final Runnable hideControls=()->{
             if(!dialog.isShowing()||!video.isPlaying()||!visible[0])return;
             visible[0]=false;
-            header.animate().alpha(0f).setDuration(motionDuration(260)).withEndAction(()->header.setVisibility(View.GONE)).start();
-            bottom.animate().alpha(0f).setDuration(motionDuration(260)).withEndAction(()->bottom.setVisibility(View.GONE)).start();
+            header.animate().cancel();bottom.animate().cancel();
+            int duration=motionDuration(260);
+            if(duration==0){header.setVisibility(View.GONE);bottom.setVisibility(View.GONE);return;}
+            header.animate().alpha(0f).setDuration(duration).withEndAction(()->{if(!visible[0]&&dialog.isShowing())header.setVisibility(View.GONE);}).start();
+            bottom.animate().alpha(0f).setDuration(duration).withEndAction(()->{if(!visible[0]&&dialog.isShowing())bottom.setVisibility(View.GONE);}).start();
         };
         autoHide[0]=hideControls;
         video.setOnClickListener(v->{
@@ -7557,8 +7569,9 @@ public class MainActivity extends Activity {
             }else{
                 visible[0]=true;header.animate().cancel();bottom.animate().cancel();
                 header.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);
-                header.animate().alpha(1f).setDuration(motionDuration(200)).start();
-                bottom.animate().alpha(1f).setDuration(motionDuration(200)).start();
+                int duration=motionDuration(200);
+                if(duration==0){header.setAlpha(1f);bottom.setAlpha(1f);}
+                else{header.animate().alpha(1f).setDuration(duration).start();bottom.animate().alpha(1f).setDuration(duration).start();}
                 handler.postDelayed(hideControls,4500);
             }
         });
