@@ -1,0 +1,39 @@
+package org.openarchive.telegram;
+import java.nio.*;
+import java.util.*;
+
+public final class AnalystRankerHostCheck {
+    private static void check(boolean ok,String name){if(!ok)throw new AssertionError(name);System.out.println("PASS "+name);}
+    private static byte[] blob(int... ints){ByteBuffer b=ByteBuffer.allocate(ints.length*4).order(ByteOrder.nativeOrder());for(int i:ints)b.putInt(i);return b.array();}
+    private static byte[] hex(String s){byte[] b=new byte[s.length()/2];for(int i=0;i<b.length;i++)b[i]=(byte)Integer.parseInt(s.substring(i*2,i*2+2),16);return b;}
+    public static void main(String[] args){
+        if(args.length>0&&args[0].equals("query")){System.out.println(AnalystRanker.query(args[1]));return;}
+        if(args.length>0&&args[0].equals("rank")){
+            AnalystRanker.Top top=new AnalystRanker.Top();
+            Scanner sc=new Scanner(System.in);
+            while(sc.hasNextLine()){String[] row=sc.nextLine().split("\\t");top.add(Long.parseLong(row[0]),AnalystRanker.score(hex(row[1]),1));}
+            for(long id:top.ids())System.out.println(id);
+            return;
+        }
+        check(AnalystRanker.root("наташи").equals("наташ"),"Russian case form");
+        check(AnalystRanker.root("каратаева").equals("каратаев"),"surname case");
+        check(AnalystRanker.root("каратаев").equals("каратаев"),"surname preserved");
+        check(AnalystRanker.root("дуб").equals("дуб"),"short word preserved");
+        check(AnalystRanker.query("Кто такой Раскольников?").equals("body:раскольников*"),"question filler removed");
+        check(AnalystRanker.query("Во сколько в 17 часов?").contains("body:17"),"numeric anchor");
+        check(AnalystRanker.query("ёлка").contains("body:елка*"),"Cyrillic spelling");
+        check(AnalystRanker.query("foo \" ) OR *").equals("body:foo"),"FTS syntax constrained");
+        check(AnalystRanker.query("Кто такой?").isEmpty(),"empty query");
+        check(AnalystRanker.score(new byte[8],1)==0,"malformed blob");
+        // p=1,c=3,n=100, average sizes, current sizes, x triples by column
+        double rare=AnalystRanker.score(blob(1,3,100,1,10,1,1,10,1,0,0,0,1,2,2,0,0,0),1);
+        double common=AnalystRanker.score(blob(1,3,100,1,10,1,1,10,1,0,0,0,1,90,90,0,0,0),1);
+        double shorter=AnalystRanker.score(blob(1,3,100,1,10,1,1,3,1,0,0,0,1,2,2,0,0,0),1);
+        check(rare>common&&common>0,"rare word higher IDF");
+        check(shorter>rare,"length normalization");
+        AnalystRanker.Top top=new AnalystRanker.Top();
+        for(int i=100;i>=1;i--)top.add(i,1);
+        top.add(1,1);top.add(200,2);top.add(300,Double.NaN);
+        check(top.ids().equals(Arrays.asList(200L,1L,2L,3L,4L,5L)),"bounded top six, stable ties, no duplicate");
+    }
+}

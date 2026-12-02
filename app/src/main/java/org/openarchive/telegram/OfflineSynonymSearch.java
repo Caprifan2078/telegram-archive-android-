@@ -275,6 +275,9 @@ final class OfflineSynonymSearch {
     /** Long natural-language analyst questions: bounded independent keyword plans.
      * Normal interactive search limits remain unchanged. */
     static List<Plan> analystPlans(String question){
+        // A definition question is about its subject, not the filler "такой".
+        // Restrict this rewrite to the analyst; interactive exact search is unchanged.
+        if(question!=null)question=question.trim().replaceFirst("(?iu)^(?:кто|что)\\s+(?:такой|такая|такое|такие)\\s+","");
         List<Plan> result=new ArrayList<>();
         try{result.add(make(question,true,false));return result;}catch(IllegalArgumentException ignored){}
         if(question==null)return result;
