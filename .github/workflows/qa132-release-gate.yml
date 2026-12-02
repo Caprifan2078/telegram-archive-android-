@@ -1,7 +1,7 @@
-name: QA150 query-focused evidence compression
+name: QA151 focused block dialogue
 on:
   push:
-    branches: [qa/qa150-query-focused-evidence-20261202]
+    branches: [qa/qa151-focused-block-dialogue-20261202]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +28,11 @@ jobs:
         run: |
           set -o pipefail
           python3 qa/host_tests/benchmark_author_index.py | tee author-index-benchmark.txt
+      - name: Verify focused block answer orchestration
+        run: |
+          mkdir -p /tmp/block-answer
+          javac -encoding UTF-8 -d /tmp/block-answer app/src/main/java/org/openarchive/telegram/AnalystBlockAnswer.java qa/host_tests/BlockAnswerHostCheck.java
+          java -cp /tmp/block-answer org.openarchive.telegram.BlockAnswerHostCheck
       - name: Verify query-focused excerpt selection
         run: |
           mkdir -p /tmp/evidence-window
@@ -73,15 +78,15 @@ jobs:
           disk-size: 8192M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceCorpusRegressionTest,org.openarchive.telegram.AnalystRankedRetrievalTest,org.openarchive.telegram.AuthorIndexMigrationTest,org.openarchive.telegram.SchemaCollisionMigrationTest,org.openarchive.telegram.MediaUpgradeRegressionTest,org.openarchive.telegram.AnalystFtsEdgeQueryTest,org.openarchive.telegram.AnalystEvidenceWindowTest; result=$?; adb logcat -d -s TG_ARCHIVE_BENCH:I NovelRankAB:I '*:S' > novel-android-log.txt; cat novel-android-log.txt; exit "$result"
-      - name: Verify all eleven instrumentation cases executed
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceCorpusRegressionTest,org.openarchive.telegram.AnalystRankedRetrievalTest,org.openarchive.telegram.AuthorIndexMigrationTest,org.openarchive.telegram.SchemaCollisionMigrationTest,org.openarchive.telegram.MediaUpgradeRegressionTest,org.openarchive.telegram.AnalystFtsEdgeQueryTest,org.openarchive.telegram.AnalystEvidenceWindowTest,org.openarchive.telegram.AnalystBlockDialogueTest; result=$?; adb logcat -d -s TG_ARCHIVE_BENCH:I NovelRankAB:I '*:S' > novel-android-log.txt; cat novel-android-log.txt; exit "$result"
+      - name: Verify all twelve instrumentation cases executed
         run: |
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           cases=[]
           for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
-              cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname") in ("org.openarchive.telegram.WarAndPeaceCorpusRegressionTest","org.openarchive.telegram.AnalystRankedRetrievalTest","org.openarchive.telegram.AuthorIndexMigrationTest","org.openarchive.telegram.SchemaCollisionMigrationTest","org.openarchive.telegram.MediaUpgradeRegressionTest","org.openarchive.telegram.AnalystFtsEdgeQueryTest","org.openarchive.telegram.AnalystEvidenceWindowTest")]
-          assert len(cases)==11, len(cases)
+              cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname") in ("org.openarchive.telegram.WarAndPeaceCorpusRegressionTest","org.openarchive.telegram.AnalystRankedRetrievalTest","org.openarchive.telegram.AuthorIndexMigrationTest","org.openarchive.telegram.SchemaCollisionMigrationTest","org.openarchive.telegram.MediaUpgradeRegressionTest","org.openarchive.telegram.AnalystFtsEdgeQueryTest","org.openarchive.telegram.AnalystEvidenceWindowTest","org.openarchive.telegram.AnalystBlockDialogueTest")]
+          assert len(cases)==12, len(cases)
           assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
           assert "recall12 baseline=" in pathlib.Path("novel-android-log.txt").read_text()
           PY
@@ -89,7 +94,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: focused-evidence-android-qa150
+          name: focused-blocks-android-qa151
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
