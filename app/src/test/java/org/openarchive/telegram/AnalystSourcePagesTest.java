@@ -56,4 +56,13 @@ public final class AnalystSourcePagesTest {
         assertEquals(Collections.emptyList(),AnalystSourcePages.filter(rows,"#12 #123",false,Collections.emptySet(),Long::longValue,x->{throw new AssertionError("Conflicting IDs");}));
         assertEquals(rows,AnalystSourcePages.filter(rows,"",false,Collections.emptySet(),Long::longValue,x->{throw new AssertionError("Empty query");}));
     }
+
+    @Test public void russianUnicodeAndCanonicalIdsFindSameSources(){
+        List<Long> rows=Arrays.asList(12L,123L);
+        java.util.function.Function<Long,String> texts=id->id==12L?"Ёлка\n\u00a0встреча":"Другое";
+        assertEquals(Arrays.asList(12L),AnalystSourcePages.filter(rows,"елка встреча",false,Collections.emptySet(),Long::longValue,texts));
+        assertEquals(Arrays.asList(12L),AnalystSourcePages.filter(rows,"[#00012] #12",false,Collections.emptySet(),Long::longValue,texts));
+        assertEquals(Collections.emptyList(),AnalystSourcePages.filter(rows,"#999999999999999999999999999",false,Collections.emptySet(),Long::longValue,texts));
+        assertEquals(Collections.emptyList(),AnalystSourcePages.filter(rows,"#12]",false,Collections.emptySet(),Long::longValue,texts));
+    }
 }
