@@ -57,7 +57,7 @@ public final class DeepAnalystActivity extends Activity {
     private ScrollView pageScroll;
     private TextView status;
     private EditText question;
-    private Button install,ask,remove,download,scan,stop,full,modelCheck;
+    private Button install,ask,remove,download,scan,stop,full,modelCheck,askBlocks;
     private final AtomicBoolean taskCancel=new AtomicBoolean();
     private ViewerPalette palette;
     private boolean busy;
@@ -155,6 +155,8 @@ public final class DeepAnalystActivity extends Activity {
         backgroundAction=button("Работать в фоне  ›");panel.addView(backgroundAction);
         panel.addView(status);panel.addView(archiveScope);
         ask=button("Спросить");ViewerUi.styleButton(ask,palette.chip,palette.accent,palette.light);panel.addView(ask);
+        askBlocks=button("Спросить по блокам · до 12 источников");panel.addView(askBlocks);
+        askBlocks.setOnClickListener(v->analyze(true));
         Button presets=button(relationships?"80 вопросов об отношениях  ›":"Идеи вопросов  ›");panel.addView(presets);
         presets.setOnClickListener(v->showQuestionLibrary());
         evidenceOnly=button("Найти источники без ИИ");panel.addView(evidenceOnly);
@@ -374,6 +376,11 @@ public final class DeepAnalystActivity extends Activity {
         boolean exact=factualQuestion();
         ask.setText(exact?"Ответить по фактам":!autoUnavailable()&&runtimeAvailable()&&AnalystModelCatalog.installed(model,selectedModel)?"Спросить ИИ":"Найти источники");
         ask.setEnabled(!busy&&!question.getText().toString().trim().isEmpty());
+        if(askBlocks!=null){
+            boolean show=compareArchive==null&&!exact&&!autoUnavailable()&&runtimeAvailable()&&AnalystModelCatalog.installed(model,selectedModel);
+            askBlocks.setVisibility(show?android.view.View.VISIBLE:android.view.View.GONE);
+            askBlocks.setEnabled(show&&!busy&&!AnalystBackgroundService.running()&&!question.getText().toString().trim().isEmpty());
+        }
         if(evidenceOnly!=null){boolean show=!exact&&runtimeAvailable()&&AnalystModelCatalog.installed(model,selectedModel);
             evidenceOnly.setVisibility(show?android.view.View.VISIBLE:android.view.View.GONE);
             evidenceOnly.setEnabled(show&&!busy&&!question.getText().toString().trim().isEmpty());}
@@ -403,7 +410,7 @@ public final class DeepAnalystActivity extends Activity {
                 status.setText(taskCancel.get()?"Операция отменена.":"Не удалось прочитать переписку.");});}
         });
     }
-    private void busy(String message){taskCancel.set(false);busy=true;question.setEnabled(false);modelSelector.setEnabled(false);install.setEnabled(false);remove.setEnabled(false);ask.setEnabled(false);if(evidenceOnly!=null)evidenceOnly.setEnabled(false);download.setEnabled(false);scan.setEnabled(false);full.setEnabled(false);modelCheck.setEnabled(false);stop.setEnabled(true);stop.setVisibility(android.view.View.VISIBLE);status.setText(message);}
+    private void busy(String message){taskCancel.set(false);busy=true;question.setEnabled(false);modelSelector.setEnabled(false);install.setEnabled(false);remove.setEnabled(false);ask.setEnabled(false);if(askBlocks!=null)askBlocks.setEnabled(false);if(evidenceOnly!=null)evidenceOnly.setEnabled(false);download.setEnabled(false);scan.setEnabled(false);full.setEnabled(false);modelCheck.setEnabled(false);stop.setEnabled(true);stop.setVisibility(android.view.View.VISIBLE);status.setText(message);}
     private void downloadModel(AnalystModelCatalog.Model spec){
         if(busy||selectedModel>=AnalystModelCatalog.CUSTOM||spec!=AnalystModelCatalog.MODELS[selectedModel])return;
         startBackground(AnalystBackgroundService.DOWNLOAD,"");
@@ -463,7 +470,7 @@ public final class DeepAnalystActivity extends Activity {
         if(known&&backgroundProgress.getProgress()!=j.percent)
             backgroundProgress.setProgress(Math.min(100,j.percent),ViewerUi.motionDuration(this,160)>0);
         if(running){
-            if(!busy){modelSelector.setEnabled(false);download.setEnabled(false);install.setEnabled(false);remove.setEnabled(false);ask.setEnabled(false);evidenceOnly.setEnabled(false);scan.setEnabled(false);full.setEnabled(false);modelCheck.setEnabled(false);}
+            if(!busy){modelSelector.setEnabled(false);download.setEnabled(false);install.setEnabled(false);remove.setEnabled(false);ask.setEnabled(false);if(askBlocks!=null)askBlocks.setEnabled(false);evidenceOnly.setEnabled(false);scan.setEnabled(false);full.setEnabled(false);modelCheck.setEnabled(false);}
             return AnalystWorkPhase.pollAgain(true,false,false);
         }
         if(displayedJob==j)return false;
@@ -1044,9 +1051,11 @@ public final class DeepAnalystActivity extends Activity {
             });}
         });
     }
-    private void analyze(){
+    private void analyze(){analyze(false);}
+    private void analyze(boolean requestBlocks){
         String q=question.getText().toString().trim();if(q.isEmpty()||busy||AnalystBackgroundService.running())return;
         if(factualQuestion()){analyzeFacts(q);return;}
+        final boolean blockMode=requestBlocks&&compareArchive==null;
         applyAutomatic(false);refresh();
         if(autoUnavailable()){findEvidence(q);return;}
         if(!runtimeAvailable()||!AnalystModelCatalog.installed(model,selectedModel)){findEvidence(q);return;}
@@ -1061,7 +1070,7 @@ public final class DeepAnalystActivity extends Activity {
         busy("Подбираю сообщения, затем запускаю модель…");results.removeAllViews();
         submitModelTask(()->{
             try{
-                java.util.List<String> parts=AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel))&&compareArchive==null?
+                java.util.List<String> parts=!blockMode&&AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel))&&compareArchive==null?
                     AnalystQuestionParts.split(q):java.util.Collections.singletonList(q);
                 java.io.File selectedDatabase=getDatabasePath(DeepChatContext.dbName(archive));
                 DeepChatContext first=DeepChatContext.read(selectedDatabase,parts.get(0),taskCancel);
@@ -1093,7 +1102,16 @@ public final class DeepAnalystActivity extends Activity {
                 final java.util.List<DeepChatContext.Source> sentSources=new java.util.ArrayList<>();
                 final java.util.Set<Long> cited;
                 final boolean unknown;
-                if(parts.size()>1){
+                if(blockMode){
+                    java.util.List<String> prompts=context.blockPrompts(q);
+                    java.lang.reflect.Method generate=runtime.getMethod("generate",String.class,String.class,AtomicBoolean.class);
+                    AnalystBlockAnswer.Result blockResult=AnalystBlockAnswer.run(prompts,taskCancel,
+                        p->(String)generate.invoke(null,model.getAbsolutePath(),p,taskCancel),
+                        (done,total)->runOnUiThread(()->{if(!stopped.get()&&busy&&!taskCancel.get())status.setText("Готово блоков: "+done+" из "+total);}));
+                    response=blockResult.answer();
+                    cited=blockResult.cited;unknown=blockResult.unknown;missingPart=blockResult.incomplete;
+                    for(DeepChatContext.Source src:context.sources)if(blockResult.sent.contains(src.id))sentSources.add(src);
+                }else if(parts.size()>1){
                     AnalystPartEvidence evidence=new AnalystPartEvidence();
                     java.util.LinkedHashMap<Long,DeepChatContext.Source> sentById=new java.util.LinkedHashMap<>();
                     StringBuilder joined=new StringBuilder();
@@ -1139,18 +1157,19 @@ public final class DeepAnalystActivity extends Activity {
                     boolean unsupported=answer.isEmpty()||cited.isEmpty()||unknown||missingSide||incomplete;
                     results.addView(text(unsupported?"Ответ требует проверки":"Ответ модели · сверены номера цитат",18));revealResults();
                     if(answer.isEmpty())results.addView(text("Модель не вернула итоговый текст. Ниже доступны найденные источники.",14));
-                    if(incomplete)results.addView(text("Не все части запроса получили ссылки на источники.",14));
+                    if(incomplete)results.addView(text(blockMode?"Не все блоки получили ответы со ссылками.":"Не все части запроса получили ссылки на источники.",14));
+                    if(blockMode)results.addView(text("Конспекты независимых блоков: не полный проход и не смысловая проверка фактов. Можно выделить и скопировать текст.",13));
                     if(missingSide)results.addView(text("Нет ссылок на обе переписки. Сравнение не подтверждено.",14));
                     if(unknown)results.addView(text("Ответ содержит неизвестные номера источников.",14));
                     if(!answer.isEmpty()&&cited.isEmpty())results.addView(text("Ответ не ссылается на конкретные сообщения.",14));
                     if(!unsupported)results.addView(text("Номера существуют в выборке; это не проверка смысла или истинности вывода.",13));
                     if(AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel)))results.addView(text("Экспериментальная модель: может ошибаться в авторстве, даже если номер цитаты существует.",14));
-                    if(AnalystModelCatalog.shortContext(selectedModel))results.addView(text("Быстрый режим: до 4 цитат; для подробного анализа выберите Gemma, если хватает памяти. Ответы Qwen могут ошибаться в определении автора.",13));
+                    if(!blockMode&&AnalystModelCatalog.shortContext(selectedModel))results.addView(text("Быстрый режим: до 4 цитат; для подробного анализа выберите Gemma, если хватает памяти. Ответы Qwen могут ошибаться в определении автора.",13));
                     if(!answer.isEmpty()){
                         TextView responseText=text(DeepChatContext.clip(answer,16000),15);
                         responseText.setTextIsSelectable(true);results.addView(responseText);
                     }
-                    String method=parts.size()>1?"Независимый поиск для каждой части вопроса":context.method;
+                    String method=blockMode?"Краткие конспекты до трёх блоков":parts.size()>1?"Независимый поиск для каждой части вопроса":context.method;
                     results.addView(text(method+" · "+sentSources.size()+" выдержек из "+context.total+" сообщений",13));
                     appendSourcePreview(sentSources,cited,dual==null?java.util.Collections.emptyMap():dual.links,true);
                     if(!sentSources.isEmpty()&&!answer.isEmpty())appendFollowup(archive,compareArchive,q);
