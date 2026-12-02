@@ -1,7 +1,7 @@
 name: QA148 evidence handoff regression
 on:
   push:
-    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203, qa/qa153-unicode-navigation-20261203, qa/qa154-dual-context-20261203]
+    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203, qa/qa153-unicode-navigation-20261203, qa/qa154-dual-context-20261203, qa/qa155-original-source-search-20261203]
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,7 +41,9 @@ jobs:
             qa/host_tests/NavigationHostCheck.java \
             app/src/main/java/org/openarchive/telegram/AnalystRanker.java \
             qa/host_tests/AnalystRankerHostCheck.java \
-            qa/host_tests/RankUnicodeHostCheck.java
+            qa/host_tests/RankUnicodeHostCheck.java \
+            app/src/main/java/org/openarchive/telegram/AnalystSourcePages.java \
+            qa/host_tests/DualSourceSearchHostCheck.java
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystPartEvidenceHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.TruncatedCitationHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.FinalAnswerHostCheck
@@ -51,6 +53,7 @@ jobs:
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.NavigationHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystRankerHostCheck
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.RankUnicodeHostCheck
+          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.DualSourceSearchHostCheck
           python3 qa/host_tests/test_ranked_retrieval.py "$RUNNER_TEMP/qa154-rank"
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -68,7 +71,7 @@ jobs:
       - name: Preserve compiled QA APK (not a device-certified release)
         uses: actions/upload-artifact@v4
         with:
-          name: qa154-compiled-apk
+          name: qa155-compiled-apk
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -128,7 +131,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa154-device-api${{ matrix.api }}
+          name: qa155-device-api${{ matrix.api }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
