@@ -227,15 +227,16 @@ final class ChatQuestionAnalyst {
                 else capped=true;
                 return;
             }
-            ChatTrends.Moment stamp=ChatTrends.parse(date);
-            if(query.kind==Kind.DAY||query.kind==Kind.DATE_RANGE){
-                if(stamp==null){unknownDate++;return;}
-                if(stamp.day.isBefore(query.day)||stamp.day.isAfter(query.endDay))return;
-            }
+            // Avoid parsing timestamps for messages irrelevant to the literal question.
             if(query.kind==Kind.TOPIC||query.kind==Kind.FIRST_TOPIC||query.kind==Kind.LAST_TOPIC){
                 long n=AnalystLiteralSearch.count(body,query.phrase);
                 if(n==0)return;
                 occurrences+=n;
+            }
+            ChatTrends.Moment stamp=ChatTrends.parse(date);
+            if(query.kind==Kind.DAY||query.kind==Kind.DATE_RANGE){
+                if(stamp==null){unknownDate++;return;}
+                if(stamp.day.isBefore(query.day)||stamp.day.isAfter(query.endDay))return;
             }
             matched++;
             if(stamp==null)unknownDate++;
