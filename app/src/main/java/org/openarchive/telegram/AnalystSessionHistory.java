@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** Ephemeral, archive-scoped result workspace. Never feeds generated answers into
  * future prompts. UI-thread owned, bounded, and not persisted or copied to disk. */
@@ -16,10 +17,26 @@ final class AnalystSessionHistory {
         final List<DeepChatContext.Source> sources;
         final Map<Long,DualAnalystContext.Link> links;
         final boolean modelAnswer;
+        final int inputSourceCount, missingCitations;
         Entry(String question,String title,String answer,List<DeepChatContext.Source> sources,
                 Map<Long,DualAnalystContext.Link> links,boolean modelAnswer){
             this.question=question;this.title=title;this.answer=DeepChatContext.clip(answer,MAX_ANSWER);
-            this.sources=Collections.unmodifiableList(new ArrayList<>(sources.subList(0,Math.min(MAX_SOURCES,sources.size()))));
+            inputSourceCount=sources.size();
+            Set<Long> cited=modelAnswer?AnalystPartEvidence.ids(this.answer,false):Collections.emptySet();
+            // Preserve cited rows before filling unused slots; never invent missing rows.
+            Map<Long,DeepChatContext.Source> kept=new LinkedHashMap<>();
+            for(DeepChatContext.Source src:sources){
+                if(kept.size()>=MAX_SOURCES)break;
+                if(cited.contains(src.id))kept.putIfAbsent(src.id,src);
+            }
+            for(DeepChatContext.Source src:sources){
+                if(kept.size()>=MAX_SOURCES)break;
+                kept.putIfAbsent(src.id,src);
+            }
+            int missing=0;
+            for(long id:cited)if(!kept.containsKey(id))missing++;
+            missingCitations=missing;
+            this.sources=Collections.unmodifiableList(new ArrayList<>(kept.values()));
             Map<Long,DualAnalystContext.Link> local=new LinkedHashMap<>();
             for(DeepChatContext.Source src:this.sources)if(links.containsKey(src.id))local.put(src.id,links.get(src.id));
             this.links=Collections.unmodifiableMap(local);this.modelAnswer=modelAnswer;

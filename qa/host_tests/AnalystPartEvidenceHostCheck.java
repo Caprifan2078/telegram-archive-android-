@@ -20,6 +20,21 @@ public final class AnalystPartEvidenceHostCheck {
         check(!new AnalystPartEvidence().record("",null),"no retrieved evidence does not pass");
         check(!new AnalystPartEvidence().record("Вопрос: Что значит [#29]?","500 [#29]"),"question citation is not evidence");
         check(new AnalystPartEvidence().record(b,"500 [#29] [#29]"),"duplicate citations harmless");
+        for(String wrong:new String[]{"99999999999999999999999999999","0","029","-1","abc","","１２","999"}){
+            String response="500 [#29] [#"+wrong+"]";
+            check(!new AnalystPartEvidence().record(b,response),"reject malformed or unknown "+wrong);
+            check(!AnalystPartEvidence.unknownIds(response,b).isEmpty(),"flag malformed or unknown "+wrong);
+            check(AnalystPartEvidence.sanitize(response,Collections.singleton(29L)).equals("500 [#29] [неизвестный источник]"),"sanitize "+wrong);
+        }
+        Random rng=new Random(148);
+        for(int i=0;i<1000;i++){
+            StringBuilder fake=new StringBuilder("9");
+            for(int k=0;k<18+rng.nextInt(100);k++)fake.append(rng.nextInt(10));
+            String response="ok [#29] [#"+fake+"]";
+            if(new AnalystPartEvidence().record(b,response)||!AnalystPartEvidence.sanitize(response,Collections.singleton(29L)).equals("ok [#29] [неизвестный источник]"))
+                throw new AssertionError("oversized marker "+i);
+        }
+        check(true,"1000 oversized citation cases");
         System.out.println("PASS "+count+" checks");
     }
 }

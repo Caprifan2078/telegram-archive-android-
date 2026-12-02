@@ -484,11 +484,6 @@ final class DeepChatContext {
     }
     static boolean sentSource(String prompt,long id){return prompt.contains("\n[#"+id+"] ");}
     static List<Long> unknownCitations(String answer,String prompt){
-        Set<Long> known=new HashSet<>();List<Long> bad=new ArrayList<>();
-        java.util.regex.Pattern p=java.util.regex.Pattern.compile("\\[#(\\d{1,18})\\]");
-        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?m)^\\[#(\\d{1,18})\\] ").matcher(prompt);
-        while(m.find())known.add(Long.parseLong(m.group(1)));
-        m=p.matcher(answer);while(m.find()){long id=Long.parseLong(m.group(1));if(!known.contains(id)&&!bad.contains(id))bad.add(id);}
-        return bad;
+        return AnalystPartEvidence.unknownIds(answer,prompt);
     }
 }

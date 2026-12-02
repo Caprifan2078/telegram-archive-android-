@@ -13,6 +13,25 @@ public class AnalystSessionHistoryTest {
         assertTrue(h.snapshot("a",null).isEmpty());
         h.clear();assertTrue(h.snapshot("a","b").isEmpty());
     }
+    @Test public void lateCitationsSurviveBoundAndDuplicatesDoNotConsumeSlots(){
+        List<DeepChatContext.Source> sources=new ArrayList<>();
+        for(int i=1;i<=200;i++){
+            DeepChatContext.Source row=new DeepChatContext.Source(i,"Автор","date","body");
+            sources.add(row);sources.add(row);
+        }
+        AnalystSessionHistory h=new AnalystSessionHistory("a",null);
+        h.add("a",null,"q","t","[#200] [#199] [#999]",sources,Collections.emptyMap(),true);
+        AnalystSessionHistory.Entry e=h.snapshot("a",null).get(0);
+        assertEquals(128,e.sources.size());
+        assertEquals(199,e.sources.get(0).id);
+        assertEquals(200,e.sources.get(1).id);
+        assertEquals(1,e.missingCitations);
+        assertEquals(400,e.inputSourceCount);
+        Set<Long> seen=new HashSet<>();
+        for(DeepChatContext.Source row:e.sources)assertTrue(seen.add(row.id));
+        h.add("a",null,"q","t","[#200]",sources,Collections.emptyMap(),false);
+        assertEquals(1,h.snapshot("a",null).get(0).sources.get(0).id);
+    }
     @Test public void immutableSourcesKeepOnlyMatchingLinks(){
         AnalystSessionHistory h=new AnalystSessionHistory("a","b");
         List<DeepChatContext.Source> sources=new ArrayList<>();

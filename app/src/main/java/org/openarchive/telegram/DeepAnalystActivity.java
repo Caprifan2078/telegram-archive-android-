@@ -517,12 +517,20 @@ public final class DeepAnalystActivity extends Activity {
         TextView prompt=text(entry.question,14);prompt.setTextIsSelectable(true);body.addView(prompt);
         TextView answer=text(entry.answer,15);answer.setTextIsSelectable(true);body.addView(answer);
         body.addView(text("История хранится только до закрытия экрана. Ответ не считается новым доказательством.",12));
+        if(entry.inputSourceCount>entry.sources.size())
+            body.addView(text("Сохранено уникальных источников: "+entry.sources.size()+" из "+entry.inputSourceCount+" входных записей (лимит или дубликаты).",12));
+        if(entry.missingCitations>0)
+            body.addView(text("Не найдены в сохранённой подборке ID из ответа: "+entry.missingCitations+". Проверь оригинал.",13));
         java.util.Set<Long> cited=entry.modelAnswer?FullChatModelScan.ids(entry.answer):java.util.Collections.emptySet();
         java.util.List<DeepChatContext.Source> ordered=AnalystSourcePages.order(entry.sources,cited,src->src.id);
         for(int i=0;i<Math.min(4,ordered.size());i++)addSourceButton(body,ordered.get(i),cited,entry.links);
         if(!ordered.isEmpty()){
             Button all=button("Все источники · "+ordered.size()+"  ›");body.addView(all);
             all.setOnClickListener(v->showSourceBrowser(ordered,cited,entry.links));
+        }
+        if(!ordered.isEmpty()){
+            Button handoff=button("Конспект для другой модели  ›");body.addView(handoff);
+            handoff.setOnClickListener(v->showEvidenceHandoff(entry));
         }
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         android.app.AlertDialog dialog=new FontDialog.Builder(this).setTitle("Предыдущий результат").setView(scroll)
@@ -534,6 +542,31 @@ public final class DeepAnalystActivity extends Activity {
             }).create();
         dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if(busy||AnalystBackgroundService.running())dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+    }
+    private void showEvidenceHandoff(AnalystSessionHistory.Entry entry){
+        if(isFinishing()||isDestroyed()||!sessionHistory.matches(archive,compareArchive))return;
+        android.app.AlertDialog choose=new FontDialog.Builder(this).setTitle("Размер блока контекста")
+            .setItems(new String[]{"Компактный · до 1200 символов","Расширенный · до 3000 символов"},(d,i)->{
+                if(isFinishing()||isDestroyed()||!sessionHistory.matches(archive,compareArchive))return;
+                java.util.List<String> packets=AnalystEvidenceHandoff.pack(entry.question,entry.sources,entry.links,compareArchive!=null&&!compareArchive.isEmpty(),i==0?1200:3000);
+                if(packets.isEmpty()){
+                    new FontDialog.Builder(this).setTitle("Нет проверяемых источников").setPositiveButton("Закрыть",null).show();return;
+                }
+                String[] labels=new String[packets.size()];
+                for(int n=0;n<labels.length;n++)labels[n]="Блок "+(n+1)+" / "+labels.length+" · "+packets.get(n).length()+" символов";
+                android.app.AlertDialog list=new FontDialog.Builder(this).setTitle("Конспект цитат · "+packets.size()+" блоков")
+                    .setItems(labels,(a,n)->{
+                        if(isFinishing()||isDestroyed()||!sessionHistory.matches(archive,compareArchive))return;
+                        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(12),dp(8),dp(12),dp(8));
+                        content.addView(text("Личные сообщения. Копируй только осознанно; внешняя модель может сохранить их. Никакой автоматической отправки.",13));
+                        TextView packet=text(packets.get(n),14);packet.setTextIsSelectable(true);content.addView(packet);
+                        ScrollView scroll=new ScrollView(this);scroll.addView(content);
+                        android.app.AlertDialog preview=new FontDialog.Builder(this).setTitle(labels[n]).setView(scroll).setPositiveButton("Закрыть",null).create();
+                        preview.show();if(preview.getWindow()!=null)preview.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                    }).setNegativeButton("Закрыть",null).create();
+                list.show();if(list.getWindow()!=null)list.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }).setNegativeButton("Отмена",null).create();
+        choose.show();if(choose.getWindow()!=null)choose.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     /** A continuation is explicit and editable; it never trusts earlier generated claims. */
     private void appendFollowup(String key,String compare,String previous){
