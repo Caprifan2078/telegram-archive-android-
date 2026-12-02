@@ -25,6 +25,10 @@ final class DeepChatContext {
         return key.equals("default")?"telegram_archive.db":"telegram_"+key+".db";
     }
     static DeepChatContext read(File file,String question,AtomicBoolean cancelled){
+        return read(file,question,cancelled,true);
+    }
+    // Benchmark switch: same production retrieval and source budget, ranking toggled only.
+    static DeepChatContext read(File file,String question,AtomicBoolean cancelled,boolean useRanking){
         try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY)){
             String lower=question.toLowerCase(Locale.ROOT);
             boolean behavior=lower.matches("(?s).*(конфликт|ссор|обид|манипул|токсич|поведен|неправ|виноват|паттерн|отношени|оскорб|давлен|границ|кто прав|кто плох|кто хорош).*");
@@ -79,7 +83,7 @@ final class DeepChatContext {
             List<OfflineSynonymSearch.Plan> plans=OfflineSynonymSearch.analystPlans(question);
             // New ranked candidates reserve only six of the existing direct-hit slots.
             // Keep chronological and reply evidence; ranking is not proof of meaning.
-            List<Long> ranked=behavior?Collections.emptyList():collectRanked(db,question,picked,cancelled);
+            List<Long> ranked=behavior||!useRanking?Collections.emptyList():collectRanked(db,question,picked,cancelled);
             if(!ranked.isEmpty())method+=" + ограниченное ранжирование BM25";
             List<Long> middle=new ArrayList<>();
             boolean firstPlan=true;
