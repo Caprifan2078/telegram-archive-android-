@@ -1,9 +1,13 @@
-name: QA144 gallery motion, drawer and video QA
+name: QA145 offline search and consolidated candidate QA
 on:
   push:
-    branches: [qa/qa144-gallery-motion-consolidation-20261202]
+    branches: [qa/qa145-offline-search-release-20261202]
 permissions:
   contents: read
+env:
+  ORG_GRADLE_PROJECT_qaVersionCode: '145'
+  ORG_GRADLE_PROJECT_qaVersionName: '0.52-qa145'
+  ORG_GRADLE_PROJECT_qaConsolidatedCandidate: 'true'
 concurrency:
   group: viewer-release-${{ github.ref }}
   cancel-in-progress: true
@@ -15,8 +19,8 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: qa143_analytics, shard: '', label: analytics}
-          - {api: 30, suite: qa143_analytics, shard: '', label: analytics}
+          - {api: 35, suite: qa145_search, shard: '', label: analytics}
+          - {api: 30, suite: qa145_search, shard: '', label: analytics}
           - {api: 35, suite: qa143_transport, shard: '', label: transport}
           - {api: 35, suite: qa144_motion, shard: '', label: motion}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
@@ -68,7 +72,8 @@ jobs:
           apk=app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" | grep -q 'android.permission.INTERNET'
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='org.openarchive.telegram.qa.speech20261201'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='org.openarchive.telegram.qa.candidate20261202'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "versionCode='145'" | grep -F "versionName='0.52-qa145'"
           sha256sum "$apk" > apk-before-test.sha256
       - name: KVM
         run: |
@@ -86,7 +91,7 @@ jobs:
           disk-size: 16384M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: AUDIT_SHARD='${{ matrix.shard }}' ANALYST_QA_PACKAGE=org.openarchive.telegram.qa.speech20261201 ORG_GRADLE_PROJECT_qaLocalModel=true ORG_GRADLE_PROJECT_qaLocalSpeech=true bash .github/scripts/integrated-viewer-audit.sh ${{ matrix.suite }}
+          script: AUDIT_SHARD='${{ matrix.shard }}' ANALYST_QA_PACKAGE=org.openarchive.telegram.qa.candidate20261202 ORG_GRADLE_PROJECT_qaLocalModel=true ORG_GRADLE_PROJECT_qaLocalSpeech=true bash .github/scripts/integrated-viewer-audit.sh ${{ matrix.suite }}
       - name: Verify exact APK after emulator tests
         run: sha256sum -c apk-before-test.sha256
       - name: APK size analysis
@@ -98,7 +103,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa144-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa145-gate-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -107,7 +112,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa144-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa145-gate-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
