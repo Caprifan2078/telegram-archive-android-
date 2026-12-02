@@ -73,6 +73,13 @@ final class ChatTrends {
             return o;
         }
         void add(Moment time,String body){
+            addDate(time);
+            String text=body==null?"":body;
+            if(text.indexOf('?')>=0||text.indexOf('？')>=0)questions++;
+            if(WEB_LINK.matcher(text).find())linkMessages++;
+            if((countEmoji(text,emojis,null)&1)!=0)emojiVocabularyLimited=true;
+        }
+        private void addDate(Moment time){
             if(time==null){unknownDate++;unknownHour++;}
             else {
                 validDate++;days.put(time.day,days.getOrDefault(time.day,0L)+1);
@@ -80,10 +87,6 @@ final class ChatTrends {
                 if(time.hour>=0){validHour++;hours[time.hour]++;weekdayHours[d][time.hour]++;}
                 else unknownHour++;
             }
-            String text=body==null?"":body;
-            if(text.indexOf('?')>=0||text.indexOf('？')>=0)questions++;
-            if(WEB_LINK.matcher(text).find())linkMessages++;
-            if(countEmoji(text,emojis))emojiVocabularyLimited=true;
         }
         int busiestHour(){int best=-1;long count=0;for(int i=0;i<24;i++)if(hours[i]>count){best=i;count=hours[i];}return best;}
         int busiestWeekday(){int best=-1;long count=0;for(int i=0;i<7;i++)if(weekdays[i]>count){best=i;count=weekdays[i];}return best;}
@@ -206,9 +209,17 @@ final class ChatTrends {
         final Map<String,Activity> people=new LinkedHashMap<>();
         private LocalDateTime previous;
         void message(String senderKey,String date,String body){
-            Moment time=parse(date);
+            messageParsed(senderKey,parse(date),body);
+        }
+        void messageParsed(String senderKey,Moment time,String body){
             Activity person=people.computeIfAbsent(senderKey,k->new Activity());
-            all.add(time,body);person.add(time,body);
+            all.addDate(time);person.addDate(time);
+            String text=body==null?"":body;
+            if(text.indexOf('?')>=0||text.indexOf('？')>=0){all.questions++;person.questions++;}
+            if(WEB_LINK.matcher(text).find()){all.linkMessages++;person.linkMessages++;}
+            int limited=countEmoji(text,all.emojis,person.emojis);
+            if((limited&1)!=0)all.emojiVocabularyLimited=true;
+            if((limited&2)!=0)person.emojiVocabularyLimited=true;
             // A 'session' is an approximate activity burst separated by >=6h of silence;
             // not a directed reply or a claim about who initiated the relationship.
             if(time!=null&&time.clock!=null&& !"системное сообщение".equals(senderKey)){
@@ -269,8 +280,9 @@ final class ChatTrends {
     }
     private static boolean emojiBase(int cp){return cp>=0x1F000&&cp<=0x1FAFF||cp>=0x2600&&cp<=0x27BF||
         cp==0x00A9||cp==0x00AE||cp==0x203C||cp==0x2049||cp==0x2122||cp==0x2139;}
-    private static boolean countEmoji(String s,Map<String,Long> counts){
-        boolean limited=false;
+    // One Unicode scan feeds both the overall and participant statistics.
+    private static int countEmoji(String s,Map<String,Long> counts,Map<String,Long> person){
+        int limited=0;
         for(int i=0;i<s.length();){int cp=s.codePointAt(i);if(!emojiBase(cp)){i+=Character.charCount(cp);continue;}
             int start=i;i+=Character.charCount(cp);
             // Regional indicator pairs form a flag; modifiers and ZWJ sequences form one displayed emoji.
@@ -285,11 +297,18 @@ final class ChatTrends {
                 }else more=false;}
                 else more=false;
             }
+            // An unbounded ZWJ/modifier chain can be megabytes. Do not retain it as a key.
+            if(i-start>128){limited|=person==null?1:3;continue;}
             String emoji=s.substring(start,i);
-            if(counts.containsKey(emoji))counts.put(emoji,counts.get(emoji)+1);
-            else if(counts.size()<512)counts.put(emoji,1L);
-            else limited=true;
+            if(!incrementEmoji(counts,emoji))limited|=1;
+            if(person!=null&&!incrementEmoji(person,emoji))limited|=2;
         }
         return limited;
+    }
+    private static boolean incrementEmoji(Map<String,Long> counts,String emoji){
+        Long previous=counts.get(emoji);
+        if(previous!=null){counts.put(emoji,previous+1);return true;}
+        if(counts.size()>=512)return false;
+        counts.put(emoji,1L);return true;
     }
 }
