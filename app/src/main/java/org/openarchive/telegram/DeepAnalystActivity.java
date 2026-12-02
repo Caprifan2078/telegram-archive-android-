@@ -517,6 +517,7 @@ public final class DeepAnalystActivity extends Activity {
         TextView prompt=text(entry.question,14);prompt.setTextIsSelectable(true);body.addView(prompt);
         TextView answer=text(entry.answer,15);answer.setTextIsSelectable(true);body.addView(answer);
         body.addView(text("История хранится только до закрытия экрана. Ответ не считается новым доказательством.",12));
+        if(entry.answerTruncated)body.addView(text("Ответ сокращён для истории. Ссылки из полной версии сохранены в пределах лимита источников.",13));
         if(entry.inputSourceCount>entry.sources.size())
             body.addView(text("Сохранено уникальных источников: "+entry.sources.size()+" из "+entry.inputSourceCount+" входных записей (лимит или дубликаты).",12));
         if(entry.missingCitations>0)
