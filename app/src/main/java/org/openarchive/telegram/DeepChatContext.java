@@ -313,10 +313,21 @@ final class DeepChatContext {
         AnalystRanker.Top top=new AnalystRanker.Top();
         // Hard row cap and cooperative time/cancel budget. A cursor query may itself
         // take longer; this is NOT a hard latency guarantee.
-        long until=System.nanoTime()+350_000_000L;
-        try(Cursor c=db.rawQuery("SELECT docid,matchinfo(messages_fts,'pcnalx') FROM messages_fts WHERE messages_fts MATCH ? LIMIT "+AnalystRanker.MAX_ROWS,new String[]{match})){
-            while(!cancel.get()&&System.nanoTime()<until&&c.moveToNext())
-                top.add(c.getLong(0),AnalystRanker.score(c.getBlob(1),1));
+        try{
+            int half=AnalystRanker.MAX_ROWS/2;
+            for(int pass=0;pass<2&&!cancel.get();pass++){
+                long until=System.nanoTime()+175_000_000L;
+                String order=pass==0?"ASC":"DESC";
+                int scanned=0;
+                boolean exhausted=false;
+                try(Cursor c=db.rawQuery("SELECT docid,matchinfo(messages_fts,'pcnalx') FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid "+order+" LIMIT "+half,new String[]{match})){
+                    while(!cancel.get()&&System.nanoTime()<until&&scanned<half){
+                        if(!c.moveToNext()){exhausted=true;break;}
+                        top.add(c.getLong(0),AnalystRanker.score(c.getBlob(1),1));scanned++;
+                    }
+                }
+                if(pass==0&&exhausted)break;
+            }
         }catch(android.database.sqlite.SQLiteException incompatible){
             // Older/OEM FTS variants can reject matchinfo; preserve original retrieval.
             return Collections.emptyList();
