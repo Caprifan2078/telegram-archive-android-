@@ -43,6 +43,8 @@ public class ChatQuestionAnalystIntegrationTest {
             expected.put(ChatQuestionAnalyst.Kind.FIRST,"Анна");
             expected.put(ChatQuestionAnalyst.Kind.LAST,"Борис");
             expected.put(ChatQuestionAnalyst.Kind.TOTAL,"Всего сообщений: 4");
+            expected.put(ChatQuestionAnalyst.Kind.DAY,"Сообщений за 2026-02-01: 2");
+            expected.put(ChatQuestionAnalyst.Kind.DATE_RANGE,"включительно: 4");
             expected.put(ChatQuestionAnalyst.Kind.MOST,"Анна");
             expected.put(ChatQuestionAnalyst.Kind.ACTIVE_DAYS,"Дней с сообщениями: 3");
             expected.put(ChatQuestionAnalyst.Kind.BUSIEST_DAY,"Максимум за день: 2");
@@ -74,7 +76,7 @@ public class ChatQuestionAnalystIntegrationTest {
                 if(query.kind==ChatQuestionAnalyst.Kind.LAST)assertEquals(last,answer.sources.get(0).id);
                 count++;
             }
-            assertEquals(19,count);
+            assertEquals(23,count);
             assertFalse(ChatQuestionAnalyst.supports("Как менялось отношение участников?"));
             cancel.set(true);
             assertNull(ChatQuestionAnalyst.readOnly(ctx.getDatabasePath("telegram_"+key+".db"),ChatQuestionAnalyst.parse("Сколько сообщений?"),cancel));
