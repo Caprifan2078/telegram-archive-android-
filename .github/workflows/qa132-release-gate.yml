@@ -1,7 +1,9 @@
-name: QA147 ranked retrieval and native novel QA
+name: QA147 full eleven-model offline novel tournament
 on:
   push:
     branches: [qa/qa147-ranked-offline-retrieval-20261202]
+  pull_request:
+    branches: [qa/qa146-war-and-peace-benchmark-20261202]
   workflow_dispatch:
 permissions:
   contents: read
@@ -83,7 +85,13 @@ jobs:
             app/src/androidTest/assets/war-and-peace/messages.html
 
   native_model:
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    name: Novel / ${{ matrix.model }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        model: [gemmae2baltprobe, qwen06q4, qwen06, qwen17, gemma4community, qwen3508, qwen352, lfm2526, huihui352, gemma4skillsafe, qwen2515]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -119,7 +127,7 @@ jobs:
           disk-size: 16384M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceModelRegressionTest; result=$?; adb logcat -d -s NovelNativeQA:I '*:S' > novel-model-log.txt; cat novel-model-log.txt; exit "$result"
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceModelRegressionTest -Pandroid.testInstrumentationRunnerArguments.analystModel=${{ matrix.model }}; result=$?; adb logcat -d -s NovelNativeQA:I '*:S' > novel-model-log.txt; cat novel-model-log.txt; exit "$result"
       - name: Verify native case was actually executed and passed
         run: |
           python3 - <<'PY'
@@ -131,13 +139,15 @@ jobs:
           assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
           log=pathlib.Path("novel-model-log.txt").read_text()
           assert "semantic_pass=8/8" in log
+          assert "controlled_pass=2/2" in log
+          assert "model=${{ matrix.model }} weight_bytes=" in log
           assert "offline_verified=true" in log
           PY
       - name: Save actual answer logs and test XML
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: war-and-peace-native-model-qa147
+          name: war-and-peace-native-model-qa147-${{ matrix.model }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
