@@ -908,6 +908,13 @@ public class MainActivity extends Activity {
                 labels[i]=hit.name+" · "+(hit.truncated?"Фрагмент текста · ":"")+
                     (explained==null?"":explained.sourceMatch(hit.body)+" · ")+hit.label();
             }
+            final List<LocalEvidenceQa.Quote> quotes=plan==null?java.util.Collections.emptyList():LocalEvidenceQa.select(result,perChatPlans);
+            final String[] choices;
+            if(plan!=null){
+                choices=new String[labels.length+1];
+                choices[0]="▤ Ответ по источникам · "+quotes.size()+" цитат";
+                System.arraycopy(labels,0,choices,1,labels.length);
+            }else choices=labels;
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||request!=discoveryRequest||token!=loadToken)return;
                 status.setText("Поиск завершён · показано "+result.size()+" результатов (список ограничен)");
@@ -923,9 +930,25 @@ public class MainActivity extends Activity {
                         (typoMode?"Опечатки ищутся только среди индексированных слов с похожим началом; не гарантируется полнота. ":"")+
                         (earliest!=null?"\nРаннее совпадение среди первых найденных ID каждого чата: "+earliest.date+" · "+earliest.name+".":"")+
                         " Список ограничен, поэтому не все совпадения показаны.")
-                    .setItems(labels,(d,index)->{
+                    .setItems(choices,(d,index)->{
                         if(request!=discoveryRequest||token!=loadToken)return;
-                        DiscoveryRules.Hit item=result.get(index);
+                        if(plan!=null&&index==0){
+                            AlertDialog.Builder answer=new FontDialog.Builder(this).setTitle("Ответ по источникам")
+                                .setMessage(quotes.isEmpty()?"В доступных фрагментах нет короткой цитаты со всеми ключевыми словами. Это не доказывает отсутствие ответа во всём архиве.":
+                                    "Локальная подборка исходных цитат. Это совпадения слов, а не вывод о фактах или намерениях. Нажми цитату, чтобы открыть оригинал.");
+                            if(!quotes.isEmpty()){
+                                String[] quoteLabels=new String[quotes.size()];
+                                for(int i=0;i<quoteLabels.length;i++)quoteLabels[i]=quotes.get(i).label();
+                                answer.setItems(quoteLabels,(dialog,at)->{
+                                    if(request!=discoveryRequest||token!=loadToken)return;
+                                    DiscoveryRules.Hit source=quotes.get(at).source;
+                                    if(canOpenQuoteArchive(source.key))openSavedQuote(source.id,source.key);
+                                    else toast("Чат отсутствует");
+                                });
+                            }
+                            answer.setPositiveButton("Закрыть",null).show();return;
+                        }
+                        DiscoveryRules.Hit item=result.get(index-(plan==null?0:1));
                         if(!canOpenQuoteArchive(item.key)){toast("Чат отсутствует");return;}
                         openSavedQuote(item.id,item.key);
                     });
