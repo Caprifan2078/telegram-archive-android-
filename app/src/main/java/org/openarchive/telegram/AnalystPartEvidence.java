@@ -8,7 +8,7 @@ import java.util.regex.*;
 final class AnalystPartEvidence {
     private static final Pattern HEADER=Pattern.compile("(?m)^\\[#([0-9]{1,18})\\] ");
     private static final Pattern CITE=Pattern.compile("\\[#([0-9]{1,18})\\]");
-    private static final Pattern MARKER=Pattern.compile("\\[#([^\\]\\r\\n]*)\\]");
+    private static final Pattern MARKER=Pattern.compile("\\[#([^\\[\\]\\r\\n]*)(\\])?");
     private static final Pattern VALID=Pattern.compile("[1-9][0-9]{0,17}");
     final Set<Long> sent=new LinkedHashSet<>(),cited=new LinkedHashSet<>();
     boolean incomplete=false,unknown=false;
@@ -20,7 +20,7 @@ final class AnalystPartEvidence {
     }
     static boolean invalidSyntax(String text){
         Matcher m=MARKER.matcher(text==null?"":text);
-        while(m.find())if(!VALID.matcher(m.group(1)).matches())return true;
+        while(m.find())if(m.group(2)==null||!VALID.matcher(m.group(1)).matches())return true;
         return false;
     }
     static List<Long> unknownIds(String answer,String prompt){
@@ -35,8 +35,11 @@ final class AnalystPartEvidence {
         StringBuffer clean=new StringBuffer();
         while(m.find()){
             String raw=m.group(1);
-            boolean ok=VALID.matcher(raw).matches()&&allowed.contains(Long.parseLong(raw));
-            m.appendReplacement(clean,Matcher.quoteReplacement(ok?m.group():"[неизвестный источник]"));
+            boolean closed=m.group(2)!=null;
+            boolean ok=closed&&VALID.matcher(raw).matches()&&allowed.contains(Long.parseLong(raw));
+            // Preserve prose after an unfinished marker, but never leave an active citation.
+            String replacement=ok?m.group():closed?"[неизвестный источник]":"[неполная ссылка] "+raw;
+            m.appendReplacement(clean,Matcher.quoteReplacement(replacement));
         }
         m.appendTail(clean);
         return clean.toString();
