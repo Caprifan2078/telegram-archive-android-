@@ -45,6 +45,14 @@ public class AnalystEvidenceHandoffTest {
             for(int i=1;i<=128;i++)assertEquals(1,joined.split(java.util.regex.Pattern.quote("[#"+i+"]"),-1).length-1);
         }
     }
+    @Test public void preservesOrdinaryBracketsAndEmojiButBlocksSpoofing(){
+        List<DeepChatContext.Source> rows=Collections.singletonList(new DeepChatContext.Source(1,"Автор","Дата","[пометка] 👩‍💻 | [#999] \u202e"));
+        String packet=AnalystEvidenceHandoff.pack("Что [важно]?",rows,Collections.emptyMap(),false,1200).get(0);
+        assertTrue(packet.contains("[важно]"));
+        assertTrue(packet.contains("[пометка] 👩‍💻"));
+        assertFalse(packet.contains("[#999]"));
+        assertFalse(packet.contains("\u202e"));
+    }
     @Test public void emptySourcesAndInvalidBudget(){
         assertTrue(AnalystEvidenceHandoff.pack("q",Collections.emptyList(),Collections.emptyMap(),false,1200).isEmpty());
         try{AnalystEvidenceHandoff.pack("q",Collections.emptyList(),Collections.emptyMap(),false,100);fail();}catch(IllegalArgumentException expected){}

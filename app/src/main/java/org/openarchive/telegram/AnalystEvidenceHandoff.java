@@ -5,7 +5,7 @@ import java.util.*;
 /** Explicit, bounded, source-only handoff. No generated answer, disk or network. */
 final class AnalystEvidenceHandoff {
     private static String safe(String value,int limit){
-        String s=value==null?"":value.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+"," ").replace('[','（').replace(']','）').trim();
+        String s=value==null?"":value.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}\\p{Cf}&&[^\\u200C\\u200D]]+"," ").replace("[#","［#").trim();
         if(s.length()<=limit)return s;
         int end=limit-1;
         if(end>0&&Character.isHighSurrogate(s.charAt(end-1)))end--;
