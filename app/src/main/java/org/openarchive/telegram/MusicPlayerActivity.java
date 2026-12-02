@@ -288,6 +288,10 @@ public final class MusicPlayerActivity extends Activity {
                 refreshPlayback();
             });
             mp.setOnSeekCompleteListener(p->{if(p==player&&request==serial&&foreground)ticker.run();});
+            mp.setOnInfoListener((p,what,extra)->{
+                if(p==player&&request==serial&&what==MediaPlayer.MEDIA_INFO_BUFFERING_END)refreshPlayback();
+                return false;
+            });
             mp.setOnCompletionListener(p->{if(p!=player||request!=serial)return;
                 if(queue!=null&&queue.adjacent(position,true)>=0)openTrack(queue.adjacent(position,true));
                 else {refreshPlayback();feedback("Конец очереди");}
