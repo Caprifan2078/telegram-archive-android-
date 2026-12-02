@@ -18,7 +18,7 @@ public class MediaUpgradeRegressionTest {
         String filename="telegram_"+suffix+".db";
         SQLiteDatabase db=context.openOrCreateDatabase(filename,Context.MODE_PRIVATE,null);
         try {
-            db.execSQL("CREATE TABLE messages(id INTEGER PRIMARY KEY,body TEXT)");
+            db.execSQL("CREATE TABLE messages(id INTEGER PRIMARY KEY,author TEXT,body TEXT)");
             db.execSQL("CREATE TABLE attachments(id INTEGER PRIMARY KEY,message_id INTEGER,path TEXT,kind TEXT)");
             db.execSQL("INSERT INTO messages(id,body) VALUES(1,'preserve')");
             db.execSQL("INSERT INTO attachments(id,message_id,path,kind) VALUES(1,1,'gifs/smile.gif','video')");
@@ -32,7 +32,7 @@ public class MediaUpgradeRegressionTest {
         MessageDb migrated=new MessageDb(context,suffix);
         try{
             SQLiteDatabase active=migrated.getWritableDatabase();
-            assertEquals(14,active.getVersion());
+            assertEquals(15,active.getVersion());
             try(Cursor c=active.rawQuery("SELECT kind FROM attachments ORDER BY id",null)){
                 assertTrue(c.moveToFirst());assertEquals("gif",c.getString(0));
                 assertTrue(c.moveToNext());assertEquals("voice",c.getString(0));

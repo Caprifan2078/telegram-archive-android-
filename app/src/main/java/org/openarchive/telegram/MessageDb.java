@@ -30,12 +30,13 @@ class MessageDb extends SQLiteOpenHelper {
     static final class Attachment {
         long id,messageId; String path,kind,author,date,body;
     }
-    MessageDb(Context ctx,String key){super(ctx,"default".equals(key)?"telegram_archive.db":"telegram_"+key+".db",null,14);}
+    MessageDb(Context ctx,String key){super(ctx,"default".equals(key)?"telegram_archive.db":"telegram_"+key+".db",null,15);}
     @Override public void onConfigure(SQLiteDatabase d){super.onConfigure(d);d.enableWriteAheadLogging();}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY,author TEXT,date_text TEXT,body TEXT,media TEXT,media_type TEXT,body_fold TEXT,author_fold TEXT)");
         d.execSQL("CREATE TABLE staged_messages (id INTEGER PRIMARY KEY,author TEXT,date_text TEXT,body TEXT,media TEXT,media_type TEXT,body_fold TEXT,author_fold TEXT)");
         d.execSQL("CREATE VIRTUAL TABLE messages_fts USING fts4(author,body,date_text,content='messages',tokenize=unicode61)");
+        authorIndex(d);
         mediaTables(d);
         d.execSQL("CREATE TABLE favorites (message_id INTEGER PRIMARY KEY)");
         d.execSQL("CREATE TABLE pins (message_id INTEGER PRIMARY KEY)");
@@ -44,6 +45,10 @@ class MessageDb extends SQLiteOpenHelper {
         relationshipTables(d);
         replyTables(d);
         localProfileTables(d);
+    }
+    // Covering index: aggregate counts read compact author keys instead of full message bodies.
+    private void authorIndex(SQLiteDatabase d){
+        d.execSQL("CREATE INDEX IF NOT EXISTS ix_messages_author ON messages(author)");
     }
     /** Reply links use real Telegram IDs. Staging and publishing are transactional.
      * A missing target remains explicitly unresolved; never guess from row position. */
@@ -307,6 +312,7 @@ class MessageDb extends SQLiteOpenHelper {
         if(old<11)timelineTables(d);
         if(old<12)relationshipTables(d);
         if(old<14){replyTables(d);localProfileTables(d);}
+        if(old<15)authorIndex(d);
         if(old<10){
             // Older synthetic/minimal databases may lack optional media tables.
             mediaTables(d);
