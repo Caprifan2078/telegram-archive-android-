@@ -1,9 +1,7 @@
-name: QA146 War and Peace real Russian corpus
+name: QA147 ranked retrieval and native novel QA
 on:
   push:
-    branches: [qa/qa146-war-and-peace-benchmark-20261202]
-  pull_request:
-    branches: [qa/qa145-offline-search-release-20261202]
+    branches: [qa/qa147-ranked-offline-retrieval-20261202]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +26,10 @@ jobs:
           gradle-version: '8.11.1'
       - name: Fetch and verify all four public-domain volumes and build HTML
         run: python3 qa/host_tests/prepare_war_and_peace.py app/src/androidTest/assets/war-and-peace
+      - name: Host Java and SQLite retrieval comparison (same source budget)
+        run: |
+          set -o pipefail
+          python3 qa/host_tests/test_ranked_retrieval.py /tmp/rank-check app/src/androidTest/assets/war-and-peace | tee novel-host-rank.txt
       - name: SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Build offline APK and test APK
@@ -53,27 +55,29 @@ jobs:
           disk-size: 8192M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceCorpusRegressionTest; result=$?; adb logcat -d -s TG_ARCHIVE_BENCH:I '*:S' > novel-android-log.txt; exit "$result"
-      - name: Verify two instrumentation cases executed
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceCorpusRegressionTest,org.openarchive.telegram.AnalystRankedRetrievalTest; result=$?; adb logcat -d -s TG_ARCHIVE_BENCH:I NovelRankAB:I '*:S' > novel-android-log.txt; cat novel-android-log.txt; exit "$result"
+      - name: Verify all four instrumentation cases executed
         run: |
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           cases=[]
           for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
-              cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname")=="org.openarchive.telegram.WarAndPeaceCorpusRegressionTest"]
-          assert len(cases)==2, len(cases)
+              cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname") in ("org.openarchive.telegram.WarAndPeaceCorpusRegressionTest","org.openarchive.telegram.AnalystRankedRetrievalTest")]
+          assert len(cases)==4, len(cases)
           assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
+          assert "recall12 baseline=" in pathlib.Path("novel-android-log.txt").read_text()
           PY
       - name: Save corpus benchmark results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: war-and-peace-android-qa146
+          name: war-and-peace-android-qa147
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
             app/build/reports/androidTests/
             novel-android-log.txt
+            novel-host-rank.txt
             permissions.txt
             app/src/androidTest/assets/war-and-peace/expected.tsv
             app/src/androidTest/assets/war-and-peace/messages.html
@@ -115,7 +119,7 @@ jobs:
           disk-size: 16384M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceModelRegressionTest; result=$?; adb logcat -d -s NovelNativeQA:I '*:S' > novel-model-log.txt; exit "$result"
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceModelRegressionTest; result=$?; adb logcat -d -s NovelNativeQA:I '*:S' > novel-model-log.txt; cat novel-model-log.txt; exit "$result"
       - name: Verify native case was actually executed and passed
         run: |
           python3 - <<'PY'
@@ -125,13 +129,15 @@ jobs:
               cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname")=="org.openarchive.telegram.WarAndPeaceModelRegressionTest"]
           assert len(cases)==2, len(cases)
           assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
-          assert "semantic_pass=8/8" in pathlib.Path("novel-model-log.txt").read_text()
+          log=pathlib.Path("novel-model-log.txt").read_text()
+          assert "semantic_pass=8/8" in log
+          assert "offline_verified=true" in log
           PY
       - name: Save actual answer logs and test XML
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: war-and-peace-native-model-qa146
+          name: war-and-peace-native-model-qa147
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
