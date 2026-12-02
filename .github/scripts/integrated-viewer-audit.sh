@@ -25,7 +25,8 @@ case "$suite" in
   qa138_jump) classes=(Qa00MediaLifecycleTest PinnedFocusNavigationRegressionTest ChatVisualConsistencyRegressionTest) ;;
   qa143_analytics) classes=(AnalyticsIntegrationTest TrendsIntegrationTest AnalyticsSectionNavigationRegressionTest LightAnalyticsVisualTest TelegramReplyIntegrationTest ChatQuestionAnalystIntegrationTest PerformanceRegressionTest) ;;
   qa143_transport) classes=(RoundRingContinuityTest VoiceSeekUiRegressionTest UiChromeOverlapRegressionTest) ;;
-  qa144_motion) classes=(MediaInfiniteGalleryRegressionTest ViewerThemeRegressionTest UiChromeOverlapRegressionTest) ;;
+  qa144_motion) classes=(MediaInfiniteGalleryRegressionTest ViewerThemeRegressionTest UiChromeOverlapRegressionTest QaVisualAuditScreenshotsTest) ;;
+  qa145_search) classes=(ChatQuestionAnalystIntegrationTest DeepAnalystOfflineUiTest SearchLifecycleRegressionTest AnalystLoadStressTest PerformanceRegressionTest TelegramReplyIntegrationTest AnalyticsIntegrationTest TrendsIntegrationTest AnalyticsSectionNavigationRegressionTest LightAnalyticsVisualTest) ;;
   qa142_inline) classes=(InlineTranscriptRegressionTest TranscriptWorkspaceRegressionTest ChatVisualConsistencyRegressionTest VoiceSeekUiRegressionTest RoundRingContinuityTest UiChromeOverlapRegressionTest) ;;
   qa141_inline) classes=(InlineTranscriptRegressionTest TranscriptWorkspaceRegressionTest ChatVisualConsistencyRegressionTest VoiceSeekUiRegressionTest RoundRingContinuityTest) ;;
   qa141_giga) classes=(GigaAmSpeechIntegrationTest) ;;
