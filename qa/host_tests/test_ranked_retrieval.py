@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Exercise real Java ranking against native SQLite FTS4 and pinned full novel.
+Equal-budget comparison of ranking strategies, not LLM answers or the whole Android pipeline."""
+import pathlib
+import sqlite3
+import subprocess
+import sys
+import time
+
+root=pathlib.Path(__file__).resolve().parents[2]
+src=root/"app/src/main/java/org/openarchive/telegram/AnalystRanker.java"
+harness=root/"qa/host_tests/AnalystRankerHostCheck.java"
+out=pathlib.Path(sys.argv[1])
+out.mkdir(parents=True,exist_ok=True)
+subprocess.run(["javac","-encoding","UTF-8","-d",str(out),str(src),str(harness)],check=True)
+java=["java","-cp",str(out),"org.openarchive.telegram.AnalystRankerHostCheck"]
+subprocess.run(java,check=True)
+db=sqlite3.connect(":memory:")
+db.executescript("CREATE TABLE messages(id INTEGER PRIMARY KEY,author TEXT,body TEXT,date_text TEXT); CREATE VIRTUAL TABLE messages_fts USING fts4(author,body,date_text,content='messages',tokenize=unicode61);")
+db.executemany("INSERT INTO messages VALUES(?,?,?,?)",[(1,"A","Наташа беседовала с подругой",""),(2,"A","Наташа вышла замуж в 1813 году",""),(3,"B","Они вышли из дома","")])
+db.execute("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")
+def query(q):
+    return subprocess.check_output(java+["query",q],text=True).strip()
+def rows(expr):
+    if not expr:return []
+    sql="SELECT docid,matchinfo(messages_fts,'pcnalx') FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid "
+    first=db.execute(sql+"ASC LIMIT 2048",(expr,)).fetchall()
+    if len(first)==2048:
+        first+=db.execute(sql+"DESC LIMIT 2048",(expr,)).fetchall()
+    return first
+def rank(candidates):
+    data="".join(f"{i}\t{blob.hex()}\n" for i,blob in candidates)
+    return [int(x) for x in subprocess.check_output(java+["rank"],input=data,text=True).split()]
+assert rank(rows(query("Когда Наташа вышла замуж?")))[0]==2
+assert not rows(query("Кто такой Раскольников?"))
+print("PASS native SQLite matchinfo -> actual Java ranker; irrelevant entity absent")
+if len(sys.argv)<3:sys.exit(0)
+fixture=pathlib.Path(sys.argv[2])
+db.execute("DELETE FROM messages")
+locations={}
+with (fixture/"rows.tsv").open(encoding="utf-8") as f:
+    for row in f:
+        mid,vol,line,body=row.rstrip("\n").split("\t",3)
+        mid=int(mid);locations[(int(vol),int(line))]=mid
+        db.execute("INSERT INTO messages VALUES(?,?,?,?)",(mid,"Том "+vol,body,""))
+db.execute("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")
+assert len(locations)==11247
+cases=[
+    ("За кого вышла замуж княжна Марья в 1814 году?",4,2015),
+    ("В каком году Наташа вышла замуж?",4,2116),
+    ("Сколько детей было у Наташи в 1820 году?",4,2116),
+    ("Как звали солдата Каратаева?",4,332),
+    ("С кем Пьер стрелялся на дуэли?",2,743),
+    ("Какой город Каратаев назвал городам матью?",4,332),
+    ("Что произошло со старым дубом, который увидел князь Андрей?",2,1327),
+    ("Почему Пьер вызвал Долохова на дуэль?",2,199),
+]
+def unique(ids):
+    return list(dict.fromkeys(ids))
+def chrono(ids,k):
+    if len(ids)<=k:return ids
+    return unique([ids[round(i*(len(ids)-1)/(k-1))] for i in range(k)])
+base=hybrid=0
+for q,vol,line in cases:
+    start=time.monotonic();expr=query(q)
+    ids=[x[0] for x in db.execute("SELECT docid FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid",(expr,))]
+    ranked=rank(rows(expr));baseline=chrono(ids,12)
+    combined=unique(ranked+chrono(ids,12))[:12]
+    target=locations[(vol,line)]
+    old=target in baseline;new=target in combined
+    base+=old;hybrid+=new
+    print(f"QUESTION {q} expected={target} chrono={old} hybrid={new} candidates={len(ids)} budget=12 elapsed_ms={(time.monotonic()-start)*1000:.1f}")
+for q in ("Кто такой Раскольников?","Кто такой Шерлок Холмс?"):
+    count=len(rows(query(q)))
+    print(f"ABSENT {q} candidates={count}")
+    assert count==0
+print(f"RECALL reference snippets: chrono={base}/8 hybrid={hybrid}/8; equal maximum 12; not model answers")
