@@ -153,6 +153,7 @@ public class MainActivity extends Activity {
     private boolean deep=false,onlyMedia=false,importing=false,searchReturnsToAnalytics=false;
     private int chatOffset=0,searchOffset=0,mediaOffset=0,favOffset=0,total=0;
     private volatile int loadToken=0;
+    private volatile int discoveryRequest=0;
     private int searchReturnScroll=-1,pendingSearchScroll=-1;
     private int analyticsReturnScroll=-1,pendingAnalyticsScroll=-1;
     private long highlightId=-1;private long lastVisibleMessage=-1;private int lastVisibleTop=0;private final Map<Long,View> renderedMessageViews=new HashMap<>();private long pendingRestoreId=-1;private int pendingRestoreTop=0;private boolean restoringBackup=false;private boolean fullBackupMode=true;private char[] backupPassword=null;private String selectedBackupName="";
@@ -817,8 +818,10 @@ public class MainActivity extends Activity {
                 keys.add(item.optString("key"));names.add(item.optString("name","Чат"));
             }
         }
+        final int request=++discoveryRequest,token=loadToken;
         status.setText("Ищу в "+keys.size()+" локальных чатах…");
         worker.execute(()->{
+            if(request!=discoveryRequest||token!=loadToken)return;
             ArrayList<DiscoveryRules.Hit> result=new ArrayList<>();
             ArrayList<DiscoveryRules.Hit> earliestCandidates=new ArrayList<>();
             int unavailable=0;
@@ -840,8 +843,11 @@ public class MainActivity extends Activity {
                 params.add(String.format(Locale.ROOT,"%04d",year));params.add(String.format(Locale.ROOT,"%04d",year));
             }
             if(media)where.append(" AND EXISTS (SELECT 1 FROM attachments a WHERE a.message_id=messages.id)");
-            String sql="SELECT id,author,date_text,body FROM messages"+where+" ORDER BY id DESC LIMIT 36";
+            // Search the full indexed body but retain only bounded excerpts for result cards.
+            String columns="SELECT id,author,date_text,substr(body,1,"+DiscoveryRules.PREVIEW_CHARS+"),length(body) FROM messages";
+            String sql=columns+where+" ORDER BY id DESC LIMIT 36";
             for(int i=0;i<keys.size();i++){
+                if(request!=discoveryRequest||token!=loadToken)return;
                 String key=keys.get(i);
                 try{
                     java.io.File file=dualChatDbFile(key);
@@ -859,16 +865,17 @@ public class MainActivity extends Activity {
                         if(chatPlan!=null)perChatPlans.put(key,chatPlan);
                         try(android.database.Cursor c=d.rawQuery(sql,localParams.toArray(new String[0]))){
                         while(c.moveToNext()){
-                            result.add(new DiscoveryRules.Hit(key,names.get(i),c.getLong(0),c.getString(1),c.getString(2),c.getString(3)));
+                            if(request!=discoveryRequest||token!=loadToken)return;
+                            result.add(new DiscoveryRules.Hit(key,names.get(i),c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getLong(4)>DiscoveryRules.PREVIEW_CHARS));
                         }
                         }
                         // Separate earliest lookup is necessary: the main UI shows recent hits.
                         // FTS4 matches older messages without scanning the text on the UI thread.
                         if(plan!=null){
-                            String firstSql="SELECT id,author,date_text,body FROM messages"+where+" ORDER BY id ASC LIMIT 1";
+                            String firstSql=columns+where+" ORDER BY id ASC LIMIT 1";
                             try(android.database.Cursor first=d.rawQuery(firstSql,localParams.toArray(new String[0]))){
                                 if(first.moveToNext())earliestCandidates.add(new DiscoveryRules.Hit(
-                                    key,names.get(i),first.getLong(0),first.getString(1),first.getString(2),first.getString(3)));
+                                    key,names.get(i),first.getLong(0),first.getString(1),first.getString(2),first.getString(3),first.getLong(4)>DiscoveryRules.PREVIEW_CHARS));
                             }
                         }
                     }
@@ -892,17 +899,20 @@ public class MainActivity extends Activity {
                 return compare!=0?compare:Long.compare(b.id,a.id);
             });
             if(result.size()>80)result.subList(80,result.size()).clear();
+            // Tokenization, sorting and evidence explanations stay off the main thread.
+            String[] labels=new String[result.size()];
+            for(int i=0;i<labels.length;i++){
+                if(request!=discoveryRequest||token!=loadToken)return;
+                DiscoveryRules.Hit hit=result.get(i);
+                OfflineSynonymSearch.Plan explained=perChatPlans.get(hit.key);
+                labels[i]=hit.name+" · "+(hit.truncated?"Фрагмент текста · ":"")+
+                    (explained==null?"":explained.sourceMatch(hit.body)+" · ")+hit.label();
+            }
             runOnUiThread(()->{
-                if(isFinishing())return;
+                if(isFinishing()||isDestroyed()||request!=discoveryRequest||token!=loadToken)return;
                 status.setText("Поиск завершён · показано "+result.size()+" результатов (список ограничен)");
                 if(result.isEmpty()){toast("Совпадений не найдено"+(misses>0?" · недоступно чатов: "+misses:"")+
                     (fuzzyUnavailable?" · поиск опечаток не поддержан":""));return;}
-                String[] labels=new String[result.size()];
-                for(int i=0;i<labels.length;i++){
-                    DiscoveryRules.Hit hit=result.get(i);
-                    OfflineSynonymSearch.Plan explained=perChatPlans.get(hit.key);
-                    labels[i]=hit.name+" · "+(explained==null?"":explained.sourceMatch(hit.body)+" · ")+hit.label();
-                }
                 AlertDialog.Builder foundDialog=new FontDialog.Builder(this).setTitle("Поиск · показано "+result.size())
                     .setMessage((plan==null?"Обычный поиск: проверены последние 100 000 ID на чат. ":
                         "Полный FTS4 индекс каждого доступного чата; "+plan.description+". ")+
@@ -911,15 +921,17 @@ public class MainActivity extends Activity {
                         (misses>0?"Недоступно чатов: "+misses+". ":"")+
                         (fuzzyUnavailable?"На некоторых устройствах расширение опечаток недоступно. ":"")+
                         (typoMode?"Опечатки ищутся только среди индексированных слов с похожим началом; не гарантируется полнота. ":"")+
-                        (earliest!=null?"\nСамое раннее подтверждённое совпадение по дате: "+earliest.date+" · "+earliest.name+".":"")+
+                        (earliest!=null?"\nРаннее совпадение среди первых найденных ID каждого чата: "+earliest.date+" · "+earliest.name+".":"")+
                         " Список ограничен, поэтому не все совпадения показаны.")
                     .setItems(labels,(d,index)->{
+                        if(request!=discoveryRequest||token!=loadToken)return;
                         DiscoveryRules.Hit item=result.get(index);
                         if(!canOpenQuoteArchive(item.key)){toast("Чат отсутствует");return;}
                         openSavedQuote(item.id,item.key);
                     });
-                if(earliest!=null)foundDialog.setNeutralButton("Перейти к раннему",(d,w)->
-                    openSavedQuote(earliest.id,earliest.key));
+                if(earliest!=null)foundDialog.setNeutralButton("Перейти к раннему",(d,w)->{
+                    if(request==discoveryRequest&&token==loadToken)openSavedQuote(earliest.id,earliest.key);
+                });
                 foundDialog.setNegativeButton("Закрыть",null).show();
             });
         });
