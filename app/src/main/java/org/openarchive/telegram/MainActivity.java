@@ -4862,13 +4862,17 @@ public class MainActivity extends Activity {
         });
     }
     /** Low-priority, two-item prefetch for the *next* media page; never reads video bytes. */
+    private boolean allowMediaPrefetch(){
+        android.os.PowerManager power=(android.os.PowerManager)getSystemService(POWER_SERVICE);
+        return MediaPrefetchPolicy.allowed(power!=null&&power.isPowerSaveMode(),effectivePerformanceMode());
+    }
     private void scheduleMediaPrefetch(int token,String kind,int nextOffset,int count){
-        if(nextOffset>=count||folder==null)return;
+        if(nextOffset>=count||folder==null||!allowMediaPrefetch())return;
         final MessageDb source=db;
         final DocumentFolder mediaFolder=folder;
         final String prefix=activeKey+"|";
         scheduledPrefetch=()->{
-            if(token!=loadToken||!"media".equals(screen))return;
+            if(token!=loadToken||!"media".equals(screen)||!allowMediaPrefetch())return;
             worker.execute(()->{
                 try{
                     List<MessageDb.Attachment> next=source.mediaPage(kind,nextOffset,Math.max(8,MediaPrefetchPolicy.MAX_NEXT_PAGE_PREVIEWS));
