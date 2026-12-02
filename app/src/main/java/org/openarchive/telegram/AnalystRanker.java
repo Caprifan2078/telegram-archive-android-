@@ -1,0 +1,106 @@
+package org.openarchive.telegram;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.*;
+import java.util.regex.Pattern;
+
+/** Bounded lexical ranking using the existing FTS4 index. No model or new database. */
+final class AnalystRanker {
+    static final int MAX_TERMS=7, MAX_ROWS=4096, MAX_RESULTS=6;
+    private static final Set<String> STOP=new HashSet<>(Arrays.asList(
+        "кто","что","как","какой","какая","какие","какого","каком","когда","где","почему",
+        "сколько","кого","кому","кем","который","которая","которые","которого","такой","такая",
+        "такое","был","была","были","было","есть","это","этот","эта","эти","году","год",
+        "звали","имя","найди","найти","покажи","пожалуйста","скажи","расскажи","объясни",
+        "сообщений","сообщения","переписке","романе","романа","роман","the","what","who","when",
+        "where","which","why","how","was","were","about","does","did","and","for","with"));
+    private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{N}]+");
+    private static final Pattern RU=Pattern.compile("[а-яё]+");
+    private static final String[] ENDINGS={"иями","ями","ами","ого","ему","ому","ыми","ими","ую","юю",
+        "ая","яя","ой","ей","ий","ый","ом","ем","ым","им","ах","ях","ов","ев","ам","ям",
+        "а","я","у","ю","е","и","ы","о","ь","й"};
+    private AnalystRanker(){}
+    static List<String> terms(String question){
+        LinkedHashSet<String> out=new LinkedHashSet<>();
+        if(question==null)return new ArrayList<>();
+        java.util.regex.Matcher m=WORD.matcher(question.toLowerCase(Locale.ROOT));
+        while(m.find()&&out.size()<MAX_TERMS){
+            String word=m.group();
+            if(word.length()>40||word.length()<3||STOP.contains(word))continue;
+            out.add(word);
+        }
+        return new ArrayList<>(out);
+    }
+    static String root(String word){
+        if(!RU.matcher(word).matches()||word.length()<5)return word;
+        for(String suffix:ENDINGS){
+            // Preserve surname endings; a declined form such as Каратаева loses only а.
+            if(suffix.equals("ов")||suffix.equals("ев"))continue;
+            if(word.endsWith(suffix)&&word.length()-suffix.length()>=4)
+                return word.substring(0,word.length()-suffix.length());
+        }
+        return word;
+    }
+    static String query(String question){
+        LinkedHashSet<String> clauses=new LinkedHashSet<>();
+        for(String word:terms(question)){
+            String base=root(word);
+            boolean prefix=RU.matcher(word).matches()&&base.length()>=4;
+            String tail=prefix?"*":"";
+            clauses.add("body:"+base+tail);
+            // Unicode61 distinguishes е and ё; include bounded spelling variants.
+            int variants=0;
+            for(int i=0;i<base.length()&&variants<2;i++){
+                char ch=base.charAt(i);
+                if(ch=='е'||ch=='ё'){
+                    clauses.add("body:"+base.substring(0,i)+(ch=='е'?'ё':'е')+base.substring(i+1)+tail);
+                    variants++;
+                }
+            }
+        }
+        return String.join(" OR ",clauses);
+    }
+    /** Decode SQLite FTS4 matchinfo(pcnalx), unsigned native-endian integers. */
+    static double score(byte[] blob,int bodyColumn){
+        if(blob==null||blob.length<12||blob.length%4!=0)return 0;
+        ByteBuffer b=ByteBuffer.wrap(blob).order(ByteOrder.nativeOrder());
+        long phrases=u(b,0),cols=u(b,1),docs=u(b,2);
+        if(phrases<1||phrases>64||cols<1||cols>16||bodyColumn<0||bodyColumn>=cols||docs<1)return 0;
+        long required=3+2*cols+3*phrases*cols;
+        if(required!=blob.length/4)return 0;
+        int c=(int)cols, column=bodyColumn;
+        double avg=Math.max(1,u(b,3+column)),len=u(b,3+c+column);
+        double norm=1.2*(0.25+0.75*len/avg),sum=0;
+        for(int p=0;p<phrases;p++){
+            int i=3+2*c+3*(p*c+column);
+            long tf=u(b,i),df=u(b,i+2);
+            if(tf==0||df==0||df>docs)continue;
+            double idf=Math.log1p((docs-df+0.5)/(df+0.5));
+            sum+=idf*tf*2.2/(tf+norm);
+        }
+        return sum;
+    }
+    private static long u(ByteBuffer b,int i){return Integer.toUnsignedLong(b.getInt(i*4));}
+    static final class Hit{
+        final long id;final double score;
+        Hit(long id,double score){this.id=id;this.score=score;}
+    }
+    /** Keeps at most six IDs; deterministic ties, no unbounded result list. */
+    static final class Top{
+        private final PriorityQueue<Hit> heap=new PriorityQueue<>(MAX_RESULTS,
+            Comparator.comparingDouble((Hit h)->h.score).thenComparing((a,b)->Long.compare(b.id,a.id)));
+        void add(long id,double score){
+            if(id<=0||!Double.isFinite(score)||score<=0)return;
+            Hit h=new Hit(id,score);
+            if(heap.size()<MAX_RESULTS){heap.add(h);return;}
+            Hit worst=heap.peek();
+            if(score>worst.score||score==worst.score&&id<worst.id){heap.poll();heap.add(h);}
+        }
+        List<Long> ids(){
+            List<Hit> sorted=new ArrayList<>(heap);
+            sorted.sort(Comparator.comparingDouble((Hit h)->h.score).reversed().thenComparingLong(h->h.id));
+            List<Long> out=new ArrayList<>();for(Hit h:sorted)out.add(h.id);return out;
+        }
+    }
+}
