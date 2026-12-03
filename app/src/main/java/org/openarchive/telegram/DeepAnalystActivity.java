@@ -1148,6 +1148,8 @@ public final class DeepAnalystActivity extends Activity {
                 verifyModelForRun();
                 String prompt=AnalystModelCatalog.shortContext(selectedModel)?context.compactPrompt(q,dual!=null):dual==null?context.prompt(q):dual.prompt(q);
                 Class<?> runtime=Class.forName("org.openarchive.telegram.LocalLlmRuntime");
+                final boolean lightweight=AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel));
+                final String usedModel=selectedModel==AnalystModelCatalog.CUSTOM?"Своя модель":AnalystModelCatalog.MODELS[selectedModel].label;
                 String response;boolean missingPart=false;
                 final java.util.List<DeepChatContext.Source> sentSources=new java.util.ArrayList<>();
                 final java.util.Set<Long> cited;
@@ -1166,11 +1168,13 @@ public final class DeepAnalystActivity extends Activity {
                         String partAnswer=null;
                         if(item.hasTopicEvidence&&!item.sources.isEmpty()){
                             partPrompt=AnalystModelCatalog.shortContext(selectedModel)?item.compactPrompt(part,false):item.prompt(part);
-                            partAnswer=(String)generate.invoke(null,model.getAbsolutePath(),partPrompt,taskCancel);
+                            partAnswer=AnalystAnswerRecovery.answer(partPrompt,lightweight,taskCancel,
+                                input->(String)generate.invoke(null,model.getAbsolutePath(),input,taskCancel));
                             for(DeepChatContext.Source src:item.sources)
                                 if(DeepChatContext.sentSource(partPrompt,src.id))sentById.putIfAbsent(src.id,src);
                         }
                         boolean grounded=evidence.record(partPrompt,partAnswer);
+                        if(!AnalystAnswerRecovery.usable(partAnswer,partPrompt)){grounded=false;evidence.incomplete=true;}
                         if(n>0)joined.append("\n\n");
                         joined.append("Вопрос ").append(n+1).append(": ").append(part.replace("[#","［#")).append("\n")
                             .append(grounded?partAnswer:!item.hasTopicEvidence?"Недостаточно тематических источников.":
@@ -1182,8 +1186,9 @@ public final class DeepAnalystActivity extends Activity {
                     sentSources.addAll(sentById.values());
                     response=joined.toString();
                 }else{
-                    response=(String)runtime.getMethod("generate",String.class,String.class,AtomicBoolean.class)
-                        .invoke(null,model.getAbsolutePath(),prompt,taskCancel);
+                    java.lang.reflect.Method generate=runtime.getMethod("generate",String.class,String.class,AtomicBoolean.class);
+                    response=AnalystAnswerRecovery.answer(prompt,lightweight,taskCancel,
+                        input->(String)generate.invoke(null,model.getAbsolutePath(),input,taskCancel));
                     cited=FullChatModelScan.ids(response==null?"":response);
                     unknown=!DeepChatContext.unknownCitations(response==null?"":response,prompt).isEmpty();
                     for(DeepChatContext.Source src:context.sources)
@@ -1195,8 +1200,12 @@ public final class DeepAnalystActivity extends Activity {
                 final String answer=response==null?"":response.trim();
                 runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();results.removeAllViews();
                     boolean missingSide=dual!=null&&!dual.citesBoth(answer,prompt);
-                    boolean unsupported=answer.isEmpty()||cited.isEmpty()||unknown||missingSide||incomplete;
+                    boolean repeated=AnalystAnswerRecovery.repeatedSources(answer);
+                    boolean unsupported=answer.isEmpty()||cited.isEmpty()||unknown||missingSide||incomplete||repeated||
+                        (parts.size()==1&&!AnalystAnswerRecovery.usable(answer,prompt));
                     results.addView(text(unsupported?"Ответ требует проверки":"Ответ модели · сверены номера цитат",18));revealResults();
+                    results.addView(text("Использована модель: "+usedModel,13));
+                    if(repeated)results.addView(text("Модель повторила список реплик вместо содержательного ответа. Проверь источники.",14));
                     if(answer.isEmpty())results.addView(text("Модель не вернула итоговый текст. Ниже доступны найденные источники.",14));
                     if(incomplete)results.addView(text("Не все части запроса получили ссылки на источники.",14));
                     if(missingSide)results.addView(text("Нет ссылок на обе переписки. Сравнение не подтверждено.",14));

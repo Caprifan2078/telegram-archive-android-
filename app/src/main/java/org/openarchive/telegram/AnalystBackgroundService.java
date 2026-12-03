@@ -212,11 +212,14 @@ public final class AnalystBackgroundService extends Service {
                         check(j);
                         String prompt=AnalystModelCatalog.shortContext(j.model)?context.compactPrompt(j.question,dual!=null):dual==null?context.prompt(j.question):dual.prompt(j.question);
                         update(j,AnalystWorkPhase.INFERENCE,"Локальная нейросеть отвечает",-1);
-                        String response=(String)Class.forName("org.openarchive.telegram.LocalLlmRuntime").getMethod("generate",String.class,String.class,AtomicBoolean.class)
-                            .invoke(null,model.getAbsolutePath(),prompt,j.cancel);
+                        java.lang.reflect.Method generate=Class.forName("org.openarchive.telegram.LocalLlmRuntime").getMethod("generate",String.class,String.class,AtomicBoolean.class);
+                        String response=AnalystAnswerRecovery.answer(prompt,AnalystQuestionParts.lightweight(AnalystModelCatalog.key(j.model)),j.cancel,
+                            input->(String)generate.invoke(null,model.getAbsolutePath(),input,j.cancel));
                         check(j);
-                        boolean verified=AnalystQuestionParts.hasEvidence(response,prompt)&&(dual==null||dual.citesBoth(response,prompt));
-                        j.answer=(verified?"Номера цитат существуют; смысл проверь по сообщениям.":"Ответ требует проверки источников.")+"\n"+response;
+                        boolean verified=AnalystAnswerRecovery.usable(response,prompt)&&(dual==null||dual.citesBoth(response,prompt));
+                        j.answer=(verified?"Номера цитат существуют; смысл проверь по сообщениям.":"Ответ требует проверки источников.")+"\n"+(response==null?"":response);
+                        if(AnalystAnswerRecovery.repeatedSources(response))j.answer+="\nМодель повторила список реплик вместо содержательного ответа.";
+                        j.answer+="\nИспользована модель: "+(j.model==AnalystModelCatalog.CUSTOM?"Своя модель":AnalystModelCatalog.MODELS[j.model].label);
                         if(AnalystQuestionParts.lightweight(AnalystModelCatalog.key(j.model)))j.answer+="\nЭкспериментальная модель: может путать авторов.";
                         java.util.ArrayList<DeepChatContext.Source> sent=new java.util.ArrayList<>();
                         for(DeepChatContext.Source s:context.sources)if(DeepChatContext.sentSource(prompt,s.id))sent.add(s);
