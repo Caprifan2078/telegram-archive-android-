@@ -7779,7 +7779,7 @@ public class MainActivity extends Activity {
         final int generation=playbackGeneration;
         inlineHolder=holder;
         RoundControls controls=holder.getTag() instanceof RoundControls?(RoundControls)holder.getTag():null;
-        if(controls!=null){activeRound=controls;if(controls.seek!=null){controls.seek.setEnabled(false);controls.seek.setVisibility(View.VISIBLE);controls.seek.bringToFront();}}
+        if(controls!=null){activeRound=controls;if(controls.timer!=null)controls.timer.setTag(null);if(controls.seek!=null){controls.seek.setEnabled(false);controls.seek.setVisibility(View.VISIBLE);controls.seek.bringToFront();}}
         resolveMedia(path,uri->{
             if(generation!=playbackGeneration||!holder.isAttachedToWindow()||isFinishing())return;
             playingPath=path;
@@ -7934,6 +7934,7 @@ public class MainActivity extends Activity {
             return;
         }
         stopPlayback();final int request=playbackGeneration;
+        timer.setTag(null); // Static duration must not overwrite live playback timing.
         playingPath=path;activeAudioButton=play;audioPreparing=true;audioPlayRequested=true;
         play.setText("❚❚");if(playerPause!=null)playerPause.setText("❚❚");
         if(playerTime!=null)playerTime.setText("Загрузка…");
@@ -7978,29 +7979,32 @@ public class MainActivity extends Activity {
         loadDuration(path,target,"");
     }
     private void loadDuration(String path,TextView target,String prefix){
-        if(folder==null)return;
-        DocumentFolder current=folder;int token=loadToken;
-        String requestedArchive=activeKey;
-        String root=current.rootId();
-        String cacheKey=requestedArchive.length()+":"+requestedArchive+root.length()+":"+root+path;
-        target.setTag(cacheKey);
+        // A recycled label can outlive a disconnected or switched source.
+        target.setTag(null);
+        if(folder==null||path==null)return;
+        final DocumentFolder current=folder;final int token=loadToken;
+        final String requestedArchive=activeKey;
+        final String cacheKey=MediaPreviewWork.cacheKey(requestedArchive,
+            current.uriFor(current.rootId()).toString(),path,"duration",0);
+        final Object request=new Object();
+        target.setTag(request);
         String cached=durations.get(cacheKey);
         if(cached!=null){target.setText(prefix+cached);return;}
-        mediaWorker.execute(()->{
-            if(token!=loadToken)return;
+        final java.lang.ref.WeakReference<TextView> label=new java.lang.ref.WeakReference<>(target);
+        // Duration extraction is disposable preview work, not playback or export.
+        submitPreview(token,()->{
+            if(token!=loadToken||label.get()==null)return;
             String time=null;
             try{Uri uri=current.resolve(path);if(uri!=null){MediaMetadataRetriever reader=new MediaMetadataRetriever();
                 try{reader.setDataSource(this,uri);String raw=reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
                     if(raw!=null)time=formatTime((int)(Long.parseLong(raw)/1000));}finally{reader.release();}
             }}catch(Exception ignored){}
-            String result=time;
+            final String result=time;
             runOnUiThread(()->{
-                if(!isFinishing()&&token==loadToken&&current==folder&&requestedArchive.equals(activeKey)){
-                    // A missing or temporarily inaccessible original must not poison the cache.
-                    if(result!=null)durations.put(cacheKey,result);
-                    if(cacheKey.equals(target.getTag()))
-                        target.setText(prefix+(result==null?"—":result));
-                }
+                if(isFinishing()||isDestroyed()||token!=loadToken||current!=folder||!requestedArchive.equals(activeKey))return;
+                if(result!=null)durations.put(cacheKey,result);
+                TextView view=label.get();
+                if(view!=null&&view.getTag()==request)view.setText(prefix+(result==null?"—":result));
             });
         });
     }

@@ -52,41 +52,42 @@ public class InlineTranscriptRegressionTest {
             for(int attempt=0;attempt<2;attempt++){
                 try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                     UiObject2 chat=device.wait(Until.findObject(By.text("QA inline voice")),15000);
-                    assertNotNull(chat);chat.click();
+                    assertNotNull("Open synthetic chat on attempt "+attempt,chat);chat.click();
                     UiObject2 action=device.wait(Until.findObject(By.desc("Расшифровать звук локально")),15000);
-                    assertNotNull(action);assertNull(device.findObject(By.text(transcript)));action.click();
+                    assertNotNull("Find inline disclosure on attempt "+attempt,action);assertNull("Transcript must start collapsed",device.findObject(By.text(transcript)));action.click();
                     UiObject2 result=device.wait(Until.findObject(By.text(transcript)),5000);assertNotNull("Saved result should show without model or source",result);
-                    UiObject2 hide=device.wait(Until.findObject(By.desc("Скрыть расшифровку")),5000);assertNotNull(hide);
+                    UiObject2 hide=device.wait(Until.findObject(By.desc("Скрыть расшифровку")),5000);assertNotNull("Expanded transcript must provide collapse action",hide);
                     assertTrue("Text must be below its own disclosure control",result.getVisibleBounds().top>=hide.getVisibleBounds().bottom);
                     if(attempt==0){
                         device.executeShellCommand("screencap -p /sdcard/Download/qa142-transcript-expanded.png");
                         UiObject2 actions=device.wait(Until.findObject(By.desc("Действия с расшифровкой")),5000);
-                        assertNotNull(actions);actions.click();
+                        assertNotNull("Expanded transcript action menu must be visible",actions);actions.click();
                         UiObject2 copy=device.wait(Until.findObject(By.text("Скопировать весь текст")),5000);
-                        assertNotNull(copy);copy.click();device.waitForIdle();
+                        assertNotNull("Explicit copy menu action",copy);copy.click();device.waitForIdle();
                         scenario.onActivity(activity->{
                             android.content.ClipboardManager clipboard=(android.content.ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE);
                             android.content.ClipData actual=clipboard.getPrimaryClip();
                             assertNotNull("Explicit copy must put text in clipboard",actual);
                             assertEquals(transcript,actual.getItemAt(0).getText().toString());
+                            assertNotNull("Sensitive clipboard extras must exist",actual.getDescription().getExtras());
                             assertTrue("Sensitive preview flag",actual.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE"));
                         });
                         hide=device.wait(Until.findObject(By.desc("Скрыть расшифровку")),5000);
-                        assertNotNull(hide);hide.click();assertTrue(device.wait(Until.gone(By.text(transcript)),5000));
+                        assertNotNull("Expanded transcript must provide collapse action",hide);hide.click();assertTrue("Collapse must hide saved text",device.wait(Until.gone(By.text(transcript)),5000));
                         UiObject2 show=device.wait(Until.findObject(By.desc("Показать сохранённую расшифровку")),5000);
-                        assertNotNull(show);assertNull(device.findObject(By.desc("Действия с расшифровкой")));
+                        assertNotNull("Collapsed transcript must expose expand action",show);assertNull("Collapsed transcript must hide action menu",device.findObject(By.desc("Действия с расшифровкой")));
                         device.executeShellCommand("screencap -p /sdcard/Download/qa142-transcript-collapsed.png");
-                        show.click();assertNotNull(device.wait(Until.findObject(By.text(transcript)),5000));
+                        show.click();assertNotNull("Re-expansion must restore saved text",device.wait(Until.findObject(By.text(transcript)),5000));
                         UiObject2 menu=device.wait(Until.findObject(By.desc("Действия с расшифровкой")),5000);
-                        assertNotNull(menu);menu.click();
+                        assertNotNull("Re-expanded transcript action menu",menu);menu.click();
                         UiObject2 advanced=device.wait(Until.findObject(By.text("Заметки, конспект и настройки")),5000);
-                        assertNotNull(advanced);advanced.click();
-                        assertNotNull(device.wait(Until.findObject(By.text("Расшифровка медиа")),15000));
+                        assertNotNull("Advanced workspace menu action",advanced);advanced.click();
+                        assertNotNull("Advanced transcript workspace must open",device.wait(Until.findObject(By.text("Расшифровка медиа")),15000));
                         assertNotNull("Cache remains readable without audio",device.wait(Until.findObject(By.text(transcript)),5000));
                         assertNull("No pointless re-recognition without source",device.findObject(By.text("Распознать заново")));
-                        assertNotNull(device.findObject(By.text("Копировать")));
+                        assertNotNull("Advanced workspace copy control",device.findObject(By.text("Копировать")));
                         device.pressBack();
-                        assertNotNull(device.wait(Until.findObject(By.text(transcript)),10000));
+                        assertNotNull("Back must restore inline saved text",device.wait(Until.findObject(By.text(transcript)),10000));
                     }
                 }
             }
