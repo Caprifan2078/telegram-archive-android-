@@ -2826,24 +2826,31 @@ public class MainActivity extends Activity {
                 for(int i=0;i<pins.size();i++)if(pins.get(i).id==pinnedFocus){selected=i;break;}
                 MessageDb.Item current=pins.get(selected);pinnedFocus=current.id;
                 LinearLayout bar=row();bar.setPadding(px(8),px(5),px(6),px(5));
-                bar.setBackground(shape(0xff1b3548,12));
-                LinearLayout.LayoutParams outer=p(-1,62);outer.setMargins(px(2),px(3),px(2),px(5));pinnedBar.addView(bar,outer);
-                TextView stripe=text("┃",28,ACCENT);stripe.setGravity(Gravity.CENTER);
-                bar.addView(stripe,p(16,49));
+                bar.setBackground(outlined(PANEL,12,false));
+                bar.setMinimumHeight(px(62));
+                LinearLayout.LayoutParams outer=p(-1,-2);outer.setMargins(px(2),px(3),px(2),px(5));pinnedBar.addView(bar,outer);
+                View stripe=new View(this);stripe.setBackground(shape(ACCENT,2));
+                stripe.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                bar.addView(stripe,p(3,38));
                 LinearLayout info=column();info.setGravity(Gravity.CENTER_VERTICAL);
-                info.setPadding(px(4),0,px(4),0);
-                bar.addView(info,new LinearLayout.LayoutParams(0,-1,1));
-                TextView caption=text("📌 Закреплённое сообщение  ·  "+(selected+1)+"/"+pins.size(),11,ACCENT);
-                caption.setTypeface(null,Typeface.BOLD);info.addView(caption);
+                info.setPadding(px(9),px(6),px(4),px(6));info.setMinimumHeight(px(48));
+                bar.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+                TextView caption=text("Закреплено"+(pins.size()>1?" · "+(selected+1)+"/"+pins.size():""),12,ACCENT);
+                caption.setTypeface(null,Typeface.BOLD);caption.setSingleLine(true);caption.setEllipsize(TextUtils.TruncateAt.END);info.addView(caption);
                 String summary=current.body==null||current.body.trim().isEmpty()?"Медиафайл":current.body;
-                TextView snippet=text(clip(summary,78),13,FG);snippet.setSingleLine(true);info.addView(snippet);
+                TextView snippet=text(clip(summary,180).replaceAll("\\s+"," ").trim(),14,FG);
+                snippet.setSingleLine(true);snippet.setEllipsize(TextUtils.TruncateAt.END);info.addView(snippet);
+                info.setContentDescription("Закреплённое сообщение. "+snippet.getText()+". Перейти к сообщению");
                 info.setOnClickListener(v->jump(current.id,""));
-                final int nextIndex=(selected+1)%pins.size();
-                TextView next=text("⌄",27,FG);next.setGravity(Gravity.CENTER);
-                bar.addView(next,p(34,45));next.setOnClickListener(v->{
-                    pinnedFocus=pins.get(nextIndex).id;renderPinnedBar();
-                });
-                TextView unpin=text("✕",20,SUB);unpin.setGravity(Gravity.CENTER);bar.addView(unpin,p(32,45));
+                info.setOnLongClickListener(v->{showPinList();return true;});
+                if(pins.size()>1){
+                    final int nextIndex=(selected+1)%pins.size();
+                    Button next=transportButton("⌄","Следующее закреплённое сообщение",false);
+                    bar.addView(next,p(48,48));next.setOnClickListener(v->{
+                        pinnedFocus=pins.get(nextIndex).id;renderPinnedBar();
+                    });
+                }
+                Button unpin=transportButton("✕","Открепить сообщение",false);bar.addView(unpin,p(48,48));
                 unpin.setOnClickListener(v->unpinMessage(current.id));
                 bar.setOnLongClickListener(v->{showPinList();return true;});
                 bar.setAlpha(1f);bar.setTranslationY(0f); // Stable pinned preview: no repeated entrance during refresh.
@@ -3213,15 +3220,23 @@ public class MainActivity extends Activity {
             LinearLayout queryRow=row();queryRow.setGravity(Gravity.CENTER_VERTICAL);
             queryRow.addView(searchInput,new LinearLayout.LayoutParams(0,px(48),1));
             Button clear=btn("✕");clear.setContentDescription("Очистить текст поиска");
-            LinearLayout.LayoutParams clearSize=p(42,48);clearSize.leftMargin=px(4);queryRow.addView(clear,clearSize);
+            LinearLayout.LayoutParams clearSize=p(48,48);clearSize.leftMargin=px(4);queryRow.addView(clear,clearSize);
             Button submit=btn("Найти");submit.setContentDescription("Выполнить поиск");
             LinearLayout.LayoutParams submitSize=p(72,48);submitSize.leftMargin=px(4);queryRow.addView(submit,submitSize);
             searchArea.addView(queryRow,p(-1,52));
+            clear.setEnabled(searchInput.length()>0);clear.setAlpha(clear.isEnabled()?1f:.5f);
+            searchInput.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+                public void onTextChanged(CharSequence value,int start,int before,int count){
+                    clear.setEnabled(value.length()>0);clear.setAlpha(clear.isEnabled()?1f:.5f);
+                }
+                public void afterTextChanged(android.text.Editable value){}
+            });
             clear.setOnClickListener(v->{searchInput.setText("");applySearch();});
             submit.setOnClickListener(v->applySearch());
             LinearLayout controls=row();quickButton=btn("По словам");deepButton=btn("По фразе и фильтрам");
-            controls.addView(quickButton,new LinearLayout.LayoutParams(0,px(43),1));controls.addView(deepButton,new LinearLayout.LayoutParams(0,px(43),1));
-            searchArea.addView(controls,p(-1,49));
+            controls.addView(quickButton,new LinearLayout.LayoutParams(0,px(48),1));controls.addView(deepButton,new LinearLayout.LayoutParams(0,px(48),1));
+            searchArea.addView(controls,p(-1,52));
             quickButton.setBackground(ViewerUi.control(this,!deep?HIGHLIGHT:PANEL,10,themeIndex==2));deepButton.setBackground(ViewerUi.control(this,deep?HIGHLIGHT:PANEL,10,themeIndex==2));
             quickButton.setSelected(!deep);deepButton.setSelected(deep);
             quickButton.setOnClickListener(v->switchSearchMode(false));
