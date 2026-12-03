@@ -22,7 +22,9 @@ public class GigaAmSpeechIntegrationTest {
             String result=(String)Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",
                 Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class)
                 .invoke(null,target,Uri.fromFile(file),"gigaam","ru",cancel,(Consumer<String>)ignored->{});
-            assertNotNull(result);String lower=result.toLowerCase(Locale.ROOT);
+            assertNotNull(result);
+            SpeechTranscriptionIntegrationTest.report("gigaam","voice.ogg",file,SpeechTranscriptionIntegrationTest.RUSSIAN_REFERENCE,result,android.os.SystemClock.elapsedRealtime()-start);
+            String lower=result.toLowerCase(Locale.ROOT);
             int hits=0;for(String expected:new String[]{"привет","провер","голос","сообщен","один","два","три"})if(lower.contains(expected))hits++;
             android.util.Log.i("SpeechBenchmark","gigaam elapsed_ms="+(android.os.SystemClock.elapsedRealtime()-start)+" expected_terms="+hits+"/7");
             assertTrue("GigaAM must meet original recognition threshold: "+result,hits>=2);
