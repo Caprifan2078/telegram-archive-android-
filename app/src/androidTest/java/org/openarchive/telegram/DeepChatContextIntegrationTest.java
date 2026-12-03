@@ -7,6 +7,35 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.Assert.*;
 public class DeepChatContextIntegrationTest {
+    @Test public void focusedRankingFindsRareCompoundEvidenceBeyondEdgeBudget(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="focus_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(c,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            long target=0;
+            sql.beginTransaction();
+            try{
+                for(int i=1;i<=10001;i++){
+                    long id=db.stage(sql,"QA","2026-02-01 12:00",
+                        i==5001?"Наташа вышла замуж в 1813 году.":"Наташа беседовала с подругой",null,"");
+                    if(i==5001)target=id;
+                }
+                sql.setTransactionSuccessful();
+            }finally{sql.endTransaction();}
+            db.publishStaged(sql);
+            String question="Когда Наташа вышла замуж?";
+            DeepChatContext found=DeepChatContext.read(c.getDatabasePath(DeepChatContext.dbName(key)),question,new AtomicBoolean(),true);
+            final long expected=target;
+            assertTrue(found.method,found.method.contains("BM25"));
+            assertFalse(found.priority.isEmpty());
+            assertEquals("Focused compound evidence should be the first candidate",expected,found.priority.get(0).longValue());
+            assertTrue(DeepChatContext.sentSource(found.compactPrompt(question,false),expected));
+            assertTrue(found.sources.stream().anyMatch(x->x.id==expected&&x.body.contains("1813")));
+            assertTrue(found.sources.size()<=DeepChatContext.MAX_SOURCES);
+            assertEquals(10001,db.totalMessages());
+        }finally{db.close();c.deleteDatabase(DeepChatContext.dbName(key));}
+    }
     @Test public void longFollowupFindsSpecificMessageWithoutRanker(){
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="followup_"+UUID.randomUUID().toString().replace("-","");

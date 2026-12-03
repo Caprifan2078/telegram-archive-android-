@@ -83,7 +83,7 @@ final class DeepChatContext {
             List<OfflineSynonymSearch.Plan> plans=OfflineSynonymSearch.analystPlans(question);
             // New ranked candidates reserve only six of the existing direct-hit slots.
             // Keep chronological and reply evidence; ranking is not proof of meaning.
-            List<Long> ranked=behavior||!useRanking?Collections.emptyList():collectRanked(db,question,picked,cancelled);
+            List<Long> ranked=behavior||!useRanking?Collections.emptyList():collectRanked(db,question,picked,cancelled,total);
             if(!ranked.isEmpty())method+=" + ограниченное ранжирование BM25";
             List<Long> middle=new ArrayList<>();
             boolean firstPlan=true;
@@ -310,34 +310,47 @@ final class DeepChatContext {
         }
         return added;
     }
-    private static List<Long> collectRanked(SQLiteDatabase db,String question,Map<Long,Source> rows,AtomicBoolean cancel){
+    private static List<Long> scanRanked(SQLiteDatabase db,String match,int cap,long nanosPerPass,
+            int[] remaining,AtomicBoolean cancel){
+        AnalystRanker.Top top=new AnalystRanker.Top();
+        int half=cap/2;
+        for(int pass=0;pass<2&&!cancel.get()&&remaining[0]>0;pass++){
+            int limit=Math.min(pass==0?half:cap-half,remaining[0]);
+            if(limit<=0)break;
+            long until=System.nanoTime()+nanosPerPass;
+            String order=pass==0?"ASC":"DESC";
+            int scanned=0;
+            boolean exhausted=false;
+            try(Cursor c=db.rawQuery("SELECT docid,matchinfo(messages_fts,'pcnalx') FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid "+order+" LIMIT "+limit,new String[]{match})){
+                while(!cancel.get()&&System.nanoTime()<until&&scanned<limit){
+                    if(!c.moveToNext()){exhausted=true;break;}
+                    remaining[0]--;scanned++;
+                    top.add(c.getLong(0),AnalystRanker.score(c.getBlob(1),1));
+                }
+            }
+            if(pass==0&&exhausted)break;
+        }
+        return top.ids();
+    }
+    private static List<Long> collectRanked(SQLiteDatabase db,String question,Map<Long,Source> rows,AtomicBoolean cancel,long total){
         if(cancel.get()||rows.size()>=MAX_DIRECT_HITS-3)return Collections.emptyList();
         String match=AnalystRanker.query(question);
         if(match.isEmpty())return Collections.emptyList();
-        AnalystRanker.Top top=new AnalystRanker.Top();
-        // Hard row cap and cooperative time/cancel budget. A cursor query may itself
-        // take longer; this is NOT a hard latency guarantee.
-        try{
-            int half=AnalystRanker.MAX_ROWS/2;
-            for(int pass=0;pass<2&&!cancel.get();pass++){
-                long until=System.nanoTime()+175_000_000L;
-                String order=pass==0?"ASC":"DESC";
-                int scanned=0;
-                boolean exhausted=false;
-                try(Cursor c=db.rawQuery("SELECT docid,matchinfo(messages_fts,'pcnalx') FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid "+order+" LIMIT "+half,new String[]{match})){
-                    while(!cancel.get()&&System.nanoTime()<until&&scanned<half){
-                        if(!c.moveToNext()){exhausted=true;break;}
-                        top.add(c.getLong(0),AnalystRanker.score(c.getBlob(1),1));scanned++;
-                    }
-                }
-                if(pass==0&&exhausted)break;
-            }
-        }catch(android.database.sqlite.SQLiteException incompatible){
-            // Older/OEM FTS variants can reject matchinfo; preserve original retrieval.
-            return Collections.emptyList();
+        // Keep the original overall candidate budget. In large archives reserve a
+        // small intersection pass to reach rare multi-term hits beyond edge windows.
+        // FTS dialects differ: an unsupported focused query must not disable broad retrieval.
+        int[] remaining={AnalystRanker.MAX_ROWS};
+        List<Long> focus=Collections.emptyList(),broad=Collections.emptyList();
+        String focused=total>AnalystRanker.MAX_ROWS?AnalystRankFocus.query(question):"";
+        if(!focused.isEmpty()){
+            try{focus=scanRanked(db,focused,AnalystRankFocus.MAX_ROWS,50_000_000L,remaining,cancel);}
+            catch(android.database.sqlite.SQLiteException incompatible){/* preserve broad ranking */}
         }
+        try{
+            broad=scanRanked(db,match,remaining[0],focused.isEmpty()?175_000_000L:125_000_000L,remaining,cancel);
+        }catch(android.database.sqlite.SQLiteException incompatible){/* preserve original lexical retrieval */}
         List<Long> added=new ArrayList<>();
-        for(long id:top.ids()){
+        for(long id:AnalystRankFocus.combine(focus,broad)){
             if(cancel.get()||rows.size()>=MAX_DIRECT_HITS-3)break;
             if(rows.containsKey(id)){added.add(id);continue;}
             try(Cursor c=db.rawQuery("SELECT id,author,date_text,substr(body,1,321) FROM messages WHERE id=?",new String[]{Long.toString(id)})){

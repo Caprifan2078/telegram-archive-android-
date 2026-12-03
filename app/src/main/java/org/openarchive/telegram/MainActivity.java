@@ -6162,7 +6162,7 @@ public class MainActivity extends Activity {
                     LinearLayout block=column();block.setBackground(glass(PANEL,12));
                     LinearLayout.LayoutParams lp=p(-1,-2);lp.setMargins(px(3),px(5),px(3),px(4));list.addView(block,lp);
                     String monthName=month.month;try{monthName=java.time.YearMonth.parse(month.month).format(java.time.format.DateTimeFormatter.ofPattern("LLLL",Locale.forLanguageTag("ru-RU")));}catch(Exception ignored){}
-                    final String monthLabel=monthName.substring(0,1).toUpperCase(Locale.ROOT)+monthName.substring(1)+"  ·  "+month.count+" файлов";
+                    final String monthLabel=monthName.substring(0,1).toUpperCase(Locale.ROOT)+monthName.substring(1)+"  ·  "+RussianFileCount.label(month.count);
                     TextView title=text(monthLabel+"  ▾",15,FG);
                     title.setPadding(px(13),px(12),px(8),px(12));block.addView(title,p(-1,-2));
                     LinearLayout previews=column();block.addView(previews,p(-1,-2));
@@ -6985,7 +6985,7 @@ public class MainActivity extends Activity {
         if(!activeKey.equals(selectedMediaArchive)){clearMediaSelection();toast("Выбран другой чат");return;}
         if(folder==null){toast("Папка с медиа не выбрана");return;}
         String[] destinations={"Галерея / Музыка", "Все в Загрузки"};
-        new FontDialog.Builder(this).setTitle("Сохранить "+mediaSelection.size()+" файлов")
+        new FontDialog.Builder(this).setTitle("Сохранить "+RussianFileCount.label(mediaSelection.size()))
           .setMessage("Оригиналы не изменятся. Файлы сохраняются по очереди; операцию можно отменить после текущего файла. " +
               "OGG и Opus остаются в исходном формате, это не MP3-конвертация.")
           .setItems(destinations,(dlg,index)->{
@@ -7123,7 +7123,7 @@ public class MainActivity extends Activity {
                 header.setOnClickListener(v->showPage());
                 renderMedia(media);
                 bottomPager.setVisibility(View.GONE);
-                status.setText("Коллекция: "+media.size()+" файлов, показано до 200. Оригиналы не дублируются.");
+                status.setText("Коллекция: "+RussianFileCount.label(media.size())+", показано до 200. Оригиналы не дублируются.");
             });
         });
     }
