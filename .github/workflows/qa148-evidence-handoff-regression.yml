@@ -66,7 +66,8 @@ jobs:
             qa/host_tests/MicroNotesHostCheck.java \
             qa/host_tests/DuplicateNoteCheck.java \
             qa/host_tests/NoteDetailHostCheck.java \
-            qa/host_tests/NoteContentHostCheck.java
+            qa/host_tests/NoteContentHostCheck.java \
+            qa/host_tests/SingleRepeatHostCheck.java
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystPartEvidenceHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.TruncatedCitationHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.FinalAnswerHostCheck
@@ -91,6 +92,7 @@ jobs:
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.DuplicateNoteCheck
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.NoteDetailHostCheck
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.NoteContentHostCheck
+          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.SingleRepeatHostCheck
           python3 qa/host_tests/test_rank_focus.py "$RUNNER_TEMP/qa158-focus"
           python3 qa/host_tests/test_ranked_retrieval.py "$RUNNER_TEMP/qa154-rank"
       - uses: gradle/actions/setup-gradle@v4
