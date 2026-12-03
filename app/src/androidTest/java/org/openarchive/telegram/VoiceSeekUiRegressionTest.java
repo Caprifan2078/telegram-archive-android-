@@ -59,7 +59,8 @@ public class VoiceSeekUiRegressionTest {
                 UiObject2 play=device.wait(Until.findObject(By.text("▶")),15000);
                 assertNotNull("Voice play missing",play);play.click();
                 assertNotNull("Voice did not start",device.wait(Until.findObject(By.text("❚❚")),15000));
-                UiObject2 pause=device.findObject(By.text("❚❚"));pause.click();
+                assertNotNull("Voice decoder did not prepare",device.wait(Until.findObject(By.desc("Перемотка голосового сообщения").enabled(true)),15000));
+                UiObject2 pause=device.findObject(By.text("❚❚"));assertNotNull(pause);pause.click();
                 assertNotNull("Voice did not pause",device.wait(Until.findObject(By.text("▶")),10000));
                 seek=device.wait(Until.findObject(By.desc("Перемотка голосового сообщения")),5000);
                 assertNotNull(seek);assertTrue("Seek should be enabled",seek.isEnabled());
