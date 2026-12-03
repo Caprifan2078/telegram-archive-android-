@@ -11,6 +11,40 @@ import static org.junit.Assert.*;
 /** Actual SQLite archive and exact character coverage; deterministic generator
  * isolates the scanner from inference quality. Real weights tested separately. */
 public class FullChatModelScanIntegrationTest {
+    @Test public void interruptedWideScanPublishesAlreadyGeneratedNotesWithoutCompletingBlock()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        for(boolean cancelInstead:new boolean[]{false,true}){
+            String key="qa_partial_"+UUID.randomUUID().toString().replace("-","");
+            MessageDb db=new MessageDb(ctx,key);
+            try{
+                SQLiteDatabase sql=db.getWritableDatabase();
+                long id=db.stage(sql,"А","2026-01-01","я".repeat(1800),null,"");
+                db.publishStaged(sql);
+                AtomicBoolean cancel=new AtomicBoolean();
+                List<String> partial=new ArrayList<>(),complete=new ArrayList<>();
+                int[] calls={0};
+                FullChatModelScan.Progress progress=new FullChatModelScan.Progress(){
+                    public void update(long a,long b,long c){}
+                    public void detail(long a,long b,long c,long d){if(cancelInstead)cancel.set(true);}
+                    public void block(long index,String note){complete.add(note);}
+                    public void partial(long index,String note){assertEquals(1,index);partial.add(note);}
+                };
+                try{
+                    FullChatModelScan.Report r=FullChatModelScan.read(ctx.getDatabasePath(DeepChatContext.dbName(key)),"Что произошло?",true,false,true,cancel,p->{
+                        if(++calls[0]>1)throw new java.io.IOException("Synthetic inference failure");
+                        return "[#"+id+"] Сохранённый факт";
+                    },progress);
+                    assertTrue(cancelInstead);assertFalse(r.complete);assertEquals(0,r.blocks);
+                    assertEquals(1,r.blockNotes.size());
+                }catch(java.io.IOException expected){assertFalse(cancelInstead);}
+                assertTrue(complete.isEmpty());
+                assertEquals(1,partial.size());
+                assertTrue(partial.get(0).contains("Незавершённый блок"));
+                assertTrue(partial.get(0).contains("Сохранённый факт"));
+                assertEquals(1,db.totalMessages());
+            }finally{db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));}
+        }
+    }
     @Test public void allTextAndAllLogicalBlocksAreReadWithoutChangingDatabase()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="qa_full_"+UUID.randomUUID().toString().replace("-","");

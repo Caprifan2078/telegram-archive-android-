@@ -36,5 +36,10 @@ final class AnalystMicroNotes {
         notes.clear();chars=0;omitted=false;
         return extra;
     }
+    /** Drain only already generated notes; never imply that the block was completed. */
+    String finishPartial(){
+        String detail=finish("");
+        return detail.isEmpty()?"":"Незавершённый блок · итог не сформирован."+detail;
+    }
     int retainedChars(){return used;}
 }
