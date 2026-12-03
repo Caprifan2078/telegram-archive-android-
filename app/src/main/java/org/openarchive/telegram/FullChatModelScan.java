@@ -12,7 +12,7 @@ import java.util.regex.*;
 final class FullChatModelScan {
     static final int BLOCK=1800, PART=800, NOTES=1700;
     interface Generator { String generate(String prompt)throws Exception; }
-    interface Progress {void update(long rows,long total,long blocks);default void detail(long chars,long totalChars,long blocks,long passes){} default void block(long index,String note){}}
+    interface Progress {void update(long rows,long total,long blocks);default void detail(long chars,long totalChars,long blocks,long passes){} default void block(long index,String note){} default void partial(long index,String note){}}
     interface Sink {void accept(String text)throws Exception;}
     static final class Chunks {
         private final StringBuilder block=new StringBuilder();
@@ -211,6 +211,14 @@ final class FullChatModelScan {
             current=new Reducer(this);logicalChars=0;logicalRows=0;
             progress.update(report.rows,report.total,report.blocks);progress.detail(report.chars,report.totalChars,report.blocks,report.passes);
         }
+        void publishPartial(){
+            if(!wideSmall)return;
+            String detail=independentNotes.finishPartial();
+            if(detail.isEmpty())return;
+            report.unverified=true;
+            if(report.blockNotes.size()<MAX_VISIBLE_NOTES)report.blockNotes.add(detail);
+            progress.partial(report.blocks+1,detail);
+        }
         void finish()throws Exception{
             finishBlock();
             report.notes=all.finish();
@@ -238,7 +246,14 @@ final class FullChatModelScan {
                     session.finish();r.complete=r.rows==r.total&&r.chars==r.totalChars;
                     progress.update(r.rows,r.total,r.blocks);progress.detail(r.chars,r.totalChars,r.blocks,r.passes);
                 }
-            }catch(InterruptedException cancelled){if(!cancel.get())throw cancelled;}
+            }catch(InterruptedException cancelled){
+                session.publishPartial();
+                if(!cancel.get())throw cancelled;
+            }catch(Exception failure){
+                session.publishPartial();
+                throw failure;
+            }
+            if(!r.complete)session.publishPartial();
             if(!r.complete&&r.notes.isEmpty())r.notes="Итог не сформирован. Завершённые блоки доступны отдельно.";
             Set<Long> refs=ids(r.notes);
             for(String block:r.blockNotes)refs.addAll(ids(block));

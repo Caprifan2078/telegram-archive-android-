@@ -184,6 +184,7 @@ public final class AnalystBackgroundService extends Service {
                                 j.completedBlocks=index;
                                 completedNotes.add(index,note);
                             }
+                            public void partial(long index,String note){completedNotes.add(index,note);}
                         });
                     j.answer=(report.complete?"Вся переписка прочитана":"Неполный проход")+" · "+AnalystTextScope.number(report.chars)+" из "+AnalystTextScope.number(report.totalChars)+" знаков · "+report.rows+" из "+report.total+" сообщений.\nБлоков: "+report.blocks+" · запросов модели: "+report.passes+"\n\nИтоговый ответ (сжатие может пропускать детали):\n"+report.notes;
                     j.completedBlocks=report.blocks;
