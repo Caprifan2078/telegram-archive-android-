@@ -142,28 +142,46 @@ fi
 grep -E 'AnalystPerf:|TG_ARCHIVE_BENCH' app/build/ui-audit/logcat.txt | tail -n 40 || true
 if [[ "$result" != 0 ]]; then
   grep -E 'PatternSyntaxException|ExceptionInInitializerError|Caused by:|AssertionError' app/build/ui-audit/logcat.txt | tail -n 60 || true
-  exit "$result"
 fi
-python3 - "$selector" <<'PY'
+# Preserve partial test evidence even if Gradle or a screenshot gate failed.
+report_status=0
+python3 - "$selector" <<'PY' || report_status=$?
 import pathlib, sys, xml.etree.ElementTree as ET
 expected = set(sys.argv[1].split(","))
 counts = dict.fromkeys(expected, 0)
 failed = []
-for path in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
-    for case in ET.parse(path).getroot().iter("testcase"):
+parse_errors = []
+seen = set()
+for path in sorted(pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml")):
+    try:
+        cases = ET.parse(path).getroot().iter("testcase")
+    except (ET.ParseError, OSError) as exc:
+        parse_errors.append(f"{path}: {exc}")
+        continue
+    for case in cases:
         name = case.get("classname")
         if name not in counts:
             continue
-        if any(case.find(tag) is not None for tag in ("failure", "error", "skipped")):
-            failed.append(name + "." + str(case.get("name")))
+        method = name + "." + str(case.get("name"))
+        if method in seen:
+            parse_errors.append("Duplicate test record: " + method)
+            continue
+        seen.add(method)
+        problem = next((case.find(tag) for tag in ("failure", "error", "skipped") if case.find(tag) is not None), None)
+        if problem is not None:
+            failed.append(method + " [" + problem.tag + "] " + (problem.get("message") or "")[:300])
         else:
             counts[name] += 1
 lines = [f"{name}: {count} passed" for name, count in sorted(counts.items())]
 lines.append(f"Total passed: {sum(counts.values())}")
 lines.extend("Not passed: " + name for name in failed)
+lines.extend("Report error: " + error for error in parse_errors)
+lines.extend("No successful test: " + name for name, count in sorted(counts.items()) if count == 0)
 report = "\n".join(lines) + "\n"
 pathlib.Path("app/build/ui-audit/results.txt").write_text(report, encoding="utf-8")
 print(report)
-if failed or any(count == 0 for count in counts.values()):
+if failed or parse_errors or any(count == 0 for count in counts.values()):
     sys.exit("Integrated audit failed or a selected class did not execute")
 PY
+if [[ "$result" != 0 ]]; then exit "$result"; fi
+exit "$report_status"
