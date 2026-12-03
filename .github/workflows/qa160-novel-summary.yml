@@ -1,12 +1,12 @@
-name: QA167 expanded Qwen summary
+name: QA168 all-model novel laboratory
 on:
   push:
-    branches: [qa/qa167-expanded-summary-20261203]
+    branches: [qa/qa168-all-model-novel-lab-20261203]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: qa167-novel-summary-${{ github.ref }}
+  group: qa168-novel-summary-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   corpus:
@@ -23,13 +23,14 @@ jobs:
           java-version: '21'
       - name: Verify public-domain corpus and diagnostic grader
         run: |
+          (cd qa/host_tests && python3 -m unittest -v test_novel_model_report.py)
           python3 qa/host_tests/prepare_war_and_peace.py "$RUNNER_TEMP/novel"
           mkdir -p "$RUNNER_TEMP/grade"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/grade" app/src/androidTest/java/org/openarchive/telegram/NovelSummaryGrade.java qa/host_tests/NovelSummaryGradeHostCheck.java
           java -cp "$RUNNER_TEMP/grade" org.openarchive.telegram.NovelSummaryGradeHostCheck
       - uses: actions/upload-artifact@v4
         with:
-          name: qa167-pinned-novel
+          name: qa168-pinned-novel
           path: ${{ runner.temp }}/novel/
           if-no-files-found: error
           retention-days: 7
@@ -41,8 +42,32 @@ jobs:
       max-parallel: 2
       matrix:
         include:
+          - model: qwen06
+            ram: 5120M
+          - model: qwen17
+            ram: 8192M
+          - model: gemma4community
+            ram: 8192M
+          - model: qwen3508
+            ram: 8192M
+          - model: qwen352
+            ram: 8192M
+          - model: lfm2526
+            ram: 8192M
+          - model: huihui352
+            ram: 8192M
+          - model: gemma4skillsafe
+            ram: 8192M
           - model: qwen06q4
             ram: 5120M
+          - model: qwen2515
+            ram: 8192M
+          - model: gemmae2baltprobe
+            ram: 8192M
+          - model: lfm350q4probe
+            ram: 8192M
+          - model: lfm700q4probe
+            ram: 8192M
     name: Summary / ${{ matrix.model }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -52,7 +77,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: qa167-pinned-novel
+          name: qa168-pinned-novel
           path: app/src/androidTest/assets/war-and-peace
       - uses: actions/setup-java@v4
         with:
@@ -86,9 +111,34 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa167-summary-${{ matrix.model }}
+          name: qa168-summary-${{ matrix.model }}
           retention-days: 14
           path: |
             app/build/outputs/androidTest-results/
             app/build/reports/androidTests/
             app/build/ui-audit/
+
+  report:
+    if: always() && github.event.repository.private == false
+    needs: [corpus, inference]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: qa168-summary-*
+          path: ${{ runner.temp }}/model-artifacts
+      - name: Build transparent comparison
+        run: |
+          python3 qa/host_tests/novel_model_report.py "$RUNNER_TEMP/model-artifacts" app/src/main/java/org/openarchive/telegram/AnalystModelCatalog.java "$RUNNER_TEMP/model-report"
+          cat "$RUNNER_TEMP/model-report/models.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa168-model-comparison
+          path: ${{ runner.temp }}/model-report/
+          if-no-files-found: error
+          retention-days: 14
