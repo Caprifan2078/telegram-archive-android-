@@ -6639,7 +6639,8 @@ public class MainActivity extends Activity {
         final class TileHolder extends androidx.recyclerview.widget.RecyclerView.ViewHolder {
             final FrameLayout tile,stickerPreview;
             final ImageView image;
-            final TextView symbol,detail,selected;
+            final TextView symbol,detail,selected,listTitle,listMeta;
+            final LinearLayout listLabels;
             TileHolder(FrameLayout frame){
                 super(frame);tile=frame;
                 image=new ImageView(MainActivity.this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -6652,6 +6653,12 @@ public class MainActivity extends Activity {
                 detail.setBackgroundColor(0xb600101a);
                 detail.setPadding(px(3),px(2),px(3),px(2));
                 frame.addView(detail,new FrameLayout.LayoutParams(-2,-2,Gravity.START|Gravity.BOTTOM));
+                listLabels=column();listLabels.setGravity(Gravity.CENTER_VERTICAL);
+                listTitle=text("",14,FG);listTitle.setSingleLine(true);listTitle.setEllipsize(TextUtils.TruncateAt.END);
+                listMeta=text("",12,SUB);listMeta.setSingleLine(true);listMeta.setEllipsize(TextUtils.TruncateAt.END);
+                listLabels.addView(listTitle,p(-1,-2));
+                LinearLayout.LayoutParams metaParams=p(-1,-2);metaParams.topMargin=px(4);listLabels.addView(listMeta,metaParams);
+                frame.addView(listLabels,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL));
                 selected=text("✓",18,FG);selected.setGravity(Gravity.CENTER);
                 selected.setBackground(shape(0xff247e8a,100));
                 frame.addView(selected,new FrameLayout.LayoutParams(px(24),px(24),Gravity.TOP|Gravity.END));
@@ -6703,12 +6710,12 @@ public class MainActivity extends Activity {
             h.stickerPreview.removeAllViews();h.stickerPreview.setVisibility(View.GONE);
             h.symbol.setVisibility(View.GONE);h.symbol.setBackgroundColor(Color.TRANSPARENT);h.symbol.setContentDescription(null);
             h.detail.setTag(null);
-            h.detail.setVisibility(View.VISIBLE);
+            h.detail.setVisibility(grid?View.VISIBLE:View.GONE);
+            h.listLabels.setVisibility(grid?View.GONE:View.VISIBLE);
+            h.listMeta.setTag(null);
             h.detail.setTextColor(grid?Color.WHITE:FG);
             h.detail.setBackgroundColor(grid?0xb600101a:Color.TRANSPARENT);
             h.selected.setTextColor(Color.WHITE);
-            h.detail.setSingleLine(grid);h.detail.setMaxLines(grid?1:2);
-            h.detail.setEllipsize(TextUtils.TruncateAt.END);
             if(grid){
                 h.image.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
                 h.stickerPreview.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
@@ -6720,8 +6727,7 @@ public class MainActivity extends Activity {
                 h.stickerPreview.setLayoutParams(new FrameLayout.LayoutParams(px(60),-1,Gravity.START));
                 h.symbol.setLayoutParams(new FrameLayout.LayoutParams(px(40),px(40),Gravity.START|Gravity.CENTER_VERTICAL));
                 FrameLayout.LayoutParams detailParams=new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL);
-                detailParams.leftMargin=px(66);detailParams.rightMargin=px(multiSelectMedia?30:8);h.detail.setLayoutParams(detailParams);
-                h.detail.setTextSize(13);
+                detailParams.leftMargin=px(66);detailParams.rightMargin=px(multiSelectMedia?30:8);h.listLabels.setLayoutParams(detailParams);
             }
             boolean picture="image".equals(a.kind)||"video".equals(a.kind)
                 ||"gif".equals(a.kind)||"sticker".equals(a.kind)||"round".equals(a.kind);
@@ -6760,13 +6766,16 @@ public class MainActivity extends Activity {
                 h.symbol.setTextSize(grid?Math.max(14,Math.min(24,side/4)):18);
             }
             boolean video="video".equals(a.kind)||"round".equals(a.kind);
-            if(video){
-                String videoLabel=grid?"▶":clip(filename(a.path),48)+"\n"+mediaLabel(a.kind)+" · "+day(a.date);
-                h.detail.setText(videoLabel);
-                if(!grid||side>=px(70))loadDuration(a.path,h.detail,videoLabel+(grid?" ":" · "));
-            }else if(grid)h.detail.setText("voice".equals(a.kind)?"Голос":"audio".equals(a.kind)?"Музыка":
-                "gif".equals(a.kind)?"GIF":"sticker".equals(a.kind)?"Стикер":"");
-            else h.detail.setText(clip(filename(a.path),48)+"\n"+mediaLabel(a.kind)+" · "+day(a.date));
+            if(grid){
+                if(video){h.detail.setText("▶");if(side>=px(70))loadDuration(a.path,h.detail,"▶ ");}
+                else h.detail.setText("voice".equals(a.kind)?"Голос":"audio".equals(a.kind)?"Музыка":
+                    "gif".equals(a.kind)?"GIF":"sticker".equals(a.kind)?"Стикер":"");
+            }else{
+                String metadata=mediaLabel(a.kind)+" · "+day(a.date);
+                h.listTitle.setText(a.path==null?mediaLabel(a.kind):filename(a.path));
+                h.listMeta.setText(metadata);
+                if(video)loadDuration(a.path,h.listMeta,metadata+" · ");
+            }
             if(grid&&("image".equals(a.kind)))h.detail.setVisibility(View.GONE);
             h.tile.setOnClickListener(v->{
                 if(multiSelectMedia){
