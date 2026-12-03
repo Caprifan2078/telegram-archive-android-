@@ -1,7 +1,7 @@
-name: QA177 media queue and transcript diagnostics
+name: QA178 inline chat media and visual authenticity
 on:
   push:
-    branches: [qa/qa177-duration-queue-and-ci-20261203]
+    branches: [qa/qa178-inline-media-feedback-20261203]
 permissions:
   contents: read
 concurrency:
@@ -15,8 +15,8 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: premium_players, shard: '', label: physical}
-          - {api: 35, suite: qa177_transcript_diagnostics, shard: '', label: transcript}
+          - {api: 35, suite: qa178_inline_visual, shard: '', label: physical}
+          - {api: 30, suite: qa178_inline_visual, shard: '', label: physical}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
@@ -101,7 +101,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa177-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa178-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -110,7 +110,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa177-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa178-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
