@@ -6666,11 +6666,12 @@ public class MainActivity extends Activity {
             h.tile.setLayoutParams(params);
             h.tile.setContentDescription(mediaLabel(a.kind)+" · "+day(a.date)+
                 " · нажми для открытия, удерживай для действий");
-            h.image.setImageDrawable(null);h.image.setTag(null);
+            h.image.animate().cancel();h.image.setAlpha(1f);
+            h.image.setImageDrawable(null);h.image.setTag(null);h.image.setTag(R.id.ta_gallery_preview_label,null);
             h.image.setClipToOutline(false);h.image.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
             h.image.setVisibility(View.GONE);
             h.stickerPreview.removeAllViews();h.stickerPreview.setVisibility(View.GONE);
-            h.symbol.setVisibility(View.GONE);h.symbol.setBackgroundColor(Color.TRANSPARENT);
+            h.symbol.setVisibility(View.GONE);h.symbol.setBackgroundColor(Color.TRANSPARENT);h.symbol.setContentDescription(null);
             h.detail.setTag(null);
             h.detail.setVisibility(View.VISIBLE);
             h.detail.setTextColor(grid?Color.WHITE:FG);
@@ -6708,8 +6709,19 @@ public class MainActivity extends Activity {
                     h.image.setVisibility(View.GONE);h.stickerPreview.setVisibility(View.VISIBLE);
                     FrameLayout preview=new FrameLayout(MainActivity.this);h.stickerPreview.addView(preview,new FrameLayout.LayoutParams(-1,-1));
                     loadTgsPreview(a.path,preview);
-                }else loadThumbnail(a.path,"round".equals(a.kind)?"round":
-                    isVideoStickerPath(a.path)?"video":a.kind,h.image);
+                }else{
+                    // A preview failure is not proof that the original file is missing.
+                    boolean compact=grid&&side<px(70);
+                    h.symbol.setTag(compact);h.symbol.setTextSize(compact?16:12);
+                    h.symbol.setTextColor(FG);
+                    h.symbol.setText("…");h.symbol.setContentDescription("Загрузка предпросмотра");
+                    h.symbol.setVisibility(View.VISIBLE);
+                    h.symbol.setLayoutParams(grid?new FrameLayout.LayoutParams(-1,-1):
+                        new FrameLayout.LayoutParams(px(60),-1,Gravity.START));
+                    h.image.setTag(R.id.ta_gallery_preview_label,h.symbol);
+                    loadThumbnail(a.path,"round".equals(a.kind)?"round":
+                        isVideoStickerPath(a.path)?"video":a.kind,h.image);
+                }
             }else{
                 h.symbol.setVisibility(View.VISIBLE);
                 h.symbol.setText("voice".equals(a.kind)?"▶": "audio".equals(a.kind)?"♫":"▤");
@@ -7969,13 +7981,24 @@ public class MainActivity extends Activity {
         }catch(Exception|OutOfMemoryError bad){if(bitmap!=null&&!bitmap.isRecycled())bitmap.recycle();return null;}
     }
 
+    private void galleryPreviewResult(ImageView image,boolean available){
+        Object label=image.getTag(R.id.ta_gallery_preview_label);
+        if(!(label instanceof TextView))return;
+        TextView status=(TextView)label;
+        if(available){status.setVisibility(View.GONE);status.setContentDescription(null);}
+        else{
+            status.setText(Boolean.TRUE.equals(status.getTag())?"—":"Нет превью");
+            status.setContentDescription("Предпросмотр недоступен. Исходный файл можно попробовать открыть.");
+            status.setVisibility(View.VISIBLE);
+        }
+    }
     private void loadThumbnail(String path,String kind,ImageView image){
         final boolean inlinePhoto=image.getTag(R.id.ta_inline_photo_size)!=null;
         String cacheKey=activeKey+"|"+path+(inlinePhoto?"|inline720":"");
         image.animate().cancel();image.setAlpha(1f);image.setTag(cacheKey);
         Bitmap cached=thumbs.get(cacheKey);
-        if(cached!=null&&!cached.isRecycled()){image.setImageBitmap(cached);fitInlinePhoto(image);return;}
-        if(folder==null)return;
+        if(cached!=null&&!cached.isRecycled()){image.setImageBitmap(cached);fitInlinePhoto(image);galleryPreviewResult(image,true);return;}
+        if(folder==null){galleryPreviewResult(image,false);return;}
         DocumentFolder source=folder;int token=loadToken;
         if(thumbnailGeneration!=token){pendingThumbnails.clear();thumbnailGeneration=token;discardObsoletePreviews();}
         java.util.ArrayList<java.lang.ref.WeakReference<ImageView>> waiting=pendingThumbnails.get(cacheKey);
@@ -7990,7 +8013,13 @@ public class MainActivity extends Activity {
                     if(bitmap!=null)bitmap.recycle();return;
                 }
                 if(pendingThumbnails.get(cacheKey)==targets)pendingThumbnails.remove(cacheKey);
-                if(bitmap==null)return;
+                if(bitmap==null){
+                    for(java.lang.ref.WeakReference<ImageView> ref:targets){
+                        ImageView target=ref.get();
+                        if(target!=null&&cacheKey.equals(target.getTag()))galleryPreviewResult(target,false);
+                    }
+                    return;
+                }
                 Bitmap existing=thumbs.get(cacheKey);
                 Bitmap result=existing!=null&&!existing.isRecycled()?existing:bitmap;
                 if(result==bitmap)thumbs.put(cacheKey,bitmap);else bitmap.recycle();
@@ -7999,7 +8028,7 @@ public class MainActivity extends Activity {
                     if(target==null||!cacheKey.equals(target.getTag()))continue;
                     boolean animate=target.getDrawable()==null&&target.isAttachedToWindow()
                         &&target.getGlobalVisibleRect(new android.graphics.Rect());
-                    target.animate().cancel();target.setImageBitmap(result);fitInlinePhoto(target);
+                    target.animate().cancel();target.setImageBitmap(result);fitInlinePhoto(target);galleryPreviewResult(target,true);
                     int duration=animate?motionDuration(140):0;
                     target.setAlpha(duration>0?.72f:1f);
                     if(duration>0)target.animate().alpha(1f).setDuration(duration)
