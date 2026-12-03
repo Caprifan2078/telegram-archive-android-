@@ -8,7 +8,7 @@ public class FullChatModelScanTest {
         String first="[#1] Первый факт "+"а".repeat(240),late="[#1] Поздний факт "+"б".repeat(240);
         FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Что произошло?",true,false,true,
             new java.util.concurrent.atomic.AtomicBoolean(),p->{
-                if(p.contains("Объедини факты обоих конспектов"))return first;
+                if(p.contains("Объедини два конспекта"))return first;
                 return p.contains("ПОЗДНИЙ_МАРКЕР")?late:first;
             },(a,b,c)->{});
         String body="НАЧАЛО "+"а".repeat(445)+" ПОЗДНИЙ_МАРКЕР "+"б".repeat(400);
@@ -19,6 +19,18 @@ public class FullChatModelScanTest {
         assertTrue(report.blockNotes.get(0).contains("Поздний факт"));
         assertTrue(report.blockNotes.get(0).contains("требуют проверки"));
         assertEquals(new LinkedHashSet<>(Collections.singletonList(1L)),report.independentRefs);
+    }
+    @Test public void longerSanitizedNoteRemainsAccessibleBeforeFinalClipping()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Что произошло?",true,false,true,
+            new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] "+"а".repeat(420)+" Поздний факт [#1] [#999]",(a,b,c)->{});
+        s.add(1,"А","date","сообщение");s.finish();
+        assertTrue(report.notes.length()<=400);
+        assertFalse(report.notes.contains("Поздний факт"));
+        assertTrue(report.blockNotes.get(0).contains("Поздний факт"));
+        assertFalse(report.blockNotes.get(0).contains("[#999]"));
+        assertTrue(report.unverified);
+        assertEquals(1,report.passes);
     }
     @Test public void wideInt4LayoutPreservesExactInputAndBudgets()throws Exception{
         List<String> prompts=new ArrayList<>();
