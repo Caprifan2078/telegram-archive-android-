@@ -18,6 +18,14 @@ final class AnalystPartEvidence {
         while(m.find())result.add(Long.parseLong(m.group(1)));
         return result;
     }
+    static boolean hasSanitizedMarker(String text){
+        return text!=null&&(text.contains("[неизвестный источник]")||text.contains("[неполная ссылка]"));
+    }
+    static boolean hasProse(String text){
+        if(text==null)return false;
+        String prose=CITE.matcher(text).replaceAll("").replace("[неизвестный источник]","").replace("[неполная ссылка]","");
+        return prose.codePoints().anyMatch(Character::isLetterOrDigit);
+    }
     static boolean invalidSyntax(String text){
         Matcher m=MARKER.matcher(text==null?"":text);
         while(m.find())if(m.group(2)==null||!VALID.matcher(m.group(1)).matches())return true;
