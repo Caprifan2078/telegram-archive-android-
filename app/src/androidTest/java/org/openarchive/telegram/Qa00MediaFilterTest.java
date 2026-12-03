@@ -40,6 +40,27 @@ public class Qa00MediaFilterTest {
         UiObject2 control=device.wait(Until.findObject(By.text(label)),12000);
         assertNotNull("Missing control: "+label,control);control.click();device.waitForIdle();
     }
+    private void tapFilter(String label){
+        UiObject2 control=device.findObject(By.desc(label));
+        // The last selected filter is intentionally scrolled into view. Search
+        // the actual horizontal strip, not an off-screen accessibility node.
+        UiObject2 strip=device.wait(Until.findObject(By.clazz("android.widget.HorizontalScrollView")),12000);
+        assertNotNull("Media filter strip must be available",strip);
+        for(int i=0;i<8&&control==null;i++){
+            strip.scroll(androidx.test.uiautomator.Direction.LEFT,0.8f);
+            device.waitForIdle();
+            control=device.findObject(By.desc(label));
+        }
+        for(int i=0;i<8&&control==null;i++){
+            strip.scroll(androidx.test.uiautomator.Direction.RIGHT,0.8f);
+            device.waitForIdle();
+            control=device.findObject(By.desc(label));
+        }
+        assertNotNull("Filter must be reachable by scrolling: "+label,control);
+        control.click();device.waitForIdle();
+        UiObject2 selected=device.wait(Until.findObject(By.desc(label).selected(true)),12000);
+        assertNotNull("Requested filter must be selected: "+label,selected);
+    }
     private void filtered(String expected,String excluded){
         assertNotNull("Expected media tile: "+expected,
             device.wait(Until.findObject(By.descContains(expected+" ·")),15000));
@@ -61,9 +82,11 @@ public class Qa00MediaFilterTest {
                     set(a,"folder",null);set(a,"home",false);set(a,"screen","chat");set(a,"mediaKind","all");show(a);
                 }catch(Exception e){throw new AssertionError(e);}
             });
-            tap("QA00 media filters");tap("Фото");filtered("Фото","Видео");
+            tap("QA00 media filters");
+            assertNotNull("Previously selected all-files filter must be visible",device.wait(Until.findObject(By.desc("Все файлы").selected(true)),12000));
+            tapFilter("Фото");filtered("Фото","Видео");
             device.pressBack();device.waitForIdle();tap("QA00 media filters");filtered("Фото","Видео");
-            tap("Видео");filtered("Видео","Фото");
+            tapFilter("Видео");filtered("Видео","Фото");
             device.pressBack();device.waitForIdle();tap("QA00 media filters");filtered("Видео","Фото");
         }finally{
             CountDownLatch idle=new CountDownLatch(1);

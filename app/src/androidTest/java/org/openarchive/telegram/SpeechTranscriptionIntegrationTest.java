@@ -13,7 +13,7 @@ import java.util.function.Consumer;
 public class SpeechTranscriptionIntegrationTest {
     static final String RUSSIAN_REFERENCE="Привет. Это проверка голосового сообщения. Один, два, три.";
     static final String ENGLISH_REFERENCE="Hello. This is a voice message test. One, two, three.";
-    static void report(String model,String fixture,File file,String reference,String hypothesis,long elapsed){
+    static void report(String model,String fixture,File file,String reference,String hypothesis,long elapsed)throws IOException{
         android.media.MediaMetadataRetriever metadata=new android.media.MediaMetadataRetriever();
         long duration;
         try{
