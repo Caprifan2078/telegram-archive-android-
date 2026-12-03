@@ -1,12 +1,12 @@
-name: QA160 real novel summary comparison
+name: QA161 revised Qwen scan comparison
 on:
   push:
-    branches: [qa/qa160-novel-summary-benchmark-20261203]
+    branches: [qa/qa161-analyst-quality-recovery-20261203]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: qa160-novel-summary-${{ github.ref }}
+  group: qa161-novel-summary-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   corpus:
@@ -29,7 +29,7 @@ jobs:
           java -cp "$RUNNER_TEMP/grade" org.openarchive.telegram.NovelSummaryGradeHostCheck
       - uses: actions/upload-artifact@v4
         with:
-          name: qa160-pinned-novel
+          name: qa161-pinned-novel
           path: ${{ runner.temp }}/novel/
           if-no-files-found: error
           retention-days: 7
@@ -43,10 +43,6 @@ jobs:
         include:
           - model: qwen06q4
             ram: 5120M
-          - model: qwen06
-            ram: 5120M
-          - model: gemmae2baltprobe
-            ram: 8192M
     name: Summary / ${{ matrix.model }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -56,7 +52,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: qa160-pinned-novel
+          name: qa161-pinned-novel
           path: app/src/androidTest/assets/war-and-peace
       - uses: actions/setup-java@v4
         with:
@@ -90,7 +86,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa160-summary-${{ matrix.model }}
+          name: qa161-summary-${{ matrix.model }}
           retention-days: 14
           path: |
             app/build/outputs/androidTest-results/
