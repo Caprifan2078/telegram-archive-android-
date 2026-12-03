@@ -1,12 +1,12 @@
-name: QA163 independent-note Qwen scan comparison
+name: QA164 preserve detailed Qwen notes
 on:
   push:
-    branches: [qa/qa163-independent-notes-20261203]
+    branches: [qa/qa164-preserve-note-details-20261203]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: qa163-novel-summary-${{ github.ref }}
+  group: qa164-novel-summary-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   corpus:
@@ -29,7 +29,7 @@ jobs:
           java -cp "$RUNNER_TEMP/grade" org.openarchive.telegram.NovelSummaryGradeHostCheck
       - uses: actions/upload-artifact@v4
         with:
-          name: qa163-pinned-novel
+          name: qa164-pinned-novel
           path: ${{ runner.temp }}/novel/
           if-no-files-found: error
           retention-days: 7
@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: qa163-pinned-novel
+          name: qa164-pinned-novel
           path: app/src/androidTest/assets/war-and-peace
       - uses: actions/setup-java@v4
         with:
@@ -86,7 +86,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa163-summary-${{ matrix.model }}
+          name: qa164-summary-${{ matrix.model }}
           retention-days: 14
           path: |
             app/build/outputs/androidTest-results/

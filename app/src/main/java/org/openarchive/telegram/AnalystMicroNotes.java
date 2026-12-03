@@ -25,7 +25,8 @@ final class AnalystMicroNotes {
         String extra="";
         if(omitted||notes.size()>1||notes.size()==1&&!notes.get(0).equals(aggregate)){
             StringBuilder detail=new StringBuilder(TITLE);
-            for(String note:notes){if(!note.equals(aggregate))detail.append(note).append('\n');}
+            String completeLines="\n"+aggregate+"\n";
+            for(String note:notes){if(!completeLines.contains("\n"+note+"\n"))detail.append(note).append('\n');}
             if(omitted)detail.append(OMITTED);
             if(detail.length()>TITLE.length()){
                 if(detail.length()<=SESSION_CAP-used){extra=detail.toString();used+=extra.length();}

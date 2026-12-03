@@ -97,10 +97,10 @@ final class FullChatModelScan {
         private void check()throws InterruptedException{if(cancel.get())throw new InterruptedException();}
         private String call(String task,String data,boolean captureOriginalRefs)throws Exception{
             check();
-            String prompt=wideSmall?AnalystScanPrompt.buildWide(question,data,captureOriginalRefs,noteLimit):AnalystScanPrompt.build(task,question,data,captureOriginalRefs,small,noteLimit);
+            String prompt=AnalystScanPrompt.build(task,question,data,captureOriginalRefs,small,noteLimit);
             if(small&&prompt.length()>1300)throw new java.io.IOException("Short model prompt exceeds budget");
             String cached=memo.get(prompt);
-            if(cached!=null){check();report.memoHits++;if(captureOriginalRefs)report.rememberRefs(ids(cached));return cached;}
+            if(cached!=null){check();report.memoHits++;if(captureOriginalRefs){report.rememberRefs(ids(cached));if(wideSmall&&!noFacts(cached))independentNotes.add(cached);}return cached;}
             boolean retried=false;
             String next=generator.generate(prompt);check();report.passes++;
             // A deterministic repeat of the identical prompt often returns
@@ -112,7 +112,8 @@ final class FullChatModelScan {
             }
             if(next==null||next.trim().isEmpty())throw new java.io.IOException("Empty inference after bounded retry");
             if(small&&noFacts(next)){report.unverified=true;return "НЕТ";}
-            AnalystNoteResult result=AnalystNoteResult.from(next,ids(data),noteLimit);
+            AnalystNoteResult result=AnalystNoteResult.from(next,ids(data),noteLimit,wideSmall&&captureOriginalRefs?780:noteLimit);
+            if(wideSmall&&captureOriginalRefs&&!noFacts(result.detail))independentNotes.add(result.detail);
             report.unverified|=result.unverified;
             // Keep validated original IDs even if the bounded visible note loses them.
             // Never append a missing ID to unrelated generated prose.
@@ -194,7 +195,6 @@ final class FullChatModelScan {
         private void flushMicro()throws Exception{
             if(micro.length()==0)return;
             String note=call("Кратко ответь по этим сообщениям.",micro.toString(),true);
-            if(wideSmall&&!noFacts(note))independentNotes.add(note);
             current.add(note);report.chars+=pendingChars;pendingChars=0;micro.setLength(0);
             progress.update(report.rows,report.total,report.blocks);progress.detail(report.chars,report.totalChars,report.blocks,report.passes);
         }
