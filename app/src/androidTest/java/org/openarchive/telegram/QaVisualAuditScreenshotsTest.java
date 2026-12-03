@@ -84,6 +84,24 @@ public final class QaVisualAuditScreenshotsTest {
             assertTrue("Unexpected saturated pink/magenta area: "+pink+"/"+total,pink*100<total*3);
         }finally{image.recycle();}
     }
+    private boolean visiblyDifferent(File first,File second){
+        android.graphics.Bitmap a=android.graphics.BitmapFactory.decodeFile(first.getAbsolutePath());
+        android.graphics.Bitmap b=android.graphics.BitmapFactory.decodeFile(second.getAbsolutePath());
+        assertNotNull("Missing baseline screenshot",a);assertNotNull("Missing picker screenshot",b);
+        try{
+            if(a.getWidth()!=b.getWidth()||a.getHeight()!=b.getHeight())return true;
+            int changed=0,total=0;
+            for(int y=a.getHeight()*8/100;y<a.getHeight()*92/100;y+=12)
+                for(int x=0;x<a.getWidth();x+=12){
+                    int p=a.getPixel(x,y),q=b.getPixel(x,y);
+                    if(Math.abs(android.graphics.Color.red(p)-android.graphics.Color.red(q))>20||
+                        Math.abs(android.graphics.Color.green(p)-android.graphics.Color.green(q))>20||
+                        Math.abs(android.graphics.Color.blue(p)-android.graphics.Color.blue(q))>20)changed++;
+                    total++;
+                }
+            return total>0&&changed*100>=total*5;
+        }finally{a.recycle();b.recycle();}
+    }
     private void shot(MainActivity a,String name)throws Exception{
         idle(a);
         awaitPackage(a,name.equals("02-import"));
@@ -91,6 +109,16 @@ public final class QaVisualAuditScreenshotsTest {
         assertNotNull(folder);assertTrue(folder.isDirectory()||folder.mkdirs());
         File png=new File(folder,name+".png");
         assertTrue("Screenshot failed: "+name,device.takeScreenshot(png));
+        if(name.equals("02-import")){
+            File home=new File(folder,"01-home.png");
+            long deadline=android.os.SystemClock.uptimeMillis()+10000;
+            while(!visiblyDifferent(home,png)&&android.os.SystemClock.uptimeMillis()<deadline){
+                android.os.SystemClock.sleep(350);
+                awaitPackage(a,true);
+                assertTrue("Picker screenshot failed on retry",device.takeScreenshot(png));
+            }
+            assertTrue("Picker capture must not be a duplicate of the home screen",visiblyDifferent(home,png));
+        }
         assertTrue("Screenshot too small: "+name,png.length()>12000);
         if(!name.equals("02-import"))rejectPinkScreen(png);
         // Scoped storage hides Android/data from host ADB. Publish ONLY synthetic
@@ -221,7 +249,18 @@ public final class QaVisualAuditScreenshotsTest {
                 if(!body)android.os.SystemClock.sleep(150);
             }
             assertTrue("No actual message body visible before capture",body);
+            assertNotNull("Disconnected inline photo must explain unavailable preview",
+                device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.descContains(
+                    "qa_photo01.jpg · нажми для открытия, удерживай для действий · Предпросмотр недоступен")),10000));
             shot(a,"05-chat");
+            inst.runOnMainSync(()->{
+                try{put(a,"folder",new DocumentFolder(a.getContentResolver(),mediaRoot));method(a,"showPage",new Class<?>[0]);}
+                catch(Exception e){throw new AssertionError(e);}
+            });
+            assertNotNull("Connected inline photo must decode",
+                device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.descContains(
+                    "qa_photo01.jpg · нажми для открытия, удерживай для действий · Предпросмотр готов")),15000));
+            shot(a,"05-chat-connected");
             ui(a,"showConversationInfo");device.waitForIdle();shot(a,"06-chat-info");
             device.pressBack();inst.waitForIdleSync();
             inst.runOnMainSync(()->{
