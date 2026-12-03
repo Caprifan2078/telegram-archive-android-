@@ -279,6 +279,8 @@ public final class QaVisualAuditScreenshotsTest {
                 try{put(a,"screen","cinema");method(a,"showPage",new Class<?>[0]);}
                 catch(Exception e){throw new AssertionError(e);}
             });
+            awaitText("1 файл");
+            assertNull("Incorrect Russian file count",device.findObject(androidx.test.uiautomator.By.textContains("1 файлов")));
             shot(a,"21-cinema");
             inst.runOnMainSync(()->{
                 try{
