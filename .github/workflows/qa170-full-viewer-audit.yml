@@ -1,7 +1,7 @@
-name: QA180 integrated release qualification
+name: QA181 real speech and native analyst quality
 on:
   push:
-    branches: [qa/qa180-integrated-release-gate-20261203]
+    branches: [qa/qa181-speech-quality-metrics-20261203]
 permissions:
   contents: read
 concurrency:
@@ -15,14 +15,15 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: integrated_release, shard: '0', label: integrated-0}
-          - {api: 35, suite: integrated_release, shard: '1', label: integrated-1}
-          - {api: 35, suite: integrated_release, shard: '2', label: integrated-2}
-          - {api: 35, suite: integrated_release, shard: '3', label: integrated-3}
-          - {api: 30, suite: physical_polish, shard: '', label: physical}
+          - {api: 35, suite: qa137_speech, shard: '', label: whisper, speech: 'true', package: org.openarchive.telegram.qa.speech20261201}
+          - {api: 35, suite: qa141_giga, shard: '', label: gigaam, speech: 'true', package: org.openarchive.telegram.qa.speech20261201}
+          - {api: 35, suite: integrated_native_ui, shard: '', label: native-analyst, speech: 'false', package: org.openarchive.telegram.qa.analyst20261126}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
+    env:
+      ORG_GRADLE_PROJECT_qaLocalModel: 'true'
+      ORG_GRADLE_PROJECT_qaLocalSpeech: ${{ matrix.speech }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,48 +36,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Verify offline regression suite coverage
-        if: matrix.label == 'integrated-0' && matrix.api == 35
-        run: |
-          python3 - <<'PY'
-          import pathlib, re
-          source = pathlib.Path(".github/scripts/integrated-viewer-audit.sh").read_text()
-          suites = {name: classes.split() for name, classes in re.findall(r"^\s+(\w+)\) classes=\(([^)]*)\)", source, re.M)}
-          release = suites["integrated_release"]
-          separate_model_suites = {
-              "GigaAmSpeechIntegrationTest",
-              "SpeechTranscriptionIntegrationTest",
-              "RealAnalystEndToEndUiTest",
-          }
-          named = set().union(*map(set, suites.values()))
-          assert len(release) == len(set(release)), "Duplicate regression classes"
-          assert named - set(release) == separate_model_suites, "Unexpected regression coverage gaps"
-          base = pathlib.Path("app/src/androidTest/java/org/openarchive/telegram")
-          assert all((base / (name + ".java")).is_file() for name in release), "Missing test source"
-          shards = [release[len(release)*i//4:len(release)*(i+1)//4] for i in range(4)]
-          assert all(shards) and sum(shards, []) == release, "Invalid shards"
-          print(f"Verified {len(release)} classes; shard sizes: {[len(s) for s in shards]}")
-          # Inventory concrete source files with JUnit test annotations, not just
-          # files already named by the hand-maintained suite.
-          actual = {p.stem for p in base.glob("*.java") if re.search(r"@(?:org\.junit\.)?Test\b", p.read_text())}
-          unlisted = sorted(actual - set(release) - separate_model_suites)
-          report = pathlib.Path("app/build/ui-audit/source-coverage.txt")
-          report.parent.mkdir(parents=True, exist_ok=True)
-          report.write_text(f"Detected annotated files: {len(actual)}\nOffline classes: {len(release)}\nSeparate model suites: {sorted(separate_model_suites)}\nUnlisted annotated files: {unlisted}\n")
-          print(report.read_text())
-          if unlisted:
-              print("::warning::Review unlisted annotated test sources before release")
-          PY
       - name: SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Generate independent encrypted fixtures
         run: |
           bash .github/scripts/generate-zip-codec-probe.sh
           bash .github/scripts/generate-external-7zip.sh
+      - name: Fetch pinned native speech runtime and generate audio fixtures
+        if: matrix.speech == 'true'
+        run: |
+          bash .github/scripts/fetch-speech-runtime.sh
+          bash .github/scripts/generate-speech-fixtures.sh
       - name: Assemble application and test APK, run JVM tests
         run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true
       - name: Lint
-        if: matrix.label == 'integrated-0' && matrix.api == 35
+        if: matrix.label == 'whisper' && matrix.api == 35
         run: gradle --no-daemon --max-workers=2 lintProtectedArchiveQa -PqaLocalModel=true -PqaProtectedArchiveInstrumentation=true
       - name: Verify APK signature and explicit model-download permission
         run: |
@@ -84,7 +58,7 @@ jobs:
           apk=app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" | grep -q 'android.permission.INTERNET'
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='org.openarchive.telegram.qa.analyst20261126'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='${{ matrix.package }}'"
           sha256sum "$apk" > apk-before-test.sha256
       - name: KVM
         run: |
@@ -102,11 +76,29 @@ jobs:
           disk-size: 16384M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: AUDIT_SHARD='${{ matrix.shard }}' ANALYST_QA_PACKAGE=org.openarchive.telegram.qa.analyst20261126 ORG_GRADLE_PROJECT_qaLocalModel=true bash .github/scripts/integrated-viewer-audit.sh ${{ matrix.suite }}
+          script: AUDIT_SHARD='${{ matrix.shard }}' ANALYST_QA_PACKAGE=${{ matrix.package }} ORG_GRADLE_PROJECT_qaLocalModel=true bash .github/scripts/integrated-viewer-audit.sh ${{ matrix.suite }}
+      - name: Require actual benchmark evidence
+        run: |
+          set -euo pipefail
+          log=app/build/ui-audit/model-benchmarks.txt
+          case "${{ matrix.label }}" in
+            whisper)
+              grep -E 'tiny fixture=voice.ogg .*wer=.*cer=' "$log"
+              grep -E 'base fixture=voice.ogg .*wer=.*cer=' "$log"
+              grep -E 'base fixture=english.ogg .*wer=.*cer=' "$log"
+              ;;
+            gigaam)
+              grep -E 'gigaam fixture=voice.ogg .*wer=.*cer=' "$log"
+              ;;
+            native-analyst)
+              grep -F 'Text answer passed via real UI' "$log"
+              grep -F 'Both counterbalanced visual answers passed via real UI' "$log"
+              ;;
+          esac
       - name: Verify exact APK after emulator tests
         run: sha256sum -c apk-before-test.sha256
       - name: APK size analysis
-        if: matrix.label == 'integrated-0' && matrix.api == 35
+        if: matrix.label == 'whisper' && matrix.api == 35
         run: |
           mkdir -p app/build/ui-audit
           python3 .github/scripts/apk-size-report.py app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk | tee app/build/ui-audit/apk-size.json
@@ -114,7 +106,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa180-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa181-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -123,7 +115,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa180-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa181-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/

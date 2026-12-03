@@ -90,6 +90,11 @@ result=0
 gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true "-Pandroid.testInstrumentationRunnerArguments.class=$selector" || result=$?
 mkdir -p app/build/ui-audit
 adb logcat -d -t 5000 > app/build/ui-audit/logcat.txt || true
+# Preserve benchmark output even when general logcat rolls past the last test.
+adb logcat -d -s SpeechBenchmark:I NativeUiQA:I '*:S' > app/build/ui-audit/model-benchmarks.txt || true
+if [[ "$suite" == qa137_speech || "$suite" == qa141_giga || "$suite" == integrated_native_ui ]]; then
+  cat app/build/ui-audit/model-benchmarks.txt
+fi
 adb shell dumpsys window windows > app/build/ui-audit/windows.txt || true
 adb shell dumpsys activity activities > app/build/ui-audit/activities.txt || true
 adb shell dumpsys activity lastanr > app/build/ui-audit/last-anr.txt || true
