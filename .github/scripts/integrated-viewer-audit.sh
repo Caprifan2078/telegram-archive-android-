@@ -44,6 +44,7 @@ case "$suite" in
   home_reading) classes=(Qa01ChatListSizeTest Qa01TwoChatsTest MultiConversationHomeRegressionTest Qa02ReadingPositionIsolationTest Qa02ReadingProgressIsolationTest QaUiChatNavigationRegressionTest) ;;
   interface_audit) classes=(InterfaceFunctionRegressionTest UiChromeOverlapRegressionTest QaUiChatNavigationRegressionTest MediaInfiniteGalleryRegressionTest MediaFastScrollRegressionTest SearchLifecycleRegressionTest ChronologyHubRegressionTest) ;;
   qa175_chat_polish) classes=(UiChromeOverlapRegressionTest PinnedFocusNavigationRegressionTest SearchLifecycleRegressionTest ViewerThemeRegressionTest QaVisualAuditScreenshotsTest) ;;
+  qa176_visual_gate) classes=(GalleryThumbnailStateTest UiChromeOverlapRegressionTest PinnedFocusNavigationRegressionTest SearchLifecycleRegressionTest ViewerThemeRegressionTest QaVisualAuditScreenshotsTest) ;;
   current_help) classes=(Qa00HelpLifecycleTest Qa00MediaFilterTest Qa00NavigationCoreTest UiMenuTourRegressionTest Qa01TwoChatsTest ConversationPdfExporterTest) ;;
   chat_polish) classes=(ChatVisualConsistencyRegressionTest ViewerThemeRegressionTest UiChromeOverlapRegressionTest QaVisualAuditScreenshotsTest LightAnalyticsVisualTest MediaGridResponsiveAndroidTest) ;;
   section_clarity) classes=(SavedWorkspaceRegressionTest QuoteSavedStoreIntegrationTest Qa00NavigationCoreTest ChronologyHubRegressionTest RelationshipAnalyticsExplanationUiTest RelationshipPaginationRegressionTest AnalyticsSectionNavigationRegressionTest LightAnalyticsVisualTest QaVisualAuditScreenshotsTest GroupTimelineScreenRegressionTest) ;;
@@ -97,16 +98,22 @@ if grep -E 'Application Not Responding:|Application Error:' app/build/ui-audit/f
   if [[ "$result" == 0 ]]; then result=5; fi
 fi
 if [[ ",$selector," == *,org.openarchive.telegram.QaVisualAuditScreenshotsTest,* || "$suite" == menu_tour ]]; then
+  # Require every numbered synthetic capture for the full visual walkthrough.
+  captures_complete(){
+    for number in $(seq -w 1 26); do
+      find app/build/ui-audit -name "${number}-*.png" -size +12000c -print -quit | grep -q . || return 1
+    done
+  }
   # MediaStore publication and ADB reconnection can lag behind instrumentation.
   # Retry collecting real captures; never manufacture screenshots or waive the gate.
   for attempt in 1 2 3 4 5; do
     adb pull /sdcard/Download/ app/build/ui-audit/ || true
     adb pull /sdcard/Pictures/TelegramViewerVisualAudit/ app/build/ui-audit/ || true
-    if [[ "${1:-}" == menu_tour ]] || find app/build/ui-audit -name "05-chat*.png" -size +12000c -print -quit | grep -q .; then break; fi
+    if [[ "${1:-}" == menu_tour ]] || captures_complete; then break; fi
     sleep 3
   done
-  if [[ "${1:-}" != menu_tour ]] && ! find app/build/ui-audit -name "05-chat*.png" -size +12000c -print -quit | grep -q .; then
-    echo "Missing synthetic chat screenshots from visual audit" >&2
+  if [[ "${1:-}" != menu_tour ]] && ! captures_complete; then
+    echo "Missing one or more of 26 synthetic screen captures from visual audit" >&2
     if [[ "$result" == 0 ]]; then result=4; fi
   fi
 fi

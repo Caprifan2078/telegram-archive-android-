@@ -39,8 +39,11 @@ public final class GalleryThumbnailStateTest {
         while(android.os.SystemClock.uptimeMillis()<deadline){
             boolean[] ready={false};
             inst.runOnMainSync(()->{
-                ready[0]=available?image.getDrawable()!=null&&label.getVisibility()==View.GONE:
-                    image.getDrawable()==null&&label.getVisibility()==View.VISIBLE&&"Нет превью".contentEquals(label.getText());
+                String expected=available?"Предпросмотр готов":"Предпросмотр недоступен";
+                CharSequence desc=((View)image.getParent()).getContentDescription();
+                boolean accessible=desc!=null&&desc.toString().startsWith("QA tile · ")&&desc.toString().contains(expected);
+                ready[0]=accessible&&(available?image.getDrawable()!=null&&label.getVisibility()==View.GONE:
+                    image.getDrawable()==null&&label.getVisibility()==View.VISIBLE&&"Нет превью".contentEquals(label.getText()));
             });
             if(ready[0])return;
             android.os.SystemClock.sleep(50);
@@ -63,6 +66,8 @@ public final class GalleryThumbnailStateTest {
                     field("folder").set(a,new DocumentFolder(a.getContentResolver(),dir));
                     field("activeKey").set(a,"gallery-"+UUID.randomUUID());
                     image[0]=new ImageView(a);label[0]=new TextView(a);
+                    android.widget.FrameLayout tile=new android.widget.FrameLayout(a);
+                    tile.setTag("QA tile");tile.addView(image[0]);tile.addView(label[0]);
                 }catch(Exception e){throw new AssertionError(e);}
             });
             request(a,image[0],label[0],"missing.png");await(image[0],label[0],false);

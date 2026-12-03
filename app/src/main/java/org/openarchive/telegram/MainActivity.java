@@ -6703,10 +6703,13 @@ public class MainActivity extends Activity {
             boolean chosen=multiSelectMedia&&mediaSelection.containsKey(a.id);
             h.selected.setVisibility(chosen?View.VISIBLE:View.GONE);
             h.tile.setSelected(chosen);
-            h.tile.setContentDescription(mediaLabel(a.kind)+" · "+day(a.date)+
+            String description=mediaLabel(a.kind)+" · "+day(a.date)+
                 (a.path==null?"":" · "+filename(a.path))+(multiSelectMedia?
                 (chosen?" · Выбран, нажми чтобы снять выбор":" · Не выбран, нажми чтобы выбрать"):
-                " · нажми для открытия, удерживай для действий"));
+                " · нажми для открытия, удерживай для действий");
+            h.tile.setTag(description);
+            CharSequence state=h.symbol.getContentDescription();
+            updateGalleryPreviewDescription(h.tile,state);
         }
         @Override public void onBindViewHolder(androidx.recyclerview.widget.RecyclerView.ViewHolder holder,int position){
             Object entry=entries.get(position);
@@ -6722,7 +6725,7 @@ public class MainActivity extends Activity {
                     px(12)+Math.round(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,40,getResources().getDisplayMetrics()))));
             params.setMargins(px(2),px(2),px(2),px(2));
             h.tile.setLayoutParams(params);
-            updateTileSelection(h,a);
+            h.tile.setTag(null);
             h.image.animate().cancel();h.image.setAlpha(1f);
             h.image.setImageDrawable(null);h.image.setTag(null);h.image.setTag(R.id.ta_gallery_preview_label,null);
             h.image.setClipToOutline(false);h.image.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
@@ -6772,6 +6775,7 @@ public class MainActivity extends Activity {
                     h.symbol.setTag(compact);h.symbol.setTextSize(compact?16:12);
                     h.symbol.setTextColor(FG);
                     h.symbol.setText("…");h.symbol.setContentDescription("Загрузка предпросмотра");
+                    h.symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                     h.symbol.setVisibility(View.VISIBLE);
                     h.symbol.setLayoutParams(grid?new FrameLayout.LayoutParams(-1,-1):
                         new FrameLayout.LayoutParams(px(60),-1,Gravity.START));
@@ -6797,6 +6801,7 @@ public class MainActivity extends Activity {
                 if(video)loadDuration(a.path,h.listMeta,metadata+" · ");
             }
             if(grid&&("image".equals(a.kind)))h.detail.setVisibility(View.GONE);
+            updateTileSelection(h,a);
             h.tile.setOnClickListener(v->{
                 if(multiSelectMedia){
                     toggleMediaSelection(a);
@@ -8071,16 +8076,23 @@ public class MainActivity extends Activity {
         }catch(Exception|OutOfMemoryError bad){if(bitmap!=null&&!bitmap.isRecycled())bitmap.recycle();return null;}
     }
 
+    private void updateGalleryPreviewDescription(View tile,CharSequence state){
+        Object base=tile.getTag();
+        if(base instanceof String)
+            tile.setContentDescription((String)base+(state==null?"":" · "+state));
+    }
     private void galleryPreviewResult(ImageView image,boolean available){
         Object label=image.getTag(R.id.ta_gallery_preview_label);
         if(!(label instanceof TextView))return;
         TextView status=(TextView)label;
-        if(available){status.setVisibility(View.GONE);status.setContentDescription(null);}
+        if(available){status.setVisibility(View.GONE);status.setContentDescription("Предпросмотр готов");}
         else{
             status.setText(Boolean.TRUE.equals(status.getTag())?"—":"Нет превью");
             status.setContentDescription("Предпросмотр недоступен. Исходный файл можно попробовать открыть.");
             status.setVisibility(View.VISIBLE);
         }
+        if(image.getParent() instanceof FrameLayout&&status.getParent()==image.getParent())
+            updateGalleryPreviewDescription((View)image.getParent(),status.getContentDescription());
     }
     private void loadThumbnail(String path,String kind,ImageView image){
         final boolean inlinePhoto=image.getTag(R.id.ta_inline_photo_size)!=null;
