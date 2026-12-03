@@ -52,7 +52,9 @@ jobs:
             app/src/main/java/org/openarchive/telegram/RussianFileCount.java \
             qa/host_tests/RussianFileCountHostCheck.java \
             app/src/main/java/org/openarchive/telegram/AnalystCompactExcerpt.java \
-            qa/host_tests/CompactExcerptHostCheck.java
+            qa/host_tests/CompactExcerptHostCheck.java \
+            app/src/main/java/org/openarchive/telegram/AnalystExcerptAnchor.java \
+            qa/host_tests/ExcerptAnchorHostCheck.java
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystPartEvidenceHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.TruncatedCitationHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.FinalAnswerHostCheck
@@ -68,6 +70,7 @@ jobs:
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.RankFocusHostCheck
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.RussianFileCountHostCheck
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.CompactExcerptHostCheck
+          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.ExcerptAnchorHostCheck
           python3 qa/host_tests/test_rank_focus.py "$RUNNER_TEMP/qa158-focus"
           python3 qa/host_tests/test_ranked_retrieval.py "$RUNNER_TEMP/qa154-rank"
       - uses: gradle/actions/setup-gradle@v4
