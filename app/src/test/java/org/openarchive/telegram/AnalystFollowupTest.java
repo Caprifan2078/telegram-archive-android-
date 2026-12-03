@@ -48,6 +48,20 @@ public final class AnalystFollowupTest {
         assertTrue(p.singleTermQueries().contains("body:laptop"));
         assertTrue(OfflineSynonymSearch.make("ноутбук встреча",true,false).singleTermQueries().isEmpty());
     }
+    @Test public void unicodeBlankInputRejectedWithoutChangingInternalWhitespace(){
+        AnalystFollowup f=new AnalystFollowup("a",null,"\u00a0Встреча\u202f");
+        assertEquals("Встреча",f.previous);
+        assertEquals("Встреча\u00a0в парке\nКогда?",f.compose("a",null,"\u00a0Встреча\u00a0в парке\u202f","\u2003Когда?\u00a0"));
+        String[] blanks={" ","\t","\n","\r","\u00a0","\u202f","\u2003","\u3000","\u2028","\u2029"};
+        java.util.Random r=new java.util.Random(156);
+        for(int i=0;i<2000;i++){
+            String padding=blanks[r.nextInt(blanks.length)]+blanks[r.nextInt(blanks.length)];
+            try{f.compose("a",null,padding,"Когда?");fail("Blank topic");}catch(IllegalArgumentException expected){}
+            try{f.compose("a",null,"Встреча",padding);fail("Blank clarification");}catch(IllegalArgumentException expected){}
+            assertEquals("Тема\nУточнение",f.compose("a",null,padding+"Тема"+padding,padding+"Уточнение"+padding));
+            assertTrue(AnalystFollowup.compactQuestion("а".repeat(200)+"\n"+padding.replace('\n',' ').replace('\r',' ')+"Когда?"+padding,40).endsWith("\nКогда?"));
+        }
+    }
     @Test public void lengthIsBoundedWithoutTruncationOrEmptyQuestions(){
         AnalystFollowup f=new AnalystFollowup("a",null,"Тема");
         String topic=String.join("",java.util.Collections.nCopies(358,"а"));

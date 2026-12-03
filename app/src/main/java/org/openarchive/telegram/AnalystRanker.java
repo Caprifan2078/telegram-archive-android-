@@ -24,13 +24,26 @@ final class AnalystRanker {
     static List<String> terms(String question){
         LinkedHashSet<String> out=new LinkedHashSet<>();
         if(question==null)return new ArrayList<>();
-        java.util.regex.Matcher m=WORD.matcher(java.text.Normalizer.normalize(question,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT));
-        while(m.find()&&out.size()<MAX_TERMS){
+        String normalized=java.text.Normalizer.normalize(question,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        int end=normalized.length();
+        while(end>0&&(Character.isWhitespace(normalized.charAt(end-1))||Character.isSpaceChar(normalized.charAt(end-1))))end--;
+        int split=Math.max(normalized.lastIndexOf('\n',end-1),normalized.lastIndexOf('\r',end-1));
+        if(split>=0){
+            // Reserve room for the latest clarification and its earlier topic.
+            String latest=normalized.substring(split+1,end);
+            collectTerms(latest,out,4);
+            collectTerms(normalized.substring(0,split),out,MAX_TERMS);
+            collectTerms(latest,out,MAX_TERMS);
+        }else collectTerms(normalized,out,MAX_TERMS);
+        return new ArrayList<>(out);
+    }
+    private static void collectTerms(String text,Set<String> out,int limit){
+        java.util.regex.Matcher m=WORD.matcher(text);
+        while(out.size()<limit&&m.find()){
             String word=m.group();
             if(word.length()>40||(word.length()<3&&!word.matches("[0-9]+"))||STOP.contains(word))continue;
             out.add(word);
         }
-        return new ArrayList<>(out);
     }
     static String root(String word){
         if(!RU.matcher(word).matches()||word.length()<5)return word;

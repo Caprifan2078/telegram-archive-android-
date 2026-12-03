@@ -34,6 +34,14 @@ def rank(candidates):
 assert rank(rows(query("Когда Наташа вышла замуж?")))[0]==2
 assert not rows(query("Кто такой Раскольников?"))
 print("PASS native SQLite matchinfo -> actual Java ranker; irrelevant entity absent")
+# Follow-up regression: the latest clarification must still produce candidates.
+db.execute("DELETE FROM messages")
+db.executemany("INSERT INTO messages VALUES(?,?,?,?)",[(1,"A","Анна Борис Виктор",""),(2,"B","Встреча в библиотеке 17",""),(3,"B","Договорились о встрече в музее 19",""),(4,"A","Галина Дмитрий Елена","")])
+db.execute("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")
+topic="Анна Борис Виктор Галина Дмитрий Елена Жанна Константин"
+for target,tail in [(2,"Когда состоялась встреча в библиотеке 17?"),(3,"Когда состоялась встреча в музее 19?")]:
+    assert target in [i for i,_ in rows(query(topic+"\n"+tail))]
+print("PASS follow-up target retrieval: 2/2; not semantic answer verification")
 if len(sys.argv)<3:sys.exit(0)
 fixture=pathlib.Path(sys.argv[2])
 db.execute("DELETE FROM messages")
