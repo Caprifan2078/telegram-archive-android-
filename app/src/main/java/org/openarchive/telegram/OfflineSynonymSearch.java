@@ -281,16 +281,14 @@ final class OfflineSynonymSearch {
         List<Plan> result=new ArrayList<>();
         try{result.add(make(question,true,false));return result;}catch(IllegalArgumentException ignored){}
         if(question==null)return result;
-        LinkedHashSet<String> words=new LinkedHashSet<>();
-        for(String word:question.split("[^\\p{L}\\p{N}]+")){
-            String normalized=normalize(word);
-            if(normalized.length()<3||normalized.length()>40||QUESTIONS.contains(normalized))continue;
-            words.add(word);
-            if(words.size()>=14)break;
-        }
-        // Individual plans preserve case for names and do not require all terms to
-        // appear in one message. Avoid arbitrary SQL or model-generated FTS.
-        for(String word:words)try{result.add(make(word,true,false));}catch(IllegalArgumentException ignored){}
+        List<String> candidates=AnalystQuerySlices.candidates(question,
+            word->word.length()>=3&&word.length()<=40&&!QUESTIONS.contains(word));
+        // Preserve the latest clarification before the old topic can consume all hit slots.
+        Set<String> seen=new HashSet<>();
+        for(String candidate:candidates)try{
+            Plan plan=make(candidate,true,false);
+            if(seen.add(plan.fts))result.add(plan);
+        }catch(IllegalArgumentException ignored){}
         return result;
     }
     static Plan make(String input,boolean synonyms){return make(input,synonyms,false);}
