@@ -78,7 +78,7 @@ public class WarAndPeaceSummaryRegressionTest {
     private static NovelSummaryGrade.Result log(String model,Case c,String mode,String answer,long id,long elapsed){
         NovelSummaryGrade.Result r=NovelSummaryGrade.grade(answer,c.units,id);
         Log.i(TAG,"model="+model+" case="+c.key()+" mode="+mode+" lexical_units="+r.covered+"/"+r.total+
-            " units_with_source_id="+r.cited+"/"+r.total+" invalid_markers="+r.invalid+" ms="+elapsed+
+            " units_with_source_id="+r.cited+"/"+r.total+" exclusive_source_id="+r.exclusiveCited+"/"+r.total+" invalid_markers="+r.invalid+" ms="+elapsed+
             " answer_chars="+(answer==null?0:answer.length())+" pss_kib="+android.os.Debug.getPss()+" answer="+quote(answer));
         return r;
     }
@@ -112,18 +112,18 @@ public class WarAndPeaceSummaryRegressionTest {
             assertTrue(report.complete);assertEquals(expectedChars,report.chars);
             assertEquals(CASES.length,report.rows);
             assertTrue(report.expandedNotes.length()<=AnalystExpandedNotes.CAP);
-            int compact=0,expanded=0,accessible=0,correct=0,total=0;
+            int compact=0,expanded=0,accessible=0,correct=0,exclusive=0,total=0;
             for(Case c:CASES){
                 long id=ids.get(c.key());
                 NovelSummaryGrade.Result a=NovelSummaryGrade.grade(report.notes,c.units,id);
                 NovelSummaryGrade.Result b=NovelSummaryGrade.grade(display,c.units,id);
                 NovelSummaryGrade.Result d=NovelSummaryGrade.grade(all,c.units,id);
-                compact+=a.covered;expanded+=b.covered;accessible+=d.covered;correct+=b.cited;total+=c.units.length;
+                compact+=a.covered;expanded+=b.covered;accessible+=d.covered;correct+=b.cited;exclusive+=b.exclusiveCited;total+=c.units.length;
                 assertTrue(b.covered>=a.covered&&b.cited>=a.cited);
-                Log.i(TAG,"mixed_case="+c.key()+" expected_id="+id+" expanded_units="+b.covered+"/"+b.total+" correct_id="+b.cited+"/"+b.total);
+                Log.i(TAG,"mixed_case="+c.key()+" expected_id="+id+" expanded_units="+b.covered+"/"+b.total+" correct_id="+b.cited+"/"+b.total+" exclusive_id="+b.exclusiveCited+"/"+b.total);
             }
             Log.i(TAG,"MIXED_SUMMARY rows="+report.rows+" chars="+report.chars+" compact="+compact+"/"+total+
-                " expanded="+expanded+"/"+total+" accessible="+accessible+"/"+total+" expanded_correct_id="+correct+"/"+total+
+                " expanded="+expanded+"/"+total+" accessible="+accessible+"/"+total+" expanded_correct_id="+correct+"/"+total+" expanded_exclusive_id="+exclusive+"/"+total+
                 " cited_sources="+cited.size()+"/"+allowed.size()+" passes="+report.passes+" ms="+(SystemClock.elapsedRealtime()-start));
             Log.i(TAG,"mixed_compact="+quote(report.notes));
             for(String line:report.expandedNotes.split("\n"))Log.i(TAG,"mixed_detail="+quote(line));
@@ -185,7 +185,7 @@ public class WarAndPeaceSummaryRegressionTest {
                         NovelSummaryGrade.Result display=NovelSummaryGrade.grade(report.notes+report.expandedNotes,c.units,id);
                         expanded+=display.covered;expandedCited+=display.cited;
                         assertTrue(display.covered>=result.covered&&display.cited>=result.cited);
-                        Log.i(TAG,"case="+c.key()+" expanded_units="+display.covered+"/"+display.total+" expanded_with_id="+display.cited+"/"+display.total);
+                        Log.i(TAG,"case="+c.key()+" expanded_units="+display.covered+"/"+display.total+" expanded_with_id="+display.cited+"/"+display.total+" expanded_exclusive_id="+display.exclusiveCited+"/"+display.total);
                         assertTrue(visible.covered>=result.covered&&visible.cited>=result.cited);
                         Log.i(TAG,"case="+c.key()+" accessible_units="+visible.covered+"/"+visible.total+" accessible_with_id="+visible.cited+"/"+visible.total+" same_id_merges="+report.sameCitationMerges);
                         Log.i(TAG,"case="+c.key()+" coverage="+report.chars+"/"+report.totalChars+" complete="+report.complete+
