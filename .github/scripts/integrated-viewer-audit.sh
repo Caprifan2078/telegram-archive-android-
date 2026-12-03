@@ -30,6 +30,7 @@ case "$suite" in
   qa142_inline) classes=(InlineTranscriptRegressionTest TranscriptWorkspaceRegressionTest ChatVisualConsistencyRegressionTest VoiceSeekUiRegressionTest RoundRingContinuityTest UiChromeOverlapRegressionTest) ;;
   qa141_inline) classes=(InlineTranscriptRegressionTest TranscriptWorkspaceRegressionTest ChatVisualConsistencyRegressionTest VoiceSeekUiRegressionTest RoundRingContinuityTest) ;;
   qa141_giga) classes=(GigaAmSpeechIntegrationTest) ;;
+  qa184_human_speech) classes=(HumanSpeechBenchmarkTest) ;;
   qa140_workspace) classes=(TranscriptWorkspaceRegressionTest) ;;
   qa137_speech) classes=(SpeechTranscriptionIntegrationTest) ;;
   qa137_media_polish) classes=(RoundRingContinuityTest FloatingRoundLifecycleRegressionTest FloatingRoundReattachRegressionTest ChatVisualConsistencyRegressionTest VoiceSeekUiRegressionTest Qa00MediaLifecycleTest UiChromeOverlapRegressionTest PinnedFocusNavigationRegressionTest) ;;
@@ -93,7 +94,7 @@ mkdir -p app/build/ui-audit
 adb logcat -d -t 5000 > app/build/ui-audit/logcat.txt || true
 # Preserve benchmark output even when general logcat rolls past the last test.
 adb logcat -d -s SpeechBenchmark:I NativeUiQA:I '*:S' > app/build/ui-audit/model-benchmarks.txt || true
-if [[ "$suite" == qa137_speech || "$suite" == qa141_giga || "$suite" == integrated_native_ui ]]; then
+if [[ "$suite" == qa137_speech || "$suite" == qa141_giga || "$suite" == integrated_native_ui || "$suite" == qa184_human_speech ]]; then
   cat app/build/ui-audit/model-benchmarks.txt
 fi
 adb shell dumpsys window windows > app/build/ui-audit/windows.txt || true
