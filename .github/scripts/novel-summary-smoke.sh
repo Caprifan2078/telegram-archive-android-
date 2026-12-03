@@ -12,6 +12,7 @@ result=0
 gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true \
   -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceSummaryRegressionTest \
   "-Pandroid.testInstrumentationRunnerArguments.analystModel=$model" || result=$?
+printf '%s\n' "$result" > app/build/ui-audit/benchmark-exit-code.txt
 adb logcat -d -t 20000 > app/build/ui-audit/novel-summary-logcat.txt || true
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true

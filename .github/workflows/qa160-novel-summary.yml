@@ -23,6 +23,7 @@ jobs:
           java-version: '21'
       - name: Verify public-domain corpus and diagnostic grader
         run: |
+          (cd qa/host_tests && python3 -m unittest -v test_novel_model_report.py)
           python3 qa/host_tests/prepare_war_and_peace.py "$RUNNER_TEMP/novel"
           mkdir -p "$RUNNER_TEMP/grade"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/grade" app/src/androidTest/java/org/openarchive/telegram/NovelSummaryGrade.java qa/host_tests/NovelSummaryGradeHostCheck.java
@@ -116,3 +117,28 @@ jobs:
             app/build/outputs/androidTest-results/
             app/build/reports/androidTests/
             app/build/ui-audit/
+
+  report:
+    if: always() && github.event.repository.private == false
+    needs: [corpus, inference]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: qa168-summary-*
+          path: ${{ runner.temp }}/model-artifacts
+      - name: Build transparent comparison
+        run: |
+          python3 qa/host_tests/novel_model_report.py "$RUNNER_TEMP/model-artifacts" app/src/main/java/org/openarchive/telegram/AnalystModelCatalog.java "$RUNNER_TEMP/model-report"
+          cat "$RUNNER_TEMP/model-report/models.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa168-model-comparison
+          path: ${{ runner.temp }}/model-report/
+          if-no-files-found: error
+          retention-days: 14
