@@ -322,7 +322,7 @@ final class DeepChatContext {
             int scanned=0;
             boolean exhausted=false;
             try(Cursor c=db.rawQuery("SELECT docid,matchinfo(messages_fts,'pcnalx') FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid "+order+" LIMIT "+limit,new String[]{match})){
-                while(!cancel.get()&&System.nanoTime()<until&&scanned<limit){
+                while(!cancel.get()&&scanned<limit&&(scanned==0||System.nanoTime()<until)){
                     if(!c.moveToNext()){exhausted=true;break;}
                     remaining[0]--;scanned++;
                     top.add(c.getLong(0),AnalystRanker.score(c.getBlob(1),1));
@@ -343,8 +343,29 @@ final class DeepChatContext {
         List<Long> focus=Collections.emptyList(),broad=Collections.emptyList();
         String focused=total>AnalystRanker.MAX_ROWS?AnalystRankFocus.query(question):"";
         if(!focused.isEmpty()){
-            try{focus=scanRanked(db,focused,AnalystRankFocus.MAX_ROWS,50_000_000L,remaining,cancel);}
-            catch(android.database.sqlite.SQLiteException incompatible){/* preserve broad ranking */}
+            String portable=AnalystRankFocus.portableQuery(question);
+            if(!portable.isEmpty()&&!cancel.get()){
+                // The Android FTS build may not implement enhanced AND syntax or
+                // matchinfo for a compound expression. Exact intersection matches
+                // are useful even when score extraction fails. Keep two reserved slots.
+                try{
+                    List<Long> exact=new ArrayList<>();
+                    for(String direction:new String[]{"ASC","DESC"}){
+                        if(cancel.get()||remaining[0]<=0)break;
+                        try(Cursor c=db.rawQuery("SELECT docid FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid "+direction+" LIMIT 1",new String[]{portable})){
+                            if(!cancel.get()&&c.moveToFirst()){
+                                remaining[0]--;long id=c.getLong(0);if(id>0&&!exact.contains(id))exact.add(id);
+                            }
+                        }
+                    }
+                    focus=exact;
+                }catch(android.database.sqlite.SQLiteException incompatible){/* try enhanced expression */}
+            }
+            if(focus.isEmpty()&&!cancel.get()){
+                int used=AnalystRanker.MAX_ROWS-remaining[0];
+                try{focus=scanRanked(db,focused,Math.max(0,AnalystRankFocus.MAX_ROWS-used),50_000_000L,remaining,cancel);}
+                catch(android.database.sqlite.SQLiteException incompatible){/* preserve broad ranking */}
+            }
         }
         try{
             broad=scanRanked(db,match,remaining[0],focused.isEmpty()?175_000_000L:125_000_000L,remaining,cancel);

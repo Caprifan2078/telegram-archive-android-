@@ -33,6 +33,18 @@ final class AnalystRankFocus {
         }
         return groups.size()<2?"":String.join(" AND ",groups);
     }
+    /** Legacy FTS4 accepts implicit AND without enhanced-query parentheses.
+     * Keep the original spelling here; enhanced syntax remains a fallback. */
+    static String portableQuery(String question){
+        Set<String> terms=new LinkedHashSet<>(),keys=new LinkedHashSet<>();
+        for(String word:AnalystRanker.terms(question)){
+            String base=AnalystRanker.root(word);
+            if(!keys.add(base.replace('ё','е')))continue;
+            terms.add("body:"+base+(base.matches("[а-яё]+")&&base.length()>=4?"*":""));
+            if(terms.size()>=3)break;
+        }
+        return terms.size()<2?"":String.join(" ",terms);
+    }
     /** Keep focused candidates separate from scores computed on a different query. */
     static List<Long> combine(List<Long> focus,List<Long> broad){
         Set<Long> ids=new LinkedHashSet<>();
