@@ -7779,7 +7779,7 @@ public class MainActivity extends Activity {
         final int generation=playbackGeneration;
         inlineHolder=holder;
         RoundControls controls=holder.getTag() instanceof RoundControls?(RoundControls)holder.getTag():null;
-        if(controls!=null){activeRound=controls;if(controls.seek!=null){controls.seek.setEnabled(false);controls.seek.setVisibility(View.VISIBLE);controls.seek.bringToFront();}}
+        if(controls!=null){activeRound=controls;if(controls.timer!=null)controls.timer.setTag(null);if(controls.seek!=null){controls.seek.setEnabled(false);controls.seek.setVisibility(View.VISIBLE);controls.seek.bringToFront();}}
         resolveMedia(path,uri->{
             if(generation!=playbackGeneration||!holder.isAttachedToWindow()||isFinishing())return;
             playingPath=path;
@@ -7934,6 +7934,7 @@ public class MainActivity extends Activity {
             return;
         }
         stopPlayback();final int request=playbackGeneration;
+        timer.setTag(null); // Static duration must not overwrite live playback timing.
         playingPath=path;activeAudioButton=play;audioPreparing=true;audioPlayRequested=true;
         play.setText("❚❚");if(playerPause!=null)playerPause.setText("❚❚");
         if(playerTime!=null)playerTime.setText("Загрузка…");
