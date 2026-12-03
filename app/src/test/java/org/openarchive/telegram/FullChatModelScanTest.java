@@ -3,6 +3,21 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import java.util.*;
 public class FullChatModelScanTest {
+    @Test public void wideInt4LayoutPreservesExactInputAndBudgets()throws Exception{
+        List<String> prompts=new ArrayList<>();
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Что произошло?",true,false,true,
+            new java.util.concurrent.atomic.AtomicBoolean(),p->{prompts.add(p);assertTrue(p.length()<=1300);return "[#1] факт";},(a,b,c)->{});
+        String body="Наташа вышла замуж в 1813 году. 😀 ".repeat(480);
+        s.add(1,"А","date",body);s.finish();
+        assertEquals(body.codePointCount(0,body.length()),report.chars);
+        assertEquals(460,s.partLimit);assertEquals(640,s.microLimit);assertEquals(400,s.noteLimit);
+        assertTrue(prompts.stream().anyMatch(p->p.contains("Наташа вышла замуж в 1813 году.")));
+        assertTrue(report.notes.contains("[#1]"));
+        FullChatModelScan.Session legacy=new FullChatModelScan.Session(new FullChatModelScan.Report(),"q",true,
+            new java.util.concurrent.atomic.AtomicBoolean(),p->"НЕТ",(a,b,c)->{});
+        assertEquals(280,legacy.partLimit);assertEquals(280,legacy.noteLimit);
+    }
     @Test public void rawAndMergePromptsHaveDifferentMetadataRules()throws Exception{
         List<String> prompts=new ArrayList<>();
         FullChatModelScan.Session s=new FullChatModelScan.Session(new FullChatModelScan.Report(),"Вопрос",true,
