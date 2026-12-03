@@ -115,6 +115,13 @@ public final class QaVisualAuditScreenshotsTest {
         System.out.println("VISUAL_CAPTURE "+name+" "+png.getAbsolutePath()+" bytes="+png.length());
     }
 
+    private void copyMediaFixture(String asset,File destination)throws Exception{
+        assertTrue(destination.getParentFile().isDirectory()||destination.getParentFile().mkdirs());
+        try(java.io.InputStream in=inst.getContext().getAssets().open(asset);
+            java.io.OutputStream out=new java.io.FileOutputStream(destination)){
+            byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+        }
+    }
     @Test public void captureRealMainScreens()throws Exception {
         MainActivity a=rule.getActivity();
         String key="visual"+UUID.randomUUID().toString().replace("-","");
@@ -168,7 +175,12 @@ public final class QaVisualAuditScreenshotsTest {
         Object oldQ=get(a,"q"),oldDeep=get(a,"deep"),oldDualKey=get(a,"dualSecondKey"),
             oldDualName=get(a,"dualSecondName"),oldMultiGroup=get(a,"multiTimelineGroupId"),
             oldMultiPage=get(a,"multiTimelinePage"),oldMultiPerSource=get(a,"multiTimelinePerSource");
+        File mediaRoot=new File(a.getCacheDir(),"visual-media-"+key);
         try{
+            assertTrue(mediaRoot.mkdirs());
+            copyMediaFixture("photo.png",new File(mediaRoot,"photos/qa_photo01.jpg"));
+            copyMediaFixture("regular-video.mp4",new File(mediaRoot,"video/qa_video01.mp4"));
+            // qa_photo02 deliberately remains absent.
             JSONArray entries=new JSONArray();
             entries.put(new JSONObject().put("key",key).put("name","Семья и друзья").put("tree",""));
             entries.put(new JSONObject().put("key",key2).put("name","Учебная группа").put("tree",""));
@@ -220,6 +232,14 @@ public final class QaVisualAuditScreenshotsTest {
                 try{put(a,"screen","media");method(a,"showPage",new Class<?>[0]);}
                 catch(Exception e){throw new AssertionError(e);}
             });
+            inst.runOnMainSync(()->{
+                try{
+                    put(a,"folder",new DocumentFolder(a.getContentResolver(),mediaRoot));
+                    put(a,"mediaKind","visual");put(a,"mediaOffset",0);method(a,"showPage",new Class<?>[0]);
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+            assertNotNull("Missing fixture must expose its preview state",
+                device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.descContains("Предпросмотр недоступен")),20000));
             shot(a,"08-media");
             inst.runOnMainSync(()->{
                 try{put(a,"screen","relationships");method(a,"showPage",new Class<?>[0]);}
@@ -343,6 +363,7 @@ public final class QaVisualAuditScreenshotsTest {
                 }catch(Exception e){throw new AssertionError(e);}
             });
             synthetic.close();second.close();
+            ArchiveFileImport.deleteTree(mediaRoot);
             a.deleteDatabase("telegram_"+key+".db");a.deleteDatabase("telegram_"+key2+".db");
         }
     }

@@ -6711,7 +6711,8 @@ public class MainActivity extends Activity {
                     loadTgsPreview(a.path,preview);
                 }else{
                     // A preview failure is not proof that the original file is missing.
-                    h.symbol.setTextSize(grid&&side>=px(70)?12:16);
+                    boolean compact=grid&&side<px(70);
+                    h.symbol.setTag(compact);h.symbol.setTextSize(compact?16:12);
                     h.symbol.setTextColor(FG);
                     h.symbol.setText("…");h.symbol.setContentDescription("Загрузка предпросмотра");
                     h.symbol.setVisibility(View.VISIBLE);
@@ -7986,7 +7987,7 @@ public class MainActivity extends Activity {
         TextView status=(TextView)label;
         if(available){status.setVisibility(View.GONE);status.setContentDescription(null);}
         else{
-            status.setText(status.getTextSize()/getResources().getDisplayMetrics().scaledDensity<=13?"Нет превью":"—");
+            status.setText(Boolean.TRUE.equals(status.getTag())?"—":"Нет превью");
             status.setContentDescription("Предпросмотр недоступен. Исходный файл можно попробовать открыть.");
             status.setVisibility(View.VISIBLE);
         }

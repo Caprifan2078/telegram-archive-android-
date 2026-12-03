@@ -26,7 +26,7 @@ public final class GalleryThumbnailStateTest {
     private void request(MainActivity a,ImageView image,TextView label,String path)throws Exception{
         inst.runOnMainSync(()->{
             try{
-                image.setImageDrawable(null);label.setText("…");label.setTextSize(12);
+                image.setImageDrawable(null);label.setText("…");label.setTextSize(12);label.setTag(false);
                 label.setVisibility(View.VISIBLE);
                 image.setTag(R.id.ta_gallery_preview_label,label);
                 Method m=MainActivity.class.getDeclaredMethod("loadThumbnail",String.class,String.class,ImageView.class);
