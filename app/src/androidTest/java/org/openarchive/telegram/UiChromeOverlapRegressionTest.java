@@ -141,6 +141,33 @@ public final class UiChromeOverlapRegressionTest {
         }
     }
 
+    @Test public void emptySearchDoesNotOfferClearAndTypingEnablesIt()throws Exception{
+        MainActivity a=rule.getActivity();idle(a);
+        Object oldHome=get(a,"home"),oldScreen=get(a,"screen"),oldQuery=get(a,"q"),oldDraft=get(a,"restoredQueryDraft");
+        try{
+            inst.runOnMainSync(()->{
+                try{
+                    put(a,"home",false);put(a,"screen","search");put(a,"q","");put(a,"restoredQueryDraft",null);
+                    call(a,"configureBars");
+                    android.widget.EditText input=(android.widget.EditText)get(a,"searchInput");
+                    LinearLayout row=(LinearLayout)input.getParent();
+                    View clear=row.getChildAt(1);
+                    assertEquals("Очистить текст поиска",clear.getContentDescription().toString());
+                    assertFalse(clear.isEnabled());
+                    input.setText("Synthetic search");
+                    assertTrue(clear.isEnabled());
+                    input.setText("");
+                    assertFalse(clear.isEnabled());
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+        }finally{
+            inst.runOnMainSync(()->{
+                try{put(a,"home",oldHome);put(a,"screen",oldScreen);put(a,"q",oldQuery);put(a,"restoredQueryDraft",oldDraft);call(a,"showPage");}
+                catch(Exception e){throw new AssertionError(e);}
+            });
+        }
+    }
+
     @Test public void favoritesHasOneBackLinkInsteadOfCrowdedGalleryFilters()throws Exception{
         MainActivity a=rule.getActivity();idle(a);
         Object oldHome=get(a,"home"),oldScreen=get(a,"screen");
@@ -272,6 +299,20 @@ public final class UiChromeOverlapRegressionTest {
                 try{
                     LinearLayout pinned=(LinearLayout)get(a,"pinnedBar");
                     assertTrue("Current chat must actually display its pin",pinned.getChildCount()>0);
+                    LinearLayout pinRow=(LinearLayout)pinned.getChildAt(0);
+                    assertEquals("Single pin needs only preview and unpin controls",3,pinRow.getChildCount());
+                    LinearLayout info=(LinearLayout)pinRow.getChildAt(1);
+                    android.widget.TextView caption=(android.widget.TextView)info.getChildAt(0);
+                    android.widget.TextView snippet=(android.widget.TextView)info.getChildAt(1);
+                    assertEquals("Закреплено",caption.getText().toString());
+                    assertEquals("QA_PINNED",snippet.getText().toString());
+                    assertEquals((int)(Integer)get(a,"FG"),snippet.getCurrentTextColor());
+                    assertEquals((int)(Integer)get(a,"ACCENT"),caption.getCurrentTextColor());
+                    assertTrue(info.isLongClickable());
+                    View unpin=pinRow.getChildAt(2);
+                    assertEquals("Открепить сообщение",unpin.getContentDescription().toString());
+                    assertTrue(unpin.getLayoutParams().width>=Math.round(48*a.getResources().getDisplayMetrics().density));
+
                     int generation=(Integer)get(a,"loadToken");
                     Method guard=MainActivity.class.getDeclaredMethod("sameScreenRequest",MessageDb.class,String.class,int.class);
                     guard.setAccessible(true);
