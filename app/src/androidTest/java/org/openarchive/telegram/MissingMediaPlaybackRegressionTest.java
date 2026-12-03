@@ -222,6 +222,40 @@ public class MissingMediaPlaybackRegressionTest {
             awaitDuration(requestDuration(a,second,"synthetic-b-"+key,"same.mp4"),bDuration);
         }finally{ArchiveFileImport.deleteTree(first);ArchiveFileImport.deleteTree(second);}
     }
+    @Test public void durationProbeIsDiscardableButPlaybackWorkSurvives()throws Exception{
+        MainActivity a=activity.getActivity();
+        File dir=new File(a.getCacheDir(),"duration-queue-"+UUID.randomUUID());
+        assertTrue(dir.mkdirs());
+        Object originalFolder=get(a,"folder"),originalKey=get(a,"activeKey");
+        java.util.concurrent.ThreadPoolExecutor pool=(java.util.concurrent.ThreadPoolExecutor)get(a,"mediaWorker");
+        java.util.concurrent.CountDownLatch occupied=new java.util.concurrent.CountDownLatch(2);
+        java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch survivor=new java.util.concurrent.CountDownLatch(1);
+        Runnable hold=()->{occupied.countDown();try{release.await(10,java.util.concurrent.TimeUnit.SECONDS);}
+            catch(InterruptedException e){Thread.currentThread().interrupt();}};
+        try{
+            pool.execute(hold);pool.execute(hold);
+            assertTrue("Both decoder workers must be occupied",occupied.await(5,java.util.concurrent.TimeUnit.SECONDS));
+            final int token=(Integer)get(a,"loadToken");
+            TextView target=requestDuration(a,dir,"duration-queue-"+UUID.randomUUID(),"never-present.mp4");
+            Runnable nonPreview=survivor::countDown;pool.execute(nonPreview);
+            assertTrue("Duration must use disposable preview wrapper",pool.getQueue().stream()
+                .anyMatch(r->r instanceof MediaPreviewWork&&((MediaPreviewWork)r).generation==token));
+            assertTrue(MediaPreviewWork.discardObsolete(pool.getQueue(),token+1)>0);
+            assertTrue("Non-preview media work must remain queued",pool.getQueue().contains(nonPreview));
+            release.countDown();
+            assertTrue(survivor.await(5,java.util.concurrent.TimeUnit.SECONDS));
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(()->assertEquals("pending",target.getText().toString()));
+        }finally{
+            release.countDown();
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
+                try{set(a,"folder",originalFolder);set(a,"activeKey",originalKey);}
+                catch(Exception e){throw new AssertionError(e);}
+            });
+            ArchiveFileImport.deleteTree(dir);
+        }
+    }
+
     @Test public void durationIsRetriedWhenMissingFileAppears()throws Exception{
         MainActivity a=activity.getActivity();String key=UUID.randomUUID().toString();
         File folder=new File(a.getCacheDir(),"duration-missing-"+key);assertTrue(folder.mkdirs());
