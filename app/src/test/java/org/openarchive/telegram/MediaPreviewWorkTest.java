@@ -17,6 +17,19 @@ public class MediaPreviewWorkTest {
         player.run();queue.poll().run();
         assertEquals(1,played.get());assertEquals(1,decoded.get());
     }
+    @Test public void cacheIdentitySeparatesSourcesDecodersAndSizes(){
+        String original=MediaPreviewWork.cacheKey("archive","file:///one","photo.png","image",270);
+        assertEquals(original,MediaPreviewWork.cacheKey("archive","file:///one","photo.png","image",270));
+        assertNotEquals(original,MediaPreviewWork.cacheKey("archive","file:///two","photo.png","image",270));
+        assertNotEquals(original,MediaPreviewWork.cacheKey("archive","file:///one","photo.png","video",270));
+        assertNotEquals(original,MediaPreviewWork.cacheKey("archive","file:///one","photo.png","image",720));
+        assertNotEquals(
+            MediaPreviewWork.cacheKey("archive","file:///one","photo.png|inline720","image",270),
+            MediaPreviewWork.cacheKey("archive","file:///one","photo.png","image",720));
+        assertNotEquals(
+            MediaPreviewWork.cacheKey("a|b","root","c","image",270),
+            MediaPreviewWork.cacheKey("a","root","b|c","image",270));
+    }
     @Test public void invalidDimensionsNeverTriggerFullDecode(){
         assertEquals(0,MediaPreviewWork.sampleSize(-1,500,270));
         assertEquals(0,MediaPreviewWork.sampleSize(0,500,270));

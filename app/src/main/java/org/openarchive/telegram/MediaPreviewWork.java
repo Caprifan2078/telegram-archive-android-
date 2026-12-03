@@ -15,6 +15,13 @@ final class MediaPreviewWork implements Runnable {
             if(item instanceof MediaPreviewWork&&((MediaPreviewWork)item).generation!=generation&&queue.remove(item))removed++;
         return removed;
     }
+    /** Length-prefixed identity prevents collisions between paths, sources and decoder variants. */
+    static String cacheKey(String archive,String source,String path,String kind,int maxEdge){
+        return keyPart(archive)+keyPart(source)+keyPart(path)+keyPart(kind)+maxEdge;
+    }
+    private static String keyPart(String value){
+        return value==null?"-1:":value.length()+":"+value;
+    }
     /** BitmapFactory rounds non-power-of-two samples down. Make that explicit
      * and reject corrupt dimensions instead of attempting an unrestricted decode. */
     static int sampleSize(int width,int height,int maxEdge){
