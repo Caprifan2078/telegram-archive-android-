@@ -38,6 +38,13 @@ public final class LocalSpeechRuntime {
         model.setProvider("cpu");model.setDebug(false);
         model.setNumThreads(Math.max(1,Math.min(3,Runtime.getRuntime().availableProcessors()/2)));
         OfflineRecognizerConfig config=new OfflineRecognizerConfig();
+        // GigaAM v3 was trained with 64 mel bins; Whisper uses 80.
+        // Set the feature geometry explicitly instead of inheriting Sherpa defaults.
+        com.k2fsa.sherpa.onnx.FeatureConfig features=new com.k2fsa.sherpa.onnx.FeatureConfig();
+        features.setSampleRate(16000);
+        features.setFeatureDim(spec==SpeechModelFiles.GIGA?64:80);
+        features.setDither(0f);
+        config.setFeatConfig(features);
         config.setModelConfig(model);config.setDecodingMethod("greedy_search");
         StringBuilder text=new StringBuilder();
         OfflineRecognizer recognizer=new OfflineRecognizer(null,config);
