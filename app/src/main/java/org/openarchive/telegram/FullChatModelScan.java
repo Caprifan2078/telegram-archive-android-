@@ -35,7 +35,7 @@ final class FullChatModelScan {
     static final int LOGICAL_BLOCK=10000, MAX_VISIBLE_NOTES=1000, MAX_SOURCE_PREVIEWS=128;
     static final int MAX_BLOCK_FRAGMENTS=256, SOURCE_BATCH=32;
     static final class Report {
-        long rows,total,blocks,passes,memoHits,chars,totalChars,mergeStepsWithLostRefs,mergeFallbacks;boolean complete,unverified;
+        long rows,total,blocks,passes,memoHits,chars,totalChars,mergeStepsWithLostRefs,mergeFallbacks,sameCitationMerges;boolean complete,unverified;
         String notes="";
         final List<String> blockNotes=new ArrayList<>();
         final List<DeepChatContext.Source> sources=new ArrayList<>();
@@ -145,6 +145,8 @@ final class FullChatModelScan {
                 String joined=first+"\n"+second;
                 if(joined.length()<=noteLimit&&!ids(first).isEmpty()&&!ids(second).isEmpty())return joined;
             }
+            Set<Long> firstIds=ids(first),secondIds=ids(second);
+            if(!first.equals(second)&&!firstIds.isEmpty()&&firstIds.equals(secondIds))report.sameCitationMerges++;
             String input=first+"\n---\n"+second;
             String result=call("Объедини два конспекта по порядку. Сохрани важные факты из обоих.",input,false);
             // Check the actual retained output, after sanitizing and clipping.

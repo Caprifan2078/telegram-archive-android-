@@ -15,6 +15,7 @@ public class FullChatModelScanTest {
         s.add(1,"А","date",body);s.finish();
         assertEquals(body.codePointCount(0,body.length()),report.chars);
         assertFalse(report.notes.contains("Поздний факт"));
+        assertTrue(report.sameCitationMerges>0);
         assertTrue(report.blockNotes.get(0).contains("Поздний факт"));
         assertTrue(report.blockNotes.get(0).contains("требуют проверки"));
         assertEquals(new LinkedHashSet<>(Collections.singletonList(1L)),report.independentRefs);
