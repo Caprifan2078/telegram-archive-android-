@@ -445,13 +445,13 @@ final class DeepChatContext {
         }
         if(args.isEmpty())return null;
         int count=args.size();args.add(Long.toString(id));sql.append(" FROM messages WHERE id=?");
-        long best=Long.MAX_VALUE;String matched=null;
+        long[] positions=new long[count];
         try(Cursor c=db.rawQuery(sql.toString(),args.toArray(new String[0]))){
-            if(c.moveToFirst())for(int i=0;i<count;i++){
-                long at=c.getLong(i);if(at>0&&at<best){best=at;matched=args.get(i);}
-            }
+            if(c.moveToFirst())for(int i=0;i<count;i++)positions[i]=c.getLong(i);
         }
-        if(matched==null||cancel.get())return null;
+        int chosen=AnalystExcerptAnchor.choose(positions);
+        if(chosen<0||cancel.get())return null;
+        long best=positions[chosen];String matched=args.get(chosen);
         long from=best<=100?1:best-45;
         try(Cursor c=db.rawQuery("SELECT substr(body,?,321) FROM messages WHERE id=?",new String[]{Long.toString(from),Long.toString(id)})){
             if(!cancel.get()&&c.moveToFirst()){
@@ -488,10 +488,11 @@ final class DeepChatContext {
         if(comparison)out.append("Раздельно А и Б. ");
         out.append("Укажи [#число] для каждого вывода. Выборка неполная.\nИсточники:\n");
         List<Source> ranked=compactSources();
+        AnalystCompactExcerpt excerpts=new AnalystCompactExcerpt(question);
         int count=Math.min(4,ranked.size());
         for(int i=0;i<count;i++){
             Source row=ranked.get(i);
-            out.append("[#").append(row.id).append("] ").append(data(row.author,32)).append(" | ").append(data(row.body,140)).append("\n");
+            out.append("[#").append(row.id).append("] ").append(data(row.author,32)).append(" | ").append(data(excerpts.select(row.body,140),140)).append("\n");
         }
         return out.append("Вопрос: ").append(data(AnalystFollowup.compactQuestion(question),180)).append("\nИтог:").toString();
     }

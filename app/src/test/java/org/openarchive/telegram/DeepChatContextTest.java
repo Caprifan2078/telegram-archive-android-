@@ -9,6 +9,16 @@ public class DeepChatContextTest {
         assertFalse(plans.isEmpty());assertTrue(plans.size()<=14);
         assertTrue(plans.stream().anyMatch(p->p.original.contains("ноутбуке")));
     }
+    @Test public void compactPromptPreservesRelevantLateFactInExistingSnippet(){
+        String body="Наташа "+"обычный текст ".repeat(12)+"Наташа вышла замуж в 1813 году.";
+        DeepChatContext context=new DeepChatContext(Collections.singletonList(new DeepChatContext.Source(1,"А","date",body)),1,"","test");
+        String prompt=context.compactPrompt("Когда Наташа вышла замуж?",false);
+        assertTrue(prompt.contains("1813"));
+        assertTrue(prompt.contains("вышла замуж"));
+        assertTrue(DeepChatContext.sentSource(prompt,1));
+        assertTrue(prompt.length()<1500);
+        assertEquals(body,context.sources.get(0).body);
+    }
     @Test public void rejectsArchivePathTraversal(){
         assertEquals("telegram_archive.db",DeepChatContext.dbName("default"));
         try{DeepChatContext.dbName("../other");fail();}catch(IllegalArgumentException expected){}

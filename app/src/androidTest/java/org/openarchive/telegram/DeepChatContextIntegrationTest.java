@@ -7,6 +7,23 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.Assert.*;
 public class DeepChatContextIntegrationTest {
+    @Test public void longMessagePrefersCompoundEvidenceOverEarlyGenericMention(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="excerpt_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(c,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            String body="Наташа. "+"обычный текст ".repeat(600)+"Она вышла замуж в 1813 году.";
+            long id=db.stage(sql,"QA","2026-02-01 12:00",body,null,"");
+            db.publishStaged(sql);
+            String question="Когда Наташа вышла замуж?";
+            DeepChatContext found=DeepChatContext.read(c.getDatabasePath(DeepChatContext.dbName(key)),question,new AtomicBoolean(),true);
+            assertTrue(found.method,found.sources.stream().anyMatch(x->x.id==id&&x.body.contains("1813")));
+            assertTrue(found.compactPrompt(question,false).contains("1813"));
+            assertTrue(DeepChatContext.sentSource(found.compactPrompt(question,false),id));
+            assertEquals(1,db.totalMessages());
+        }finally{db.close();c.deleteDatabase(DeepChatContext.dbName(key));}
+    }
     @Test public void focusedRankingFindsRareCompoundEvidenceBeyondEdgeBudget(){
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="focus_"+UUID.randomUUID().toString().replace("-","");
