@@ -7,6 +7,31 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.Assert.*;
 public class DeepChatContextIntegrationTest {
+    @Test public void longFollowupFindsSpecificMessageWithoutRanker(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="followup_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(c,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            String[] names={"Анна","Борис","Виктор","Галина","Дмитрий","Елена","Жанна","Константин"};
+            long target=0;
+            for(int i=0;i<101;i++){
+                String body=i==50?"Встреча в библиотеке в 17:45":names[i%names.length]+" обычная запись";
+                long id=db.stage(sql,"QA","2026-02-01 12:00",body,null,"");
+                if(i==50)target=id;
+            }
+            db.publishStaged(sql);
+            String topic="Анна Борис Виктор Галина Дмитрий Елена Жанна Константин Леонид Марина Николай Олег Павел Роман Сергей";
+            String question=topic+"\nКогда встреча в библиотеке?";
+            DeepChatContext found=DeepChatContext.read(c.getDatabasePath(DeepChatContext.dbName(key)),question,new AtomicBoolean(),false);
+            final long expected=target;
+            assertTrue("Clarification must be retrieved even with BM25 disabled: "+found.method,
+                found.sources.stream().anyMatch(x->x.id==expected&&x.body.contains("17:45")));
+            assertTrue(found.hasTopicEvidence);
+            assertTrue(found.sources.size()<=DeepChatContext.MAX_SOURCES);
+            assertEquals(101,db.totalMessages());
+        }finally{db.close();c.deleteDatabase(DeepChatContext.dbName(key));}
+    }
     @Test public void explicitReplyTargetIsRetrievedEvenFarAway() {
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="deep_"+UUID.randomUUID().toString().replace("-","");

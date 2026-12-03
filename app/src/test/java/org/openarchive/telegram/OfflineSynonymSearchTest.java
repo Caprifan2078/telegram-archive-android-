@@ -2,6 +2,16 @@ package org.openarchive.telegram;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class OfflineSynonymSearchTest {
+ @Test public void longFollowupFallbackPreservesLatestQuery(){
+  String topic="Анна Борис Виктор Галина Дмитрий Елена Жанна Константин Леонид Марина Николай Олег Павел Роман Сергей";
+  java.util.List<OfflineSynonymSearch.Plan> plans=OfflineSynonymSearch.analystPlans(topic+"\nКогда встреча в библиотеке?");
+  assertFalse(plans.isEmpty());
+  assertTrue(plans.size()<=14);
+  assertTrue(plans.get(0).terms.contains("библиотеке"));
+  assertTrue(plans.get(0).terms.contains("встреча"));
+  assertTrue(plans.stream().anyMatch(p->p.terms.contains("анна")));
+  assertEquals(plans.size(),plans.stream().map(p->p.fts).distinct().count());
+ }
  @Test public void expandsComputerToPc(){
   OfflineSynonymSearch.Plan p=OfflineSynonymSearch.make("компьютер",true);
   assertTrue(p.fts.contains("body:пк"));assertTrue(p.fts.contains("body:компьютер*"));

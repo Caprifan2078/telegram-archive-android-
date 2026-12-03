@@ -1,7 +1,7 @@
 name: QA148 evidence handoff regression
 on:
   push:
-    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203, qa/qa153-unicode-navigation-20261203, qa/qa154-dual-context-20261203, qa/qa155-original-source-search-20261203, qa/qa156-followup-retrieval-20261203]
+    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203, qa/qa153-unicode-navigation-20261203, qa/qa154-dual-context-20261203, qa/qa155-original-source-search-20261203, qa/qa156-followup-retrieval-20261203, qa/qa157-synonym-followup-20261203]
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,7 +44,9 @@ jobs:
             qa/host_tests/RankUnicodeHostCheck.java \
             app/src/main/java/org/openarchive/telegram/AnalystSourcePages.java \
             qa/host_tests/DualSourceSearchHostCheck.java \
-            qa/host_tests/FollowupRankHostCheck.java
+            qa/host_tests/FollowupRankHostCheck.java \
+            app/src/main/java/org/openarchive/telegram/AnalystQuerySlices.java \
+            qa/host_tests/QuerySlicesHostCheck.java
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystPartEvidenceHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.TruncatedCitationHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.FinalAnswerHostCheck
@@ -56,6 +58,7 @@ jobs:
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.RankUnicodeHostCheck
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.DualSourceSearchHostCheck
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.FollowupRankHostCheck
+          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.QuerySlicesHostCheck
           python3 qa/host_tests/test_ranked_retrieval.py "$RUNNER_TEMP/qa154-rank"
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -73,7 +76,7 @@ jobs:
       - name: Preserve compiled QA APK (not a device-certified release)
         uses: actions/upload-artifact@v4
         with:
-          name: qa156-compiled-apk
+          name: qa157-compiled-apk
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -128,14 +131,12 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-boot-timeout: 420
-          script: bash .github/scripts/integrated-viewer-audit.sh analytics && bash .github/scripts/integrated-viewer-audit.sh analyst_stress
+          script: bash .github/scripts/run-device-audit-batch.sh analytics analyst_stress ${{ matrix.api == 35 && 'visual_audit' || '' }}
       - name: Preserve device test logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa156-device-api${{ matrix.api }}
+          name: qa157-device-api${{ matrix.api }}
           retention-days: 7
           path: |
-            app/build/outputs/androidTest-results/
-            app/build/reports/androidTests/
-            app/build/ui-audit/
+            app/build/qa-device-audit/
