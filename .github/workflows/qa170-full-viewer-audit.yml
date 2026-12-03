@@ -1,7 +1,7 @@
-name: QA179 offline saved transcript access
+name: QA180 integrated release qualification
 on:
   push:
-    branches: [qa/qa179-offline-transcript-access-20261203]
+    branches: [qa/qa180-integrated-release-gate-20261203]
 permissions:
   contents: read
 concurrency:
@@ -15,8 +15,11 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: qa177_transcript_diagnostics, shard: '', label: physical}
-          - {api: 30, suite: qa177_transcript_diagnostics, shard: '', label: physical}
+          - {api: 35, suite: integrated_release, shard: '0', label: integrated-0}
+          - {api: 35, suite: integrated_release, shard: '1', label: integrated-1}
+          - {api: 35, suite: integrated_release, shard: '2', label: integrated-2}
+          - {api: 35, suite: integrated_release, shard: '3', label: integrated-3}
+          - {api: 30, suite: physical_polish, shard: '', label: physical}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
@@ -33,7 +36,7 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Verify offline regression suite coverage
-        if: matrix.label == 'physical' && matrix.api == 35
+        if: matrix.label == 'integrated-0' && matrix.api == 35
         run: |
           python3 - <<'PY'
           import pathlib, re
@@ -53,6 +56,16 @@ jobs:
           shards = [release[len(release)*i//4:len(release)*(i+1)//4] for i in range(4)]
           assert all(shards) and sum(shards, []) == release, "Invalid shards"
           print(f"Verified {len(release)} classes; shard sizes: {[len(s) for s in shards]}")
+          # Inventory concrete source files with JUnit test annotations, not just
+          # files already named by the hand-maintained suite.
+          actual = {p.stem for p in base.glob("*.java") if re.search(r"@(?:org\.junit\.)?Test\b", p.read_text())}
+          unlisted = sorted(actual - set(release) - separate_model_suites)
+          report = pathlib.Path("app/build/ui-audit/source-coverage.txt")
+          report.parent.mkdir(parents=True, exist_ok=True)
+          report.write_text(f"Detected annotated files: {len(actual)}\nOffline classes: {len(release)}\nSeparate model suites: {sorted(separate_model_suites)}\nUnlisted annotated files: {unlisted}\n")
+          print(report.read_text())
+          if unlisted:
+              print("::warning::Review unlisted annotated test sources before release")
           PY
       - name: SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
@@ -63,7 +76,7 @@ jobs:
       - name: Assemble application and test APK, run JVM tests
         run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true
       - name: Lint
-        if: matrix.label == 'physical' && matrix.api == 35
+        if: matrix.label == 'integrated-0' && matrix.api == 35
         run: gradle --no-daemon --max-workers=2 lintProtectedArchiveQa -PqaLocalModel=true -PqaProtectedArchiveInstrumentation=true
       - name: Verify APK signature and explicit model-download permission
         run: |
@@ -93,7 +106,7 @@ jobs:
       - name: Verify exact APK after emulator tests
         run: sha256sum -c apk-before-test.sha256
       - name: APK size analysis
-        if: matrix.label == 'physical' && matrix.api == 35
+        if: matrix.label == 'integrated-0' && matrix.api == 35
         run: |
           mkdir -p app/build/ui-audit
           python3 .github/scripts/apk-size-report.py app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk | tee app/build/ui-audit/apk-size.json
@@ -101,7 +114,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa179-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa180-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -110,7 +123,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa179-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa180-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
