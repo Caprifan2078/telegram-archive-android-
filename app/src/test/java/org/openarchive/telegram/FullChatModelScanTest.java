@@ -3,6 +3,23 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import java.util.*;
 public class FullChatModelScanTest {
+    @Test public void sameSourceLateFactRemainsVisibleEvenIfFinalMergeLosesIt()throws Exception{
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        String first="[#1] Первый факт "+"а".repeat(240),late="[#1] Поздний факт "+"б".repeat(240);
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Что произошло?",true,false,true,
+            new java.util.concurrent.atomic.AtomicBoolean(),p->{
+                if(p.contains("Объедини факты обоих конспектов"))return first;
+                return p.contains("ПОЗДНИЙ_МАРКЕР")?late:first;
+            },(a,b,c)->{});
+        String body="НАЧАЛО "+"а".repeat(445)+" ПОЗДНИЙ_МАРКЕР "+"б".repeat(400);
+        s.add(1,"А","date",body);s.finish();
+        assertEquals(body.codePointCount(0,body.length()),report.chars);
+        assertFalse(report.notes.contains("Поздний факт"));
+        assertTrue(report.sameCitationMerges>0);
+        assertTrue(report.blockNotes.get(0).contains("Поздний факт"));
+        assertTrue(report.blockNotes.get(0).contains("требуют проверки"));
+        assertEquals(new LinkedHashSet<>(Collections.singletonList(1L)),report.independentRefs);
+    }
     @Test public void wideInt4LayoutPreservesExactInputAndBudgets()throws Exception{
         List<String> prompts=new ArrayList<>();
         FullChatModelScan.Report report=new FullChatModelScan.Report();

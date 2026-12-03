@@ -35,7 +35,7 @@ final class FullChatModelScan {
     static final int LOGICAL_BLOCK=10000, MAX_VISIBLE_NOTES=1000, MAX_SOURCE_PREVIEWS=128;
     static final int MAX_BLOCK_FRAGMENTS=256, SOURCE_BATCH=32;
     static final class Report {
-        long rows,total,blocks,passes,memoHits,chars,totalChars,mergeStepsWithLostRefs,mergeFallbacks;boolean complete,unverified;
+        long rows,total,blocks,passes,memoHits,chars,totalChars,mergeStepsWithLostRefs,mergeFallbacks,sameCitationMerges;boolean complete,unverified;
         String notes="";
         final List<String> blockNotes=new ArrayList<>();
         final List<DeepChatContext.Source> sources=new ArrayList<>();
@@ -76,6 +76,7 @@ final class FullChatModelScan {
         final boolean small,preserveCitedNotes,wideSmall;final int microLimit,partLimit,noteLimit;
         final StringBuilder micro=new StringBuilder();
         private final ScanPromptMemo memo=new ScanPromptMemo();
+        private final AnalystMicroNotes independentNotes=new AnalystMicroNotes();
         final Reducer all;
         Reducer current;
         int logicalChars, pendingChars;
@@ -96,7 +97,7 @@ final class FullChatModelScan {
         private void check()throws InterruptedException{if(cancel.get())throw new InterruptedException();}
         private String call(String task,String data,boolean captureOriginalRefs)throws Exception{
             check();
-            String prompt=AnalystScanPrompt.build(task,question,data,captureOriginalRefs,small,noteLimit);
+            String prompt=wideSmall?AnalystScanPrompt.buildWide(question,data,captureOriginalRefs,noteLimit):AnalystScanPrompt.build(task,question,data,captureOriginalRefs,small,noteLimit);
             if(small&&prompt.length()>1300)throw new java.io.IOException("Short model prompt exceeds budget");
             String cached=memo.get(prompt);
             if(cached!=null){check();report.memoHits++;if(captureOriginalRefs)report.rememberRefs(ids(cached));return cached;}
@@ -144,6 +145,8 @@ final class FullChatModelScan {
                 String joined=first+"\n"+second;
                 if(joined.length()<=noteLimit&&!ids(first).isEmpty()&&!ids(second).isEmpty())return joined;
             }
+            Set<Long> firstIds=ids(first),secondIds=ids(second);
+            if(!first.equals(second)&&!firstIds.isEmpty()&&firstIds.equals(secondIds))report.sameCitationMerges++;
             String input=first+"\n---\n"+second;
             String result=call("Объедини два конспекта по порядку. Сохрани важные факты из обоих.",input,false);
             // Check the actual retained output, after sanitizing and clipping.
@@ -191,6 +194,7 @@ final class FullChatModelScan {
         private void flushMicro()throws Exception{
             if(micro.length()==0)return;
             String note=call("Кратко ответь по этим сообщениям.",micro.toString(),true);
+            if(wideSmall&&!noFacts(note))independentNotes.add(note);
             current.add(note);report.chars+=pendingChars;pendingChars=0;micro.setLength(0);
             progress.update(report.rows,report.total,report.blocks);progress.detail(report.chars,report.totalChars,report.blocks,report.passes);
         }
@@ -200,6 +204,7 @@ final class FullChatModelScan {
             String note=current.finish();
             report.blocks++;
             String formatted="Блок "+report.blocks+" · "+logicalChars+" знаков\n"+note;
+            if(wideSmall)formatted+=independentNotes.finish(note);
             if(report.blockNotes.size()<MAX_VISIBLE_NOTES)report.blockNotes.add(formatted);
             progress.block(report.blocks,formatted);
             all.add(note);

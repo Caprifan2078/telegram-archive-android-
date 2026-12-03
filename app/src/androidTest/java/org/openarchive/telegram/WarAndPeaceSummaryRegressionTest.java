@@ -94,7 +94,7 @@ public class WarAndPeaceSummaryRegressionTest {
         File model=spec.file(ctx.getNoBackupFilesDir());
         boolean existed=model.exists(),networkChanged=false,offlineVerified=false;
         List<String> defects=new ArrayList<>();
-        int direct=0,staged=0,directCited=0,stagedCited=0,total=0,completed=0;
+        int direct=0,staged=0,directCited=0,stagedCited=0,accessible=0,accessibleCited=0,total=0,completed=0;
         AtomicBoolean cancel=new AtomicBoolean(false);
         try{
             if(!existed)AnalystModelDownload.fetch(spec,model,cancel,n->{});
@@ -130,6 +130,10 @@ public class WarAndPeaceSummaryRegressionTest {
                         FullChatModelScan.Report report=(FullChatModelScan.Report)full.invoke(null,model.getAbsolutePath(),ctx.getDatabasePath(DeepChatContext.dbName(key)).getAbsolutePath(),QUESTION,cancel,(FullChatModelScan.Progress)(a,b,d)->{});
                         NovelSummaryGrade.Result result=log(spec.key,c,"production_full_scan",report.notes,id,SystemClock.elapsedRealtime()-started);
                         staged+=result.covered;stagedCited+=result.cited;completed++;
+                        NovelSummaryGrade.Result visible=NovelSummaryGrade.grade(report.notes+"\n"+String.join("\n",report.blockNotes),c.units,id);
+                        accessible+=visible.covered;accessibleCited+=visible.cited;
+                        assertTrue(visible.covered>=result.covered&&visible.cited>=result.cited);
+                        Log.i(TAG,"case="+c.key()+" accessible_units="+visible.covered+"/"+visible.total+" accessible_with_id="+visible.cited+"/"+visible.total+" same_id_merges="+report.sameCitationMerges);
                         Log.i(TAG,"case="+c.key()+" coverage="+report.chars+"/"+report.totalChars+" complete="+report.complete+
                             " native_passes="+report.passes+" logical_blocks="+report.blocks+" merge_lost="+report.mergeStepsWithLostRefs+
                             " unverified="+report.unverified+" independent_refs="+report.independentRefs);
@@ -143,6 +147,7 @@ public class WarAndPeaceSummaryRegressionTest {
             }
             Log.i(TAG,"model="+spec.key+" SUMMARY completed="+completed+"/"+(2*CASES.length)+" direct_units="+direct+"/"+total+
                 " direct_with_id="+directCited+"/"+total+" staged_units="+staged+"/"+total+" staged_with_id="+stagedCited+"/"+total+
+                " accessible_units="+accessible+"/"+total+" accessible_with_id="+accessibleCited+"/"+total+
                 " offline_verified="+offlineVerified+" NOTE=lexical_coverage_not_factuality_certification");
             if(!offlineVerified||!offline())defects.add("Offline isolation not independently verified");
             assertEquals(2*CASES.length,completed);
