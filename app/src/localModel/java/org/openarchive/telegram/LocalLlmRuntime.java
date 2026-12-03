@@ -189,7 +189,7 @@ public final class LocalLlmRuntime {
             // A separate engine per prompt prevents shared native conversation state.
             int tokens=name.equals("analyst-qwen06q4.litertlm")?1280:4096;
             int budget=name.equals("analyst-qwen06q4.litertlm")?384:768;
-            return FullChatModelScan.read(db,question,true,cancel,prompt->{
+            return FullChatModelScan.read(db,question,true,false,name.equals("analyst-qwen06q4.litertlm"),cancel,prompt->{
                 try(Engine engine=open(path,tokens)){
                     // The full-scan prompt already has stage-specific instructions and a completion cue.
                     // Do not append the ordinary multi-question QA instructions a second time.

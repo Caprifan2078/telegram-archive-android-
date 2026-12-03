@@ -73,7 +73,7 @@ final class FullChatModelScan {
     }
     static final class Session {
         final Report report;final String question;final AtomicBoolean cancel;final Generator generator;final Progress progress;
-        final boolean small,preserveCitedNotes;final int microLimit,partLimit,noteLimit;
+        final boolean small,preserveCitedNotes,wideSmall;final int microLimit,partLimit,noteLimit;
         final StringBuilder micro=new StringBuilder();
         private final ScanPromptMemo memo=new ScanPromptMemo();
         final Reducer all;
@@ -84,9 +84,12 @@ final class FullChatModelScan {
             this(report,question,small,false,cancel,generator,progress);
         }
         Session(Report report,String question,boolean small,boolean preserveCitedNotes,AtomicBoolean cancel,Generator generator,Progress progress){
-            this.report=report;this.small=small;this.preserveCitedNotes=preserveCitedNotes;this.cancel=cancel;this.generator=generator;this.progress=progress;
+            this(report,question,small,preserveCitedNotes,false,cancel,generator,progress);
+        }
+        Session(Report report,String question,boolean small,boolean preserveCitedNotes,boolean wideSmall,AtomicBoolean cancel,Generator generator,Progress progress){
+            this.report=report;this.small=small;this.preserveCitedNotes=preserveCitedNotes;this.wideSmall=small&&wideSmall;this.cancel=cancel;this.generator=generator;this.progress=progress;
             this.question=safe(AnalystFollowup.compactQuestion(question,small?140:220));
-            microLimit=small?480:BLOCK;partLimit=small?280:PART;noteLimit=small?280:720;
+            microLimit=this.wideSmall?AnalystScanLayout.MICRO:small?480:BLOCK;partLimit=this.wideSmall?AnalystScanLayout.PART:small?280:PART;noteLimit=this.wideSmall?AnalystScanLayout.NOTE:small?280:720;
             all=new Reducer(this);current=new Reducer(this);
         }
         private static String safe(String value){return value==null?"":value.replace((char)0,'\uFFFD').replace("[#","［#").replace('\r',' ').replace('\n',' ');}
@@ -169,7 +172,8 @@ final class FullChatModelScan {
                 int remaining=LOGICAL_BLOCK-logicalChars;
                 int take=Math.min(partLimit,remaining);
                 int to=from;
-                for(int n=0;n<take&&to<raw.length();n++){
+                if(wideSmall)to=AnalystScanLayout.end(raw,from,take,partLimit);
+                else for(int n=0;n<take&&to<raw.length();n++){
                     int width=Character.charCount(raw.codePointAt(to));if(to-from+width>partLimit)break;to+=width;
                 }
                 String part=raw.substring(from,to);
@@ -214,10 +218,13 @@ final class FullChatModelScan {
         return read(file,question,small,false,cancel,generator,progress);
     }
     static Report read(File file,String question,boolean small,boolean preserveCitedNotes,AtomicBoolean cancel,Generator generator,Progress progress)throws Exception{
+        return read(file,question,small,preserveCitedNotes,false,cancel,generator,progress);
+    }
+    static Report read(File file,String question,boolean small,boolean preserveCitedNotes,boolean wideSmall,AtomicBoolean cancel,Generator generator,Progress progress)throws Exception{
         Report r=new Report();
         try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY)){
             long[] scope=countScope(db);r.total=scope[0];r.totalChars=scope[1];
-            Session session=new Session(r,question,small,preserveCitedNotes,cancel,generator,progress);
+            Session session=new Session(r,question,small,preserveCitedNotes,wideSmall,cancel,generator,progress);
             try(Cursor rows=db.rawQuery("SELECT id,author,date_text,body,CASE WHEN instr(body,char(0))>0 THEN CAST(body AS BLOB) ELSE NULL END FROM messages ORDER BY id",null)){
                 while(!cancel.get()&&rows.moveToNext()){
                     session.add(rows.getLong(0),rows.getString(1),rows.getString(2),rows.isNull(4)?rows.getString(3):decodeBody(rows.getBlob(4)));r.rows++;
