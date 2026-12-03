@@ -6691,7 +6691,8 @@ public class MainActivity extends Activity {
             if(width<=0)width=getResources().getDisplayMetrics().widthPixels-px(24);
             int side=MediaGalleryState.tilePx(width,mediaColumns,px(2));
             androidx.recyclerview.widget.RecyclerView.LayoutParams params=
-                new androidx.recyclerview.widget.RecyclerView.LayoutParams(-1,grid?side+px(3):px(60));
+                new androidx.recyclerview.widget.RecyclerView.LayoutParams(-1,grid?side+px(3):Math.max(px(64),
+                    px(12)+Math.round(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,40,getResources().getDisplayMetrics()))));
             params.setMargins(px(2),px(2),px(2),px(2));
             h.tile.setLayoutParams(params);
             updateTileSelection(h,a);
@@ -6706,6 +6707,8 @@ public class MainActivity extends Activity {
             h.detail.setTextColor(grid?Color.WHITE:FG);
             h.detail.setBackgroundColor(grid?0xb600101a:Color.TRANSPARENT);
             h.selected.setTextColor(Color.WHITE);
+            h.detail.setSingleLine(grid);h.detail.setMaxLines(grid?1:2);
+            h.detail.setEllipsize(TextUtils.TruncateAt.END);
             if(grid){
                 h.image.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
                 h.stickerPreview.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
@@ -6717,7 +6720,7 @@ public class MainActivity extends Activity {
                 h.stickerPreview.setLayoutParams(new FrameLayout.LayoutParams(px(60),-1,Gravity.START));
                 h.symbol.setLayoutParams(new FrameLayout.LayoutParams(px(40),px(40),Gravity.START|Gravity.CENTER_VERTICAL));
                 FrameLayout.LayoutParams detailParams=new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL);
-                detailParams.leftMargin=px(66);h.detail.setLayoutParams(detailParams);
+                detailParams.leftMargin=px(66);detailParams.rightMargin=px(multiSelectMedia?30:8);h.detail.setLayoutParams(detailParams);
                 h.detail.setTextSize(13);
             }
             boolean picture="image".equals(a.kind)||"video".equals(a.kind)
@@ -6758,13 +6761,12 @@ public class MainActivity extends Activity {
             }
             boolean video="video".equals(a.kind)||"round".equals(a.kind);
             if(video){
-                String videoPrefix=grid?"▶ ":mediaLabel(a.kind)+" · "+day(a.date)+" · ";
-                h.detail.setText(grid?"▶":videoPrefix+clip(filename(a.path),24));
-                if(grid&&side>=px(70))loadDuration(a.path,h.detail,videoPrefix);
-                if(!grid)loadDuration(a.path,h.detail,videoPrefix,clip(filename(a.path),24)+" · ");
+                String videoLabel=grid?"▶":clip(filename(a.path),48)+"\n"+mediaLabel(a.kind)+" · "+day(a.date);
+                h.detail.setText(videoLabel);
+                if(!grid||side>=px(70))loadDuration(a.path,h.detail,videoLabel+(grid?" ":" · "));
             }else if(grid)h.detail.setText("voice".equals(a.kind)?"Голос":"audio".equals(a.kind)?"Музыка":
                 "gif".equals(a.kind)?"GIF":"sticker".equals(a.kind)?"Стикер":"");
-            else h.detail.setText(mediaLabel(a.kind)+" · "+day(a.date)+" · "+clip(filename(a.path),24));
+            else h.detail.setText(clip(filename(a.path),48)+"\n"+mediaLabel(a.kind)+" · "+day(a.date));
             if(grid&&("image".equals(a.kind)))h.detail.setVisibility(View.GONE);
             h.tile.setOnClickListener(v->{
                 if(multiSelectMedia){
@@ -7924,9 +7926,6 @@ public class MainActivity extends Activity {
         loadDuration(path,target,"");
     }
     private void loadDuration(String path,TextView target,String prefix){
-        loadDuration(path,target,prefix,"");
-    }
-    private void loadDuration(String path,TextView target,String prefix,String extra){
         if(folder==null)return;
         DocumentFolder current=folder;int token=loadToken;
         String requestedArchive=activeKey;
@@ -7934,7 +7933,7 @@ public class MainActivity extends Activity {
         String cacheKey=requestedArchive.length()+":"+requestedArchive+root.length()+":"+root+path;
         target.setTag(cacheKey);
         String cached=durations.get(cacheKey);
-        if(cached!=null){target.setText(prefix+extra+cached);return;}
+        if(cached!=null){target.setText(prefix+cached);return;}
         mediaWorker.execute(()->{
             if(token!=loadToken)return;
             String time=null;
@@ -7948,7 +7947,7 @@ public class MainActivity extends Activity {
                     // A missing or temporarily inaccessible original must not poison the cache.
                     if(result!=null)durations.put(cacheKey,result);
                     if(cacheKey.equals(target.getTag()))
-                        target.setText(prefix+extra+(result==null?"—":result));
+                        target.setText(prefix+(result==null?"—":result));
                 }
             });
         });
