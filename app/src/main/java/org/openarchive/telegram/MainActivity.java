@@ -7297,12 +7297,10 @@ public class MainActivity extends Activity {
             (success,missing)->{
                 if(!archive.equals(activeKey)||isFinishing()||isDestroyed()){missing.run();return;}
                 resolveMedia(a.path,success,missing);
-            },()->{if(archive.equals(activeKey))openSpeechTranscript(a);},FG,SUB,ACCENT);
-        if(!speechRuntimeBundled())view.setVisibility(View.GONE);
+            },()->{if(archive.equals(activeKey))openSpeechTranscript(a);},FG,SUB,ACCENT,speechRuntimeBundled());
         return view;
     }
     private void openSpeechTranscript(MessageDb.Attachment a){
-        if(!speechRuntimeBundled()){toast("Локальная расшифровка не входит в эту сборку");return;}
         final String archive=activeKey;
         final String key=TranscriptStore.key(archive,treeForArchive(archive),a);
         final int requestToken=loadToken;
@@ -7344,8 +7342,8 @@ public class MainActivity extends Activity {
                 startActivityForResult(analyst,119);
             }));
         }
-        if(speechRuntimeBundled()&&("voice".equals(a.kind)||"audio".equals(a.kind)||"round".equals(a.kind)||"video".equals(a.kind))){
-            names.add("Расшифровать звук локально");actions.add(()->openSpeechTranscript(a));
+        if("voice".equals(a.kind)||"audio".equals(a.kind)||"round".equals(a.kind)||"video".equals(a.kind)){
+            names.add(speechRuntimeBundled()?"Расшифровать звук локально":"Сохранённая расшифровка");actions.add(()->openSpeechTranscript(a));
         }
         names.add("Изменить отметку «Избранное»");actions.add(()->toggleStar(a.messageId));
         String saveLabel=spec.destination==MediaSavePolicy.Destination.PICTURES||spec.destination==MediaSavePolicy.Destination.MOVIES

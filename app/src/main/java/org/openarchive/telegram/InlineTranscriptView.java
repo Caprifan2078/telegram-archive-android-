@@ -17,6 +17,7 @@ final class InlineTranscriptView extends LinearLayout {
     private static final ExecutorService READS=Executors.newSingleThreadExecutor();
     private final Activity host;
     private final String key;
+    private final boolean recognitionAvailable;
     private final Resolver resolver;
     private final Runnable advanced;
     private final TextView toggle,body,more;
@@ -30,8 +31,9 @@ final class InlineTranscriptView extends LinearLayout {
     private ServiceConnection connection;
     private Messenger remote,replyChannel;
     private boolean refreshOnReturn;
-    InlineTranscriptView(Activity host,String key,Resolver resolver,Runnable advanced,int foreground,int secondary,int accent){
+    InlineTranscriptView(Activity host,String key,Resolver resolver,Runnable advanced,int foreground,int secondary,int accent,boolean recognitionAvailable){
         super(host);this.host=host;this.key=key;this.resolver=resolver;this.advanced=advanced;
+        this.recognitionAvailable=recognitionAvailable;
         setOrientation(VERTICAL);
         toolbar=new LinearLayout(host);toolbar.setOrientation(HORIZONTAL);toolbar.setGravity(Gravity.CENTER_VERTICAL);
         addView(toolbar,new LayoutParams(-1,-2));
@@ -42,7 +44,7 @@ final class InlineTranscriptView extends LinearLayout {
         more.setMinHeight(dp(44));more.setContentDescription("Действия с расшифровкой");
         toolbar.addView(more,new LayoutParams(dp(44),-2));
         more.setVisibility(GONE);more.setOnClickListener(v->showActions());
-        toggle.setOnLongClickListener(v->{if(!busy)openAdvanced();return true;});
+        toggle.setOnLongClickListener(v->{if(!busy&&(recognitionAvailable||!cached.isEmpty()))openAdvanced();return true;});
         details=new LinearLayout(host);details.setOrientation(VERTICAL);
         details.setPadding(dp(5),0,dp(5),dp(4));addView(details,new LayoutParams(-1,-2));
         body=label("",15,foreground);body.setTextIsSelectable(true);body.setLineSpacing(dp(2),1f);
@@ -50,6 +52,7 @@ final class InlineTranscriptView extends LinearLayout {
         provenance=label("Автоматическая расшифровка",11,secondary);
         details.addView(provenance,new LayoutParams(-1,-2));
         details.setVisibility(GONE);
+        render();
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private TextView label(String value,int sp,int color){
@@ -70,6 +73,11 @@ final class InlineTranscriptView extends LinearLayout {
                 if(!current(token))return;
                 if(failed!=null){fail(failed);return;}
                 if(result!=null){corrected=result.corrected;show(result.text);return;}
+                if(!recognitionAvailable){
+                    busy=false;render();
+                    android.widget.Toast.makeText(host,"Сохранённого текста нет. Движок распознавания не входит в эту сборку.",android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
                 chooseSource(token);
             });
         });
@@ -141,8 +149,8 @@ final class InlineTranscriptView extends LinearLayout {
         details.setVisibility(expanded&&!cached.isEmpty()?VISIBLE:GONE);
         more.setVisibility(expanded&&!cached.isEmpty()&&!busy?VISIBLE:GONE);
         provenance.setText(corrected?"Текст с ручными исправлениями":"Автоматическая расшифровка");
-        toggle.setText(busy?"Распознаю… · отмена":cached.isEmpty()?"Аа · Расшифровать":expanded?"Аа · Скрыть текст":"Аа · Показать текст");
-        toggle.setContentDescription(busy?"Отменить распознавание":cached.isEmpty()?"Расшифровать звук локально":expanded?"Скрыть расшифровку":"Показать сохранённую расшифровку");
+        toggle.setText(busy?"Распознаю… · отмена":cached.isEmpty()?(recognitionAvailable?"Аа · Расшифровать":"Аа · Сохранённый текст"):expanded?"Аа · Скрыть текст":"Аа · Показать текст");
+        toggle.setContentDescription(busy?"Отменить распознавание":cached.isEmpty()?(recognitionAvailable?"Расшифровать звук локально":"Проверить сохранённую расшифровку"):expanded?"Скрыть расшифровку":"Показать сохранённую расшифровку");
     }
     private void showActions(){
         if(busy||cached.isEmpty())return;

@@ -18,6 +18,38 @@ public class InlineTranscriptRegressionTest {
     private final Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
 
+    @Test public void cacheOnlyControlNeverStartsRecognitionForMissingText()throws Exception{
+        java.util.concurrent.atomic.AtomicInteger resolve=new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger advanced=new java.util.concurrent.atomic.AtomicInteger();
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            final InlineTranscriptView[] testView={null};
+            scenario.onActivity(a->{
+                String missing=TranscriptStore.identity("missing",UUID.randomUUID().toString());
+                InlineTranscriptView view=new InlineTranscriptView(a,missing,
+                    (success,failure)->resolve.incrementAndGet(),advanced::incrementAndGet,
+                    0xffffffff,0xffbbbbbb,0xff99ccff,false);
+                testView[0]=view;
+                android.view.ViewGroup root=a.findViewById(android.R.id.content);
+                root.addView(view,new android.view.ViewGroup.LayoutParams(-1,-2));
+                android.view.View control=((android.view.ViewGroup)view.getChildAt(0)).getChildAt(0);
+                assertEquals("Проверить сохранённую расшифровку",control.getContentDescription().toString());
+                control.performLongClick();control.performClick();
+            });
+            long deadline=android.os.SystemClock.uptimeMillis()+10000;
+            boolean[] idle={false};
+            while(!idle[0]&&android.os.SystemClock.uptimeMillis()<deadline){
+                scenario.onActivity(a->{
+                    android.view.View control=((android.view.ViewGroup)testView[0].getChildAt(0)).getChildAt(0);
+                    idle[0]="Проверить сохранённую расшифровку".contentEquals(control.getContentDescription());
+                });
+                if(!idle[0])android.os.SystemClock.sleep(50);
+            }
+            assertTrue("Cache miss must settle without model dialog",idle[0]);
+            assertEquals(0,resolve.get());assertEquals(0,advanced.get());
+            assertNull(device.findObject(By.textStartsWith("Скачать Whisper")));
+        }
+    }
+
     @Test public void cacheSurvivesReopeningAndDoesNotNeedSource()throws Exception{
         String archive="qa141_"+UUID.randomUUID().toString().replace("-","");
         String cacheKey=null;
@@ -53,7 +85,13 @@ public class InlineTranscriptRegressionTest {
                 try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                     UiObject2 chat=device.wait(Until.findObject(By.text("QA inline voice")),15000);
                     assertNotNull("Open synthetic chat on attempt "+attempt,chat);chat.click();
-                    UiObject2 action=device.wait(Until.findObject(By.desc("Расшифровать звук локально")),15000);
+                    final boolean[] runtime={false};
+                    scenario.onActivity(activity->{
+                        try{Class.forName("org.openarchive.telegram.LocalSpeechRuntime",false,activity.getClassLoader());runtime[0]=true;}
+                        catch(ClassNotFoundException|LinkageError unavailable){runtime[0]=false;}
+                    });
+                    UiObject2 action=device.wait(Until.findObject(By.desc(runtime[0]?
+                        "Расшифровать звук локально":"Проверить сохранённую расшифровку")),15000);
                     assertNotNull("Find inline disclosure on attempt "+attempt,action);assertNull("Transcript must start collapsed",device.findObject(By.text(transcript)));action.click();
                     UiObject2 result=device.wait(Until.findObject(By.text(transcript)),5000);assertNotNull("Saved result should show without model or source",result);
                     UiObject2 hide=device.wait(Until.findObject(By.desc("Скрыть расшифровку")),5000);assertNotNull("Expanded transcript must provide collapse action",hide);
