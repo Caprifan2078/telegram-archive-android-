@@ -271,7 +271,7 @@ public class FullChatModelScanTest {
     @Test public void exactRepeatedMergeReusesOnlyCompleteCitationPreservingAnswer()throws Exception{
         FullChatModelScan.Report r=new FullChatModelScan.Report();
         java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
-        FullChatModelScan.Session s=new FullChatModelScan.Session(r,"Вопрос",false,cancel,p->"[#1] [#2]",(a,b,c)->{});
+        FullChatModelScan.Session s=new FullChatModelScan.Session(r,"Вопрос",false,cancel,p->"[#1] начало [#2] конец",(a,b,c)->{});
         assertEquals("[#1] начало [#2] конец",s.merge("[#1] A","[#2] B"));
         assertEquals("[#1] начало [#2] конец",s.merge("[#1] A","[#2] B"));
         assertEquals(1,r.passes);assertEquals(1,r.memoHits);
