@@ -31,8 +31,7 @@ final class AnalystAnswerRecovery {
     static boolean usable(String answer,String prompt){
         if(answer==null||answer.trim().isEmpty()||repeatedSources(answer))return false;
         if(AnalystPartEvidence.ids(answer,false).isEmpty()||!AnalystPartEvidence.unknownIds(answer,prompt).isEmpty())return false;
-        String prose=answer.replaceAll("\\[#([1-9][0-9]{0,17})\\]","");
-        return prose.codePoints().anyMatch(Character::isLetterOrDigit);
+        return AnalystPartEvidence.hasProse(answer)&&!AnalystPartEvidence.hasSanitizedMarker(answer);
     }
     static String answer(String prompt,boolean lightweight,AtomicBoolean cancel,Generator generator)throws Exception{
         if(cancel.get())throw new InterruptedException();

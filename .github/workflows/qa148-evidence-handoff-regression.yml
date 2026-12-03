@@ -1,7 +1,7 @@
 name: QA148 evidence handoff regression
 on:
   push:
-    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203, qa/qa153-unicode-navigation-20261203, qa/qa154-dual-context-20261203, qa/qa155-original-source-search-20261203, qa/qa156-followup-retrieval-20261203, qa/qa157-synonym-followup-20261203, qa/qa158-focused-ranking-20261203, qa/qa159-compact-excerpt-20261203, qa/qa161-analyst-quality-recovery-20261203, qa/qa162-sentence-aware-scan-20261203, qa/qa163-independent-notes-20261203, qa/qa164-preserve-note-details-20261203, qa/qa165-note-content-20261203, qa/qa166-partial-scan-recovery-20261203, qa/qa167-expanded-summary-20261203]
+    branches: [qa/qa148-evidence-handoff-20261202, qa/qa149-context-regression-20261202, qa/qa150-note-integrity-20261202, qa/qa151-reference-ledger-20261202, qa/qa152-compact-handoff-20261203, qa/qa153-unicode-navigation-20261203, qa/qa154-dual-context-20261203, qa/qa155-original-source-search-20261203, qa/qa156-followup-retrieval-20261203, qa/qa157-synonym-followup-20261203, qa/qa158-focused-ranking-20261203, qa/qa159-compact-excerpt-20261203, qa/qa161-analyst-quality-recovery-20261203, qa/qa162-sentence-aware-scan-20261203, qa/qa163-independent-notes-20261203, qa/qa164-preserve-note-details-20261203, qa/qa165-note-content-20261203, qa/qa166-partial-scan-recovery-20261203, qa/qa167-expanded-summary-20261203, qa/qa169-substantive-notes-20261203]
   workflow_dispatch:
 permissions:
   contents: read
@@ -70,7 +70,11 @@ jobs:
             qa/host_tests/SingleRepeatHostCheck.java \
             qa/host_tests/PartialNoteHostCheck.java \
             app/src/main/java/org/openarchive/telegram/AnalystExpandedNotes.java \
-            qa/host_tests/ExpandedNotesHostCheck.java
+            qa/host_tests/ExpandedNotesHostCheck.java \
+            qa/host_tests/ExpandedContentHostCheck.java \
+            app/src/androidTest/java/org/openarchive/telegram/NovelSummaryGrade.java \
+            qa/host_tests/NovelSummaryGradeHostCheck.java \
+            qa/host_tests/StrictNovelGradeHostCheck.java
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.AnalystPartEvidenceHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.TruncatedCitationHostCheck
           java -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.FinalAnswerHostCheck
@@ -98,6 +102,9 @@ jobs:
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.SingleRepeatHostCheck
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.PartialNoteHostCheck
           java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.ExpandedNotesHostCheck
+          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.ExpandedContentHostCheck
+          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.NovelSummaryGradeHostCheck
+          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/qa148-host" org.openarchive.telegram.StrictNovelGradeHostCheck
           python3 qa/host_tests/test_rank_focus.py "$RUNNER_TEMP/qa158-focus"
           python3 qa/host_tests/test_ranked_retrieval.py "$RUNNER_TEMP/qa154-rank"
       - uses: gradle/actions/setup-gradle@v4
@@ -116,7 +123,7 @@ jobs:
       - name: Preserve compiled QA APK (not a device-certified release)
         uses: actions/upload-artifact@v4
         with:
-          name: qa167-compiled-apk
+          name: qa169-compiled-apk
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -176,7 +183,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa167-device-api${{ matrix.api }}
+          name: qa169-device-api${{ matrix.api }}
           retention-days: 7
           path: |
             app/build/qa-device-audit/

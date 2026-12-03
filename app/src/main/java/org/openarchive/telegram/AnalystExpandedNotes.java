@@ -18,7 +18,7 @@ final class AnalystExpandedNotes {
         for(String block:blocks){
             for(String raw:block.split("\\r\\n|\\r|\\n")){
                 String line=raw.trim();
-                if(line.isEmpty()||AnalystPartEvidence.ids(line,false).isEmpty()||AnalystPartEvidence.invalidSyntax(line)||seen.contains(line))continue;
+                if(line.isEmpty()||AnalystPartEvidence.ids(line,false).isEmpty()||AnalystPartEvidence.invalidSyntax(line)||seen.contains(line)||!AnalystPartEvidence.hasProse(line)||AnalystPartEvidence.hasSanitizedMarker(line))continue;
                 if(out.length()+line.length()+1>CAP-TITLE.length()-OMITTED.length()){omitted=true;continue;}
                 seen.add(line);out.append(line).append('\n');
             }
