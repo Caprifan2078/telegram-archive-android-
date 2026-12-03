@@ -1,7 +1,7 @@
-name: QA183 GigaAM feature configuration verification
+name: QA184 real Russian speech benchmark
 on:
   push:
-    branches: [qa/qa183-gigaam-feature-configuration-20261203]
+    branches: [qa/qa184-human-speech-evaluation-20261203]
 permissions:
   contents: read
 concurrency:
@@ -15,7 +15,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: qa141_giga, shard: '', label: gigaam, speech: 'true', package: org.openarchive.telegram.qa.speech20261201}
+          - {api: 35, suite: qa184_human_speech, shard: '', label: human-speech, speech: 'true', package: org.openarchive.telegram.qa.speech20261201}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
@@ -45,10 +45,11 @@ jobs:
         run: |
           bash .github/scripts/fetch-speech-runtime.sh
           bash .github/scripts/generate-speech-fixtures.sh
+          python3 .github/scripts/generate-human-speech-fixtures.py
       - name: Assemble application and test APK, run JVM tests
         run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true
       - name: Lint
-        if: matrix.label == 'gigaam' && matrix.api == 35
+        if: matrix.label == 'human-speech' && matrix.api == 35
         run: gradle --no-daemon --max-workers=2 lintProtectedArchiveQa -PqaLocalModel=true -PqaProtectedArchiveInstrumentation=true
       - name: Verify APK signature and explicit model-download permission
         run: |
@@ -80,24 +81,15 @@ jobs:
         run: |
           set -euo pipefail
           log=app/build/ui-audit/model-benchmarks.txt
-          case "${{ matrix.label }}" in
-            whisper)
-              grep -E 'tiny fixture=voice.ogg .*wer=.*cer=' "$log"
-              grep -E 'base fixture=voice.ogg .*wer=.*cer=' "$log"
-              grep -E 'base fixture=english.ogg .*wer=.*cer=' "$log"
-              ;;
-            gigaam)
-              grep -E 'gigaam fixture=voice.ogg .*wer=.*cer=' "$log"
-              ;;
-            native-analyst)
-              grep -F 'Text answer passed via real UI' "$log"
-              grep -F 'Both counterbalanced visual answers passed via real UI' "$log"
-              ;;
-          esac
+          for model in tiny base gigaam; do
+            for codec in wav opus; do
+              grep -F "human aggregate model=$model codec=$codec" "$log"
+            done
+          done
       - name: Verify exact APK after emulator tests
         run: sha256sum -c apk-before-test.sha256
       - name: APK size analysis
-        if: matrix.label == 'gigaam' && matrix.api == 35
+        if: matrix.label == 'human-speech' && matrix.api == 35
         run: |
           mkdir -p app/build/ui-audit
           python3 .github/scripts/apk-size-report.py app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk | tee app/build/ui-audit/apk-size.json
@@ -105,7 +97,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa183-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa184-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -114,13 +106,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa183-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa184-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
             app/build/reports/androidTests/
             app/build/test-results/
             app/build/ui-audit/
+            app/src/androidTest/assets/qa-speech/fleurs/
 
 
 
