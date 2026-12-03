@@ -131,7 +131,7 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-boot-timeout: 420
-          script: bash .github/scripts/integrated-viewer-audit.sh analytics && bash .github/scripts/integrated-viewer-audit.sh analyst_stress
+          script: bash .github/scripts/run-device-audit-batch.sh analytics analyst_stress ${{ matrix.api == 35 && 'visual_audit' || '' }}
       - name: Preserve device test logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -139,6 +139,4 @@ jobs:
           name: qa157-device-api${{ matrix.api }}
           retention-days: 7
           path: |
-            app/build/outputs/androidTest-results/
-            app/build/reports/androidTests/
-            app/build/ui-audit/
+            app/build/qa-device-audit/
