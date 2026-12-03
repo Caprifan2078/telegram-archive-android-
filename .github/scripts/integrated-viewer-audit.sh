@@ -45,6 +45,7 @@ case "$suite" in
   interface_audit) classes=(InterfaceFunctionRegressionTest UiChromeOverlapRegressionTest QaUiChatNavigationRegressionTest MediaInfiniteGalleryRegressionTest MediaFastScrollRegressionTest SearchLifecycleRegressionTest ChronologyHubRegressionTest) ;;
   qa175_chat_polish) classes=(UiChromeOverlapRegressionTest PinnedFocusNavigationRegressionTest SearchLifecycleRegressionTest ViewerThemeRegressionTest QaVisualAuditScreenshotsTest) ;;
   qa176_visual_gate) classes=(GalleryThumbnailStateTest UiChromeOverlapRegressionTest PinnedFocusNavigationRegressionTest SearchLifecycleRegressionTest ViewerThemeRegressionTest QaVisualAuditScreenshotsTest) ;;
+  qa178_inline_visual) classes=(GalleryThumbnailStateTest ChatVisualConsistencyRegressionTest UiChromeOverlapRegressionTest ViewerThemeRegressionTest QaVisualAuditScreenshotsTest) ;;
   qa177_transcript_diagnostics) classes=(InlineTranscriptRegressionTest TranscriptWorkspaceRegressionTest) ;;
   current_help) classes=(Qa00HelpLifecycleTest Qa00MediaFilterTest Qa00NavigationCoreTest UiMenuTourRegressionTest Qa01TwoChatsTest ConversationPdfExporterTest) ;;
   chat_polish) classes=(ChatVisualConsistencyRegressionTest ViewerThemeRegressionTest UiChromeOverlapRegressionTest QaVisualAuditScreenshotsTest LightAnalyticsVisualTest MediaGridResponsiveAndroidTest) ;;
@@ -104,6 +105,8 @@ if [[ ",$selector," == *,org.openarchive.telegram.QaVisualAuditScreenshotsTest,*
     for number in $(seq -w 1 26); do
       find app/build/ui-audit -name "${number}-*.png" -size +12000c -print -quit | grep -q . || return 1
     done
+    find app/build/ui-audit -name "05-chat.png" -size +12000c -print -quit | grep -q . || return 1
+    find app/build/ui-audit -name "05-chat-connected.png" -size +12000c -print -quit | grep -q . || return 1
   }
   # MediaStore publication and ADB reconnection can lag behind instrumentation.
   # Retry collecting real captures; never manufacture screenshots or waive the gate.
@@ -114,7 +117,7 @@ if [[ ",$selector," == *,org.openarchive.telegram.QaVisualAuditScreenshotsTest,*
     sleep 3
   done
   if [[ "${1:-}" != menu_tour ]] && ! captures_complete; then
-    echo "Missing one or more of 26 synthetic screen captures from visual audit" >&2
+    echo "Missing one or more of 27 synthetic screen captures from visual audit" >&2
     if [[ "$result" == 0 ]]; then result=4; fi
   fi
 fi

@@ -6907,13 +6907,27 @@ public class MainActivity extends Activity {
             box.setBackground(shape(0x142e536b,8));box.setClipToOutline(true);
             ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             box.addView(image,new FrameLayout.LayoutParams(-1,-1));
+            FrameLayout outer=new FrameLayout(this);outer.addView(box,new FrameLayout.LayoutParams(px(size),px(gallery?84:Math.min(300,size))));
             if(!gallery&&"image".equals(a.kind))image.setTag(R.id.ta_inline_photo_size,new int[]{px(size),px(380)});
             if("sticker".equals(a.kind)&&isTgsPath(a.path)){
                 loadTgsPreview(a.path,box);
-            }else loadThumbnail(a.path,isVideoStickerPath(a.path)?"video":a.kind,image);
+            }else{
+                boolean inline=!gallery;
+                TextView previewStatus=text(inline?"Загрузка…":"…",inline?13:12,FG);
+                previewStatus.setGravity(Gravity.CENTER);previewStatus.setPadding(px(6),px(4),px(6),px(4));
+                previewStatus.setTag(inline?"inline":Boolean.FALSE);
+                previewStatus.setBackground(shape(PANEL,8));
+                previewStatus.setContentDescription("Загрузка предпросмотра");
+                previewStatus.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                boolean moving="video".equals(a.kind)||isVideoStickerPath(a.path)||"gif".equals(a.kind);
+                box.addView(previewStatus,new FrameLayout.LayoutParams(-1,moving?-2:-1,moving?Gravity.BOTTOM:Gravity.CENTER));
+                box.setTag(mediaLabel(a.kind)+" · "+filename(a.path)+" · нажми для открытия, удерживай для действий");
+                updateGalleryPreviewDescription(box,previewStatus.getContentDescription());
+                image.setTag(R.id.ta_gallery_preview_label,previewStatus);
+                loadThumbnail(a.path,isVideoStickerPath(a.path)?"video":a.kind,image);
+            }
             if(a.kind.equals("video")||isVideoStickerPath(a.path)||a.kind.equals("gif")&&a.path.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|webm|m4v)(\\?.*)?$")){TextView play=text("▶",24,Color.WHITE);play.setGravity(Gravity.CENTER);play.setBackground(shape(0xbb0b111b,100));FrameLayout.LayoutParams playSize=new FrameLayout.LayoutParams(px(52),px(52),Gravity.CENTER);box.addView(play,playSize);}
             box.setOnClickListener(v->openMedia(a));box.setOnLongClickListener(v->{mediaActions(a);return true;});
-            FrameLayout outer=new FrameLayout(this);outer.addView(box,new FrameLayout.LayoutParams(px(size),px(gallery?84:Math.min(300,size))));
             if(!gallery&&"image".equals(a.kind)&&image.getDrawable()!=null)fitInlinePhoto(image);
             return outer;
         }
@@ -8091,7 +8105,12 @@ public class MainActivity extends Activity {
         TextView status=(TextView)label;
         if(available){status.setVisibility(View.GONE);status.setContentDescription("Предпросмотр готов");}
         else{
-            status.setText(Boolean.TRUE.equals(status.getTag())?"—":"Нет превью");
+            boolean inline="inline".equals(status.getTag());
+            status.setText(inline?"Нет предпросмотра · открыть файл":Boolean.TRUE.equals(status.getTag())?"—":"Нет превью");
+            if(inline&&image.getTag(R.id.ta_inline_photo_size)!=null&&image.getParent() instanceof FrameLayout){
+                FrameLayout box=(FrameLayout)image.getParent();ViewGroup.LayoutParams lp=box.getLayoutParams();
+                if(lp!=null&&lp.height>px(104)){lp.height=px(104);box.setLayoutParams(lp);}
+            }
             status.setContentDescription("Предпросмотр недоступен. Исходный файл можно попробовать открыть.");
             status.setVisibility(View.VISIBLE);
         }
