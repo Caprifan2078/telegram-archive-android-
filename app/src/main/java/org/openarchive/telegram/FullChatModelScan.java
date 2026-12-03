@@ -36,7 +36,7 @@ final class FullChatModelScan {
     static final int MAX_BLOCK_FRAGMENTS=256, SOURCE_BATCH=32;
     static final class Report {
         long rows,total,blocks,passes,memoHits,chars,totalChars,mergeStepsWithLostRefs,mergeFallbacks,sameCitationMerges;boolean complete,unverified;
-        String notes="";
+        String notes="",expandedNotes="";
         final List<String> blockNotes=new ArrayList<>();
         final List<DeepChatContext.Source> sources=new ArrayList<>();
         final Set<Long> independentRefs=new LinkedHashSet<>();
@@ -222,6 +222,7 @@ final class FullChatModelScan {
         void finish()throws Exception{
             finishBlock();
             report.notes=all.finish();
+            if(wideSmall)report.expandedNotes=AnalystExpandedNotes.extra(report.notes,report.blockNotes);
         }
     }
     static Report read(File file,String question,AtomicBoolean cancel,Generator generator,Progress progress)throws Exception{

@@ -82,6 +82,55 @@ public class WarAndPeaceSummaryRegressionTest {
             " answer_chars="+(answer==null?0:answer.length())+" pss_kib="+android.os.Debug.getPss()+" answer="+quote(answer));
         return r;
     }
+    /** Separate multi-source regression: same known passages, one archive with distinct IDs. */
+    private static void mixedArchive(Context ctx,Map<String,String> passages,String modelPath,
+            java.lang.reflect.Method full,AtomicBoolean cancel)throws Exception{
+        String key="qa_novel_mixed_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(ctx,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            Map<String,Long> ids=new LinkedHashMap<>();
+            long expectedChars=0;
+            for(Case c:CASES){
+                String source=passages.get(c.key());
+                long id=db.stage(sql,"Том "+c.vol+", строка "+c.line,"",source,null,"");
+                assertTrue(id>0);ids.put(c.key(),id);
+                expectedChars+=source.codePointCount(0,source.length());
+            }
+            assertEquals(CASES.length,new HashSet<>(ids.values()).size());
+            db.publishStaged(sql);db.close();
+            long start=SystemClock.elapsedRealtime();
+            FullChatModelScan.Report report=(FullChatModelScan.Report)full.invoke(null,modelPath,
+                ctx.getDatabasePath(DeepChatContext.dbName(key)).getAbsolutePath(),QUESTION,cancel,
+                (FullChatModelScan.Progress)(a,b,d)->{});
+            String display=report.notes+report.expandedNotes;
+            String all=report.notes+"\n"+String.join("\n",report.blockNotes);
+            Set<Long> allowed=new HashSet<>(ids.values());
+            Set<Long> cited=AnalystPartEvidence.ids(display,false);
+            assertTrue("Displayed references must belong to this mixed archive",allowed.containsAll(cited));
+            assertFalse(AnalystPartEvidence.invalidSyntax(display));
+            assertTrue(report.complete);assertEquals(expectedChars,report.chars);
+            assertEquals(CASES.length,report.rows);
+            assertTrue(report.expandedNotes.length()<=AnalystExpandedNotes.CAP);
+            int compact=0,expanded=0,accessible=0,correct=0,total=0;
+            for(Case c:CASES){
+                long id=ids.get(c.key());
+                NovelSummaryGrade.Result a=NovelSummaryGrade.grade(report.notes,c.units,id);
+                NovelSummaryGrade.Result b=NovelSummaryGrade.grade(display,c.units,id);
+                NovelSummaryGrade.Result d=NovelSummaryGrade.grade(all,c.units,id);
+                compact+=a.covered;expanded+=b.covered;accessible+=d.covered;correct+=b.cited;total+=c.units.length;
+                assertTrue(b.covered>=a.covered&&b.cited>=a.cited);
+                Log.i(TAG,"mixed_case="+c.key()+" expected_id="+id+" expanded_units="+b.covered+"/"+b.total+" correct_id="+b.cited+"/"+b.total);
+            }
+            Log.i(TAG,"MIXED_SUMMARY rows="+report.rows+" chars="+report.chars+" compact="+compact+"/"+total+
+                " expanded="+expanded+"/"+total+" accessible="+accessible+"/"+total+" expanded_correct_id="+correct+"/"+total+
+                " cited_sources="+cited.size()+"/"+allowed.size()+" passes="+report.passes+" ms="+(SystemClock.elapsedRealtime()-start));
+            Log.i(TAG,"mixed_compact="+quote(report.notes));
+            for(String line:report.expandedNotes.split("\n"))Log.i(TAG,"mixed_detail="+quote(line));
+            MessageDb verify=new MessageDb(ctx,key);
+            try{assertEquals(CASES.length,verify.totalMessages());}finally{verify.close();}
+        }finally{db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));}
+    }
     @Test public void actualPinnedModelsSummarizeMatchedPassages()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         Map<String,String> rows=load(),passages=new LinkedHashMap<>();
@@ -94,7 +143,7 @@ public class WarAndPeaceSummaryRegressionTest {
         File model=spec.file(ctx.getNoBackupFilesDir());
         boolean existed=model.exists(),networkChanged=false,offlineVerified=false;
         List<String> defects=new ArrayList<>();
-        int direct=0,staged=0,directCited=0,stagedCited=0,accessible=0,accessibleCited=0,total=0,completed=0;
+        int direct=0,staged=0,directCited=0,stagedCited=0,accessible=0,accessibleCited=0,expanded=0,expandedCited=0,total=0,completed=0;
         AtomicBoolean cancel=new AtomicBoolean(false);
         try{
             if(!existed)AnalystModelDownload.fetch(spec,model,cancel,n->{});
@@ -132,6 +181,10 @@ public class WarAndPeaceSummaryRegressionTest {
                         staged+=result.covered;stagedCited+=result.cited;completed++;
                         NovelSummaryGrade.Result visible=NovelSummaryGrade.grade(report.notes+"\n"+String.join("\n",report.blockNotes),c.units,id);
                         accessible+=visible.covered;accessibleCited+=visible.cited;
+                        NovelSummaryGrade.Result display=NovelSummaryGrade.grade(report.notes+report.expandedNotes,c.units,id);
+                        expanded+=display.covered;expandedCited+=display.cited;
+                        assertTrue(display.covered>=result.covered&&display.cited>=result.cited);
+                        Log.i(TAG,"case="+c.key()+" expanded_units="+display.covered+"/"+display.total+" expanded_with_id="+display.cited+"/"+display.total);
                         assertTrue(visible.covered>=result.covered&&visible.cited>=result.cited);
                         Log.i(TAG,"case="+c.key()+" accessible_units="+visible.covered+"/"+visible.total+" accessible_with_id="+visible.cited+"/"+visible.total+" same_id_merges="+report.sameCitationMerges);
                         Log.i(TAG,"case="+c.key()+" coverage="+report.chars+"/"+report.totalChars+" complete="+report.complete+
@@ -147,8 +200,10 @@ public class WarAndPeaceSummaryRegressionTest {
             }
             Log.i(TAG,"model="+spec.key+" SUMMARY completed="+completed+"/"+(2*CASES.length)+" direct_units="+direct+"/"+total+
                 " direct_with_id="+directCited+"/"+total+" staged_units="+staged+"/"+total+" staged_with_id="+stagedCited+"/"+total+
+                " expanded_units="+expanded+"/"+total+" expanded_with_id="+expandedCited+"/"+total+
                 " accessible_units="+accessible+"/"+total+" accessible_with_id="+accessibleCited+"/"+total+
                 " offline_verified="+offlineVerified+" NOTE=lexical_coverage_not_factuality_certification");
+            mixedArchive(ctx,passages,model.getAbsolutePath(),full,cancel);
             if(!offlineVerified||!offline())defects.add("Offline isolation not independently verified");
             assertEquals(2*CASES.length,completed);
             assertTrue(defects.toString(),defects.isEmpty());
