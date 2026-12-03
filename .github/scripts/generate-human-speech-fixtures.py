@@ -14,7 +14,10 @@ ROOT.mkdir(parents=True, exist_ok=True)
 REVISION = "8d6448449ef85cacf10301f85c215be519e08061"
 URL = f"https://huggingface.co/datasets/google/fleurs/resolve/{REVISION}/ru_ru/test-00000-of-00001.parquet"
 LIMIT = 600_000_000
-EXPECTED_SHA256 = "21ff4b967df7be93985f8b2e51bebfd633ccfc7844cbc2b2e204e33e04bc9150"
+# Exact bytes observed in QA186 and independently pinned/decoded in Remix Player run 47185257237.
+# This is an observed reproducibility pin, not a verified publisher LFS digest.
+EXPECTED_SIZE = 564710562
+EXPECTED_SHA256 = "1e5bbee150c05a219c6c318e95d765886d34b4d179e8ab06dbecdb2791ac9a5d"
 
 def allowed(value):
     u = urllib.parse.urlparse(value)
@@ -36,8 +39,8 @@ def download(destination):
                     raise ValueError("Parquet exceeds size bound")
                 digest.update(block)
                 out.write(block)
-    if count < 1024:
-        raise ValueError("Incomplete Parquet")
+    if count != EXPECTED_SIZE:
+        raise ValueError(f"Unexpected Parquet size: {count}")
     actual = digest.hexdigest()
     if actual != EXPECTED_SHA256:
         raise ValueError(f"Parquet checksum mismatch: {actual}")
