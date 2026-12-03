@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 model="$1"
-case "$model" in qwen06|qwen06q4|gemmae2baltprobe) ;; *) exit 2;; esac
+case "$model" in qwen06|qwen17|gemma4community|qwen3508|qwen352|lfm2526|huihui352|gemma4skillsafe|qwen06q4|qwen2515|gemmae2baltprobe|lfm350q4probe|lfm700q4probe) ;; *) exit 2;; esac
 mkdir -p app/build/ui-audit
 adb logcat -c
 # Stream the public-domain-only benchmark tag, so completed results survive later native failures.

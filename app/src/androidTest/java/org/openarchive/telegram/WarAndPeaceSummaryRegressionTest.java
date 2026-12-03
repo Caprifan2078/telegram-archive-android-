@@ -138,7 +138,8 @@ public class WarAndPeaceSummaryRegressionTest {
         String requested=InstrumentationRegistry.getArguments().getString("analystModel","qwen06q4");
         AnalystModelCatalog.Model chosen=null;
         for(AnalystModelCatalog.Model m:AnalystModelCatalog.MODELS)if(m.key.equals(requested))chosen=m;
-        assertNotNull(chosen);
+        if(chosen==null)chosen=NovelExperimentalModels.resolve(requested);
+        assertNotNull("Unknown experimental or catalog model",chosen);
         final AnalystModelCatalog.Model spec=chosen;
         File model=spec.file(ctx.getNoBackupFilesDir());
         boolean existed=model.exists(),networkChanged=false,offlineVerified=false;

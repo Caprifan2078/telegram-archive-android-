@@ -40,7 +40,8 @@ final class AnalystChatTemplate {
     // The Qwen2 export has the same ChatML delimiter family as Qwen2.5.
     static final String QWEN2_TEXT=QWEN25;
     static boolean lfmMemoryProbe(String name){
-        return "analyst-lfm12int4probe.litertlm".equals(name)||"analyst-lfm12int8probe.litertlm".equals(name);
+        return "analyst-lfm12int4probe.litertlm".equals(name)||"analyst-lfm12int8probe.litertlm".equals(name)
+            ||"analyst-lfm350q4probe.litertlm".equals(name)||"analyst-lfm700q4probe.litertlm".equals(name);
     }
     private AnalystChatTemplate(){}
 }
