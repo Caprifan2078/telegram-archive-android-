@@ -69,10 +69,22 @@ public final class GalleryThumbnailStateTest {
             request(a,image[0],label[0],"real.png");await(image[0],label[0],true);
             request(a,image[0],label[0],"missing.png");await(image[0],label[0],false);
             request(a,image[0],label[0],"real.png");await(image[0],label[0],true);
+            File empty=new File(dir,"empty");
+            assertTrue(empty.mkdirs());
+            inst.runOnMainSync(()->{
+                try{field("folder").set(a,new DocumentFolder(a.getContentResolver(),empty));}
+                catch(Exception e){throw new AssertionError(e);}
+            });
+            request(a,image[0],label[0],"real.png");await(image[0],label[0],false);
+            inst.runOnMainSync(()->{
+                try{field("folder").set(a,new DocumentFolder(a.getContentResolver(),dir));}
+                catch(Exception e){throw new AssertionError(e);}
+            });
+            request(a,image[0],label[0],"real.png");await(image[0],label[0],true);
             inst.runOnMainSync(()->{
                 try{field("folder").set(a,null);}catch(Exception e){throw new AssertionError(e);}
             });
-            request(a,image[0],label[0],"different-missing.png");await(image[0],label[0],false);
+            request(a,image[0],label[0],"real.png");await(image[0],label[0],false);
         }finally{
             inst.runOnMainSync(()->{
                 try{field("folder").set(a,oldFolder);field("activeKey").set(a,oldKey);}
