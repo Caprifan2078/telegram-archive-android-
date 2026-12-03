@@ -11,6 +11,19 @@ public class SpeechQualityPolicyTest {
         assertFalse(SpeechQualityPolicy.repeatedLoop("Привет! Это проверка голосового сообщения. Один, два, три."));
         assertFalse(SpeechQualityPolicy.repeatedLoop(""));
     }
+    @Test public void longerRepeatedPhrasesAndNonRepeatingSpeech(){
+        for(int period=5;period<=8;period++){
+            StringBuilder phrase=new StringBuilder();
+            for(int i=0;i<period;i++)phrase.append("слово").append(i).append(' ');
+            for(int repeat=1;repeat<=10;repeat++)
+                assertEquals("Period "+period+", repeats "+repeat,repeat>=6,SpeechQualityPolicy.repeatedLoop(phrase.toString().repeat(repeat)));
+        }
+        for(int i=0;i<1000;i++){
+            StringBuilder text=new StringBuilder();
+            for(int j=0;j<90;j++)text.append("слово").append(i).append('x').append(j).append(' ');
+            assertFalse(SpeechQualityPolicy.repeatedLoop(text.toString()));
+        }
+    }
     @Test public void boundedAndCaseInsensitive(){
         assertTrue(SpeechQualityPolicy.repeatedLoop("ДА да Да да ДА да Да да"));
         assertTrue(SpeechQualityPolicy.repeatedLoop("а".repeat(32001)));

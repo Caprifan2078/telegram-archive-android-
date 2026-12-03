@@ -22,7 +22,7 @@ final class SpeechQualityPolicy {
         }
         // Six or more identical contiguous cycles and at least eight words.
         // Ordinary emphasis and repeated short phrases are not rejected.
-        for(int period=1;period<=4;period++){
+        for(int period=1;period<=8;period++){
             int run=0;
             for(int i=period;i<words.size();i++){
                 run=words.get(i).equals(words.get(i-period))?run+1:0;
