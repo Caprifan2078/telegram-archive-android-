@@ -14,6 +14,7 @@ ROOT.mkdir(parents=True, exist_ok=True)
 REVISION = "8d6448449ef85cacf10301f85c215be519e08061"
 URL = f"https://huggingface.co/datasets/google/fleurs/resolve/{REVISION}/ru_ru/test-00000-of-00001.parquet"
 LIMIT = 600_000_000
+EXPECTED_SHA256 = "21ff4b967df7be93985f8b2e51bebfd633ccfc7844cbc2b2e204e33e04bc9150"
 
 def allowed(value):
     u = urllib.parse.urlparse(value)
@@ -37,7 +38,10 @@ def download(destination):
                 out.write(block)
     if count < 1024:
         raise ValueError("Incomplete Parquet")
-    return digest.hexdigest()
+    actual = digest.hexdigest()
+    if actual != EXPECTED_SHA256:
+        raise ValueError(f"Parquet checksum mismatch: {actual}")
+    return actual
 
 def select_rows(source):
     seen = set()
