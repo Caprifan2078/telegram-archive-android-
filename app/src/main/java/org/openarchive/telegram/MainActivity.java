@@ -7916,7 +7916,8 @@ public class MainActivity extends Activity {
         if(nextOffset>=count||folder==null)return;
         final MessageDb source=db;
         final DocumentFolder mediaFolder=folder;
-        final String prefix=activeKey+"|";
+        final String previewArchive=activeKey;
+        final String previewSource=mediaFolder.uriFor(mediaFolder.rootId()).toString();
         scheduledPrefetch=()->{
             if(token!=loadToken||!"media".equals(screen))return;
             worker.execute(()->{
@@ -7926,7 +7927,7 @@ public class MainActivity extends Activity {
                     for(MessageDb.Attachment a:next){
                         if(submitted>=MediaPrefetchPolicy.MAX_NEXT_PAGE_PREVIEWS||token!=loadToken)break;
                         if(!MediaPrefetchPolicy.eligible(a.kind,a.path))continue;
-                        String cacheKey=prefix+a.path;
+                        String cacheKey=MediaPreviewWork.cacheKey(previewArchive,previewSource,a.path,a.kind,270);
                         if(thumbs.get(cacheKey)!=null)continue;
                         submitted++;
                         submitPreview(token,()->{
@@ -7994,12 +7995,14 @@ public class MainActivity extends Activity {
     }
     private void loadThumbnail(String path,String kind,ImageView image){
         final boolean inlinePhoto=image.getTag(R.id.ta_inline_photo_size)!=null;
-        String cacheKey=activeKey+"|"+path+(inlinePhoto?"|inline720":"");
-        image.animate().cancel();image.setAlpha(1f);image.setTag(cacheKey);
+        DocumentFolder source=folder;
+        image.animate().cancel();image.setAlpha(1f);
+        if(source==null){image.setTag(null);image.setImageDrawable(null);galleryPreviewResult(image,false);return;}
+        String cacheKey=MediaPreviewWork.cacheKey(activeKey,source.uriFor(source.rootId()).toString(),path,kind,inlinePhoto?720:270);
+        image.setTag(cacheKey);
         Bitmap cached=thumbs.get(cacheKey);
         if(cached!=null&&!cached.isRecycled()){image.setImageBitmap(cached);fitInlinePhoto(image);galleryPreviewResult(image,true);return;}
-        if(folder==null){galleryPreviewResult(image,false);return;}
-        DocumentFolder source=folder;int token=loadToken;
+        int token=loadToken;
         if(thumbnailGeneration!=token){pendingThumbnails.clear();thumbnailGeneration=token;discardObsoletePreviews();}
         java.util.ArrayList<java.lang.ref.WeakReference<ImageView>> waiting=pendingThumbnails.get(cacheKey);
         if(waiting!=null){waiting.add(new java.lang.ref.WeakReference<>(image));return;}
