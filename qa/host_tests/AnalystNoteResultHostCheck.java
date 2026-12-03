@@ -15,7 +15,7 @@ public final class AnalystNoteResultHostCheck {
         AnalystNoteResult bad=AnalystNoteResult.from("[#1] [#2] [#999] [#01] [#2",allowed,280);
         check(bad.originalRefs.equals(allowed)&&bad.unverified&&!bad.cacheable,"invalid refs excluded");
         check(!AnalystPartEvidence.invalidSyntax(bad.text),"bad markers removed");
-        check(AnalystNoteResult.from("[#1] [#2]",allowed,280).cacheable,"exact refs cacheable");
+        check(AnalystNoteResult.from("[#1] факт [#2]",allowed,280).cacheable,"exact refs cacheable");
         check(!AnalystNoteResult.from("[#1]",allowed,280).cacheable,"partial refs not cacheable");
         try{clipped.originalRefs.clear();throw new AssertionError("mutable refs");}catch(UnsupportedOperationException expected){checks++;}
         Random rng=new Random(151);

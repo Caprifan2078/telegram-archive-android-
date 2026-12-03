@@ -213,7 +213,7 @@ public class FullChatModelScanTest {
     }
     @Test public void retainingAllDistinctReferencesDoesNotFlagCompression()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
-        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] [#2]",(a,b,c)->{});
+        FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Вопрос",true,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] начало [#2] конец",(a,b,c)->{});
         s.merge("[#1] начало [#1] продолжение","[#2] конец");
         assertEquals(0,report.mergeStepsWithLostRefs);
         assertFalse(report.unverified);
@@ -272,8 +272,8 @@ public class FullChatModelScanTest {
         FullChatModelScan.Report r=new FullChatModelScan.Report();
         java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
         FullChatModelScan.Session s=new FullChatModelScan.Session(r,"Вопрос",false,cancel,p->"[#1] [#2]",(a,b,c)->{});
-        assertEquals("[#1] [#2]",s.merge("[#1] A","[#2] B"));
-        assertEquals("[#1] [#2]",s.merge("[#1] A","[#2] B"));
+        assertEquals("[#1] начало [#2] конец",s.merge("[#1] A","[#2] B"));
+        assertEquals("[#1] начало [#2] конец",s.merge("[#1] A","[#2] B"));
         assertEquals(1,r.passes);assertEquals(1,r.memoHits);
         s.merge("[#1] A","[#2] Changed");
         assertEquals(2,r.passes);assertEquals(1,r.memoHits);
@@ -295,6 +295,12 @@ public class FullChatModelScanTest {
             s.merge("[#1] A","[#2] B");
             assertEquals(1,r.passes);assertEquals(0,r.memoHits);
         }
+    }
+    @Test public void referenceOnlyAnswerNeverEntersMemo()throws Exception{
+        FullChatModelScan.Report r=new FullChatModelScan.Report();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(r,"Вопрос",false,new java.util.concurrent.atomic.AtomicBoolean(),p->"[#1] [#2]",(a,b,c)->{});
+        s.merge("[#1] A","[#2] B");s.merge("[#1] A","[#2] B");
+        assertEquals(2,r.passes);assertEquals(0,r.memoHits);assertTrue(r.unverified);
     }
     @Test public void memoNeverExceedsMemoryBudgetAndEvictsLeastRecentlyUsed(){
         ScanPromptMemo m=new ScanPromptMemo();
