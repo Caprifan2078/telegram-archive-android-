@@ -23,6 +23,7 @@ public class GigaAmSpeechIntegrationTest {
                 Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class)
                 .invoke(null,target,Uri.fromFile(file),"gigaam","ru",cancel,(Consumer<String>)ignored->{});
             assertNotNull(result);
+            // Keep the exact QA182 audio and threshold for a before/after comparison.
             SpeechTranscriptionIntegrationTest.report("gigaam","voice.ogg",file,SpeechTranscriptionIntegrationTest.RUSSIAN_REFERENCE,result,android.os.SystemClock.elapsedRealtime()-start);
             String lower=result.toLowerCase(Locale.ROOT);
             int hits=0;for(String expected:new String[]{"привет","провер","голос","сообщен","один","два","три"})if(lower.contains(expected))hits++;
