@@ -8,19 +8,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Structural answer checks, not a semantic verifier. Never feed bad output back to the model. */
 final class AnalystAnswerRecovery {
     interface Generator { String generate(String prompt)throws Exception; }
-    private static final String RETRY="\nНе повторяй список исходных реплик. Дай только краткий ответ на вопрос с [#ID], либо: Недостаточно сведений.";
+    private static final String RETRY="\nНе повторяй список исходных реплик. Дай только краткий ответ на вопрос с исходным номером сообщения, либо: Недостаточно сведений.";
     private AnalystAnswerRecovery(){}
     static boolean repeatedSources(String answer){
         if(answer==null)return false;
         Set<String> seen=new HashSet<>(),repeated=new HashSet<>();
-        boolean other=false;
+        boolean other=false;int citedLines=0;
         for(String row:answer.split("\\r\\n|\\r|\\n")){
             String line=row.trim().replaceAll("\\s+"," ").toLowerCase(Locale.ROOT);
             if(line.isEmpty()||line.equals("итог:")||line.equals("ответ:")||line.equals("источники:"))continue;
             if(AnalystPartEvidence.ids(line,false).isEmpty()){other=true;continue;}
+            citedLines++;
             if(!seen.add(line))repeated.add(line);
         }
-        return !other&&seen.size()>=2&&repeated.containsAll(seen);
+        return !other&&repeated.containsAll(seen)&&(seen.size()>=2||seen.size()==1&&citedLines>=3);
     }
     static boolean abstains(String answer){
         if(answer==null)return false;
