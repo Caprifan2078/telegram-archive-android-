@@ -11,6 +11,43 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 public class SpeechTranscriptionIntegrationTest {
+    static final String RUSSIAN_REFERENCE="Привет. Это проверка голосового сообщения. Один, два, три.";
+    static final String ENGLISH_REFERENCE="Hello. This is a voice message test. One, two, three.";
+    static void report(String model,String fixture,File file,String reference,String hypothesis,long elapsed){
+        android.media.MediaMetadataRetriever metadata=new android.media.MediaMetadataRetriever();
+        long duration;
+        try{
+            metadata.setDataSource(file.getAbsolutePath());
+            duration=Long.parseLong(metadata.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION));
+        }finally{metadata.release();}
+        assertTrue("Fixture duration must be positive",duration>0);
+        SpeechBenchmarkMetrics.Score score=SpeechBenchmarkMetrics.score(reference,hypothesis);
+        android.util.Log.i("SpeechBenchmark",model+" fixture="+fixture+" elapsed_ms="+elapsed+" audio_ms="+duration+
+            " rtf="+String.format(Locale.ROOT,"%.4f",(double)elapsed/duration)+" "+score.report());
+    }
+    @Test public void qualityMetricNormalizationAndInsertions(){
+        SpeechBenchmarkMetrics.Score perfect=SpeechBenchmarkMetrics.score("Ёж, привет!","[00:00] еж привет.");
+        assertEquals(0,perfect.wordErrors);assertEquals(0,perfect.charErrors);
+        SpeechBenchmarkMetrics.Score deletion=SpeechBenchmarkMetrics.score("one two three","one three");
+        assertEquals(1,deletion.wordErrors);assertEquals(3,deletion.charErrors);
+        SpeechBenchmarkMetrics.Score insertion=SpeechBenchmarkMetrics.score("one","one two three");
+        assertEquals(2,insertion.wordErrors);assertTrue(insertion.wer()>1);
+        assertEquals(1.0,SpeechBenchmarkMetrics.score("test","").wer(),0);
+    }
+    @Test public void baseRecognizesSyntheticEnglish()throws Exception{
+        AtomicBoolean cancel=new AtomicBoolean();
+        SpeechModelFiles.install(target.getNoBackupFilesDir(),SpeechModelFiles.BASE,cancel,ignored->{});
+        File file=fixture("english.ogg");
+        try{
+            long start=android.os.SystemClock.elapsedRealtime();
+            String result=(String)Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",
+                Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class)
+                .invoke(null,target,Uri.fromFile(file),"base","auto",cancel,(Consumer<String>)ignored->{});
+            assertNotNull(result);
+            report("base","english.ogg",file,ENGLISH_REFERENCE,result,android.os.SystemClock.elapsedRealtime()-start);
+            assertFalse("English recognition returned empty text",SpeechBenchmarkMetrics.normalized(result).isEmpty());
+        }finally{file.delete();}
+    }
     private final Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
     private File fixture(String name)throws Exception{
         File out=File.createTempFile("speech-fixture-",name,target.getCacheDir());
@@ -53,7 +90,8 @@ public class SpeechTranscriptionIntegrationTest {
             long started=android.os.SystemClock.elapsedRealtime();
             String text=(String)recognize.invoke(null,target,Uri.fromFile(file),spec.key,"ru",cancel,(Consumer<String>)ignored->{});
             long elapsed=android.os.SystemClock.elapsedRealtime()-started;
-            assertNotNull(text);String lower=text.toLowerCase(Locale.ROOT);
+            assertNotNull(text);report(spec.key,name,file,RUSSIAN_REFERENCE,text,elapsed);
+            String lower=text.toLowerCase(Locale.ROOT);
             int hits=0;for(String expected:new String[]{"привет","провер","голос","сообщен","один","два","три"})if(lower.contains(expected))hits++;
             android.util.Log.i("SpeechBenchmark",spec.key+" elapsed_ms="+elapsed+" expected_terms="+hits+"/7");
             assertTrue("Real model must recognize at least two expected Russian terms; "+spec.key+" -> "+text,hits>=2);
