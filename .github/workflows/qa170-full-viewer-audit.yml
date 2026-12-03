@@ -1,7 +1,7 @@
-name: QA181 real speech and native analyst quality
+name: QA182 release blockers and actual model qualification
 on:
   push:
-    branches: [qa/qa181-speech-quality-metrics-20261203]
+    branches: [qa/qa182-release-blockers-20261203]
 permissions:
   contents: read
 concurrency:
@@ -18,6 +18,8 @@ jobs:
           - {api: 35, suite: qa137_speech, shard: '', label: whisper, speech: 'true', package: org.openarchive.telegram.qa.speech20261201}
           - {api: 35, suite: qa141_giga, shard: '', label: gigaam, speech: 'true', package: org.openarchive.telegram.qa.speech20261201}
           - {api: 35, suite: integrated_native_ui, shard: '', label: native-analyst, speech: 'false', package: org.openarchive.telegram.qa.analyst20261126}
+          - {api: 35, suite: qa182_filter_navigation, shard: '', label: filters, speech: 'false', package: org.openarchive.telegram.qa.analyst20261126}
+          - {api: 30, suite: qa182_filter_navigation, shard: '', label: filters, speech: 'false', package: org.openarchive.telegram.qa.analyst20261126}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
@@ -78,6 +80,7 @@ jobs:
           emulator-boot-timeout: 420
           script: AUDIT_SHARD='${{ matrix.shard }}' ANALYST_QA_PACKAGE=${{ matrix.package }} ORG_GRADLE_PROJECT_qaLocalModel=true bash .github/scripts/integrated-viewer-audit.sh ${{ matrix.suite }}
       - name: Require actual benchmark evidence
+        if: matrix.label != 'filters'
         run: |
           set -euo pipefail
           log=app/build/ui-audit/model-benchmarks.txt
@@ -106,7 +109,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa181-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa182-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -115,7 +118,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa181-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa182-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
