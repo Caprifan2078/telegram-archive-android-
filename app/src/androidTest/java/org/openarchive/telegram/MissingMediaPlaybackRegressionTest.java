@@ -113,6 +113,66 @@ public class MissingMediaPlaybackRegressionTest {
             assertStripClears();
         }finally{empty.delete();}
     }
+
+    @Test public void galleryVoiceKeepsTitleAndHonorsPauseBeforeDecoderReady()throws Exception{
+        MainActivity a=activity.getActivity();
+        File dir=new File(a.getCacheDir(),"mini-voice-"+UUID.randomUUID());
+        assertTrue(dir.mkdirs());
+        Object originalFolder=get(a,"folder");
+        Instrumentation inst=InstrumentationRegistry.getInstrumentation();
+        try{
+            copyAsset("voice-long.ogg",new File(dir,"voice.ogg"));
+            MessageDb.Attachment item=missing("voice");item.path="voice.ogg";
+            inst.runOnMainSync(()->{
+                try{
+                    set(a,"folder",new DocumentFolder(a.getContentResolver(),dir));
+                    Method open=MainActivity.class.getDeclaredMethod("openMedia",MessageDb.Attachment.class);
+                    open.setAccessible(true);open.invoke(a,item);
+                    assertTrue((Boolean)get(a,"audioPreparing"));
+                    TextView title=(TextView)get(a,"playerText"),time=(TextView)get(a,"playerTime");
+                    assertEquals("Голосовое · Synthetic",title.getText().toString());
+                    assertEquals("Загрузка…",time.getText().toString());
+                    ((View)get(a,"playerPause")).performClick();
+                    assertFalse((Boolean)get(a,"audioPlayRequested"));
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+            AtomicBoolean ready=new AtomicBoolean(false);
+            long deadline=SystemClock.uptimeMillis()+10000;
+            while(SystemClock.uptimeMillis()<deadline&&!ready.get()){
+                inst.runOnMainSync(()->{
+                    try{
+                        android.media.MediaPlayer player=(android.media.MediaPlayer)get(a,"player");
+                        if(player==null||(Boolean)get(a,"audioPreparing"))return;
+                        assertFalse("Decoder ignored pause during preparation",player.isPlaying());
+                        assertEquals("Голосовое · Synthetic",((TextView)get(a,"playerText")).getText().toString());
+                        String time=((TextView)get(a,"playerTime")).getText().toString();
+                        ready.set(time.contains(" / "));
+                    }catch(Exception e){throw new AssertionError(e);}
+                });
+                SystemClock.sleep(50);
+            }
+            assertTrue("Prepared voice never published separate timing",ready.get());
+            inst.runOnMainSync(()->{
+                try{
+                    ((View)get(a,"playerPause")).performClick();
+                    assertTrue(((android.media.MediaPlayer)get(a,"player")).isPlaying());
+                    Method stop=MainActivity.class.getDeclaredMethod("stopPlayback");stop.setAccessible(true);stop.invoke(a);
+                    assertEquals(View.GONE,((View)get(a,"playerStrip")).getVisibility());
+                    assertEquals("▶",((TextView)get(a,"playerPause")).getText().toString());
+                    assertEquals("",((TextView)get(a,"playerTime")).getText().toString());
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+        }finally{
+            inst.runOnMainSync(()->{
+                try{
+                    Method stop=MainActivity.class.getDeclaredMethod("stopPlayback");stop.setAccessible(true);stop.invoke(a);
+                    set(a,"folder",originalFolder);
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+            ArchiveFileImport.deleteTree(dir);
+        }
+    }
+
     private void copyAsset(String asset,File target)throws Exception{
         try(java.io.InputStream in=InstrumentationRegistry.getInstrumentation().getContext().getAssets().open(asset);
             java.io.OutputStream out=new java.io.FileOutputStream(target)){

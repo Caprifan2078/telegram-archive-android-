@@ -212,7 +212,7 @@ public class MainActivity extends Activity {
     private ChatAnalytics.Snapshot lastAnalytics;
     private MediaPlayer player;private String playingPath="";private TextureView activeTexture;
     private volatile int playbackGeneration=0;
-    private Runnable progressUpdater;private MessageDb.Attachment playingAttachment;private LinearLayout playerStrip;private TextView playerText;private Button playerPause;private FrameLayout inlineHolder;private int floatingStart=0;
+    private Runnable progressUpdater;private MessageDb.Attachment playingAttachment;private LinearLayout playerStrip;private TextView playerText,playerTime;private Button playerPause;private FrameLayout inlineHolder;private int floatingStart=0;
     private RoundControls activeRound;
     private boolean roundDecoderPrepared;
     // Transport intent survives the asynchronous inline/floating decoder handoff.
@@ -230,6 +230,7 @@ public class MainActivity extends Activity {
     private ImageView autoFloatSourcePoster;
     private TextView autoFloatSourceOverlay;
     private TextView activeAudioButton;
+    private boolean audioPreparing,audioPlayRequested;
     private SeekBar activeVoiceSeek;private boolean voiceSeekDragging;
     private static final class RoundControls {
         long sourceAttachmentId; // distinguish several rounds referencing one MP4 path
@@ -2951,10 +2952,14 @@ public class MainActivity extends Activity {
         playerStrip=row();playerStrip.setVisibility(View.GONE);
         playerStrip.setGravity(Gravity.CENTER_VERTICAL);
         playerStrip.setPadding(px(9),px(2),px(4),px(2));playerStrip.setBackground(shape(PANEL,13));
-        LinearLayout.LayoutParams playerBounds=p(-1,50);playerBounds.bottomMargin=px(4);base.addView(playerStrip,playerBounds);
+        LinearLayout.LayoutParams playerBounds=p(-1,Math.max(52,12+Math.round(34*getResources().getDisplayMetrics().scaledDensity/getResources().getDisplayMetrics().density)));playerBounds.bottomMargin=px(4);base.addView(playerStrip,playerBounds);
         playerText=text("Воспроизведение",13,FG);playerText.setSingleLine(true);
         playerText.setEllipsize(TextUtils.TruncateAt.END);
-        playerStrip.addView(playerText,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout playerLabels=column();playerLabels.setGravity(Gravity.CENTER_VERTICAL);
+        playerLabels.addView(playerText,p(-1,-2));
+        playerTime=text("",11,SUB);playerTime.setSingleLine(true);playerTime.setEllipsize(TextUtils.TruncateAt.END);
+        playerLabels.addView(playerTime,p(-1,-2));
+        playerStrip.addView(playerLabels,new LinearLayout.LayoutParams(0,-2,1));
         Button prev=transportButton("⏮","Предыдущее медиа",false);playerStrip.addView(prev,p(36,44));prev.setOnClickListener(v->playAdjacent(false));
         playerPause=transportButton("❚❚","Пауза или продолжить",true);playerStrip.addView(playerPause,p(42,44));playerPause.setOnClickListener(v->toggleActivePlayback());
         Button next=transportButton("⏭","Следующее медиа",false);playerStrip.addView(next,p(36,44));next.setOnClickListener(v->playAdjacent(true));
@@ -7016,7 +7021,7 @@ public class MainActivity extends Activity {
             startAudio(a.path,play,duration,voiceSeek);
             playingAttachment=a;
             playerStrip.setVisibility(View.VISIBLE);
-            playerText.setText((a.kind.equals("voice")?"Голосовое · ":"Музыка · ")+(a.author==null?"":a.author));
+            updateMiniPlayerTitle(a);
         });
         if(!gallery)outer.addView(transcriptAction(a),p(-1,-2));
         outer.setOnLongClickListener(v->{mediaActions(a);return true;});return outer;
@@ -7457,9 +7462,9 @@ public class MainActivity extends Activity {
         else if(a.kind.equals("voice")){
             // Voice messages use the same built-in offline player whether the
             // user taps the play icon or the media-gallery card.
-            startAudio(a.path,playerPause,playerText);
+            startAudio(a.path,playerPause,playerTime);
             playingAttachment=a;playerStrip.setVisibility(View.VISIBLE);
-            playerText.setText("Голосовое · "+(a.author==null?"":a.author));
+            updateMiniPlayerTitle(a);
         }else if(ArchiveReadOnly.isArchive(a.path)||OfficePreviewText.supported(a.path))
             resolveMedia(a.path,uri->showReadOnlyPreview(uri,a.path));
         else resolveMedia(a.path,uri->external(uri,a.path));
@@ -7700,6 +7705,10 @@ public class MainActivity extends Activity {
         roundPlayRequested=false;
         if(progressUpdater!=null){handler.removeCallbacks(progressUpdater);progressUpdater=null;}
         if(playerStrip!=null)playerStrip.setVisibility(View.GONE);
+        if(activeAudioButton!=null)activeAudioButton.setText("▶");
+        if(playerPause!=null)playerPause.setText("▶");
+        if(playerTime!=null)playerTime.setText("");
+        audioPreparing=false;audioPlayRequested=false;
         inlineHolder=null;playingAttachment=null;activeAudioButton=null;
         if(activeVoiceSeek!=null){activeVoiceSeek.setEnabled(false);activeVoiceSeek.setProgress(0);activeVoiceSeek=null;}
         voiceSeekDragging=false;
@@ -7826,7 +7835,9 @@ public class MainActivity extends Activity {
                                             if(!controls.dragging){
                                                 if(controls.seek!=null)
                                                     controls.seek.setProgress(Math.min(1000,Math.round(1000f*current/length)));
-                                                if(controls.timer!=null)controls.timer.setText(formatTime(current/1000)+" / "+formatTime(length/1000));
+                                                String elapsed=formatTime(current/1000)+" / "+formatTime(length/1000);
+                                                if(controls.timer!=null)controls.timer.setText(elapsed);
+                                                if(playerTime!=null)playerTime.setText(elapsed);
                                             }
                                             handler.postDelayed(this,250);
                                         }catch(Exception ignored){}
@@ -7893,27 +7904,39 @@ public class MainActivity extends Activity {
     private void startAudio(String path,TextView play,TextView timer){startAudio(path,play,timer,null);}
     private void startAudio(String path,TextView play,TextView timer,SeekBar voiceSeek){
         if(floatingPanel!=null)closeFloatingRound();
+        if(audioPreparing&&path.equals(playingPath)&&activeAudioButton==play){
+            toggleActivePlayback();return;
+        }
         if(player!=null&&path.equals(playingPath)&&activeAudioButton==play){
             try{if(player.isPlaying()){player.pause();play.setText("▶");}else{player.start();applyMediaSpeed(player);play.setText("❚❚");}
                 if(playerPause!=null)playerPause.setText(player.isPlaying()?"❚❚":"▶");
             }catch(Exception ignored){}
             return;
         }
-        stopPlayback();final int request=playbackGeneration;resolveMedia(path,uri->{
-            if(request!=playbackGeneration||isFinishing()||isDestroyed()||!play.isAttachedToWindow())return;
+        stopPlayback();final int request=playbackGeneration;
+        playingPath=path;activeAudioButton=play;audioPreparing=true;audioPlayRequested=true;
+        play.setText("❚❚");if(playerPause!=null)playerPause.setText("❚❚");
+        if(playerTime!=null)playerTime.setText("Загрузка…");
+        resolveMedia(path,uri->{
+            if(request!=playbackGeneration||isFinishing()||isDestroyed())return;
+            if(!play.isAttachedToWindow()){stopPlayback();return;}
             try{
                 MediaPlayer p=new MediaPlayer();player=p;playingPath=path;activeAudioButton=play;activeVoiceSeek=voiceSeek;
                 p.setDataSource(this,uri);
-                p.setOnPreparedListener(mp->{if(mp!=player)return;mp.start();applyMediaSpeed(mp);play.setText("❚❚");
+                p.setOnPreparedListener(mp->{if(mp!=player||request!=playbackGeneration)return;
+                    audioPreparing=false;
+                    if(audioPlayRequested){mp.start();applyMediaSpeed(mp);}
+                    play.setText(audioPlayRequested?"❚❚":"▶");
                     if(activeVoiceSeek!=null)activeVoiceSeek.setEnabled(true);
-                    if(playerPause!=null)playerPause.setText("❚❚");
+                    if(playerPause!=null)playerPause.setText(audioPlayRequested?"❚❚":"▶");
                     progressUpdater=new Runnable(){@Override public void run(){
                         if(mp!=player)return;
                         try{int seconds=mp.getCurrentPosition()/1000;
                             int durationMs=mp.getDuration();int len=durationMs/1000;
                             if(activeVoiceSeek!=null&&!voiceSeekDragging&&durationMs>0)
                                 activeVoiceSeek.setProgress((int)(1000L*mp.getCurrentPosition()/durationMs));
-                            timer.setText(formatTime(seconds)+" / "+formatTime(len));
+                            String elapsed=formatTime(seconds)+" / "+formatTime(len);
+                            timer.setText(elapsed);if(playerTime!=null&&playerTime!=timer)playerTime.setText(elapsed);
                             handler.postDelayed(this,500);
                         }catch(Exception ignored){}
                     }};handler.post(progressUpdater);
@@ -7926,7 +7949,7 @@ public class MainActivity extends Activity {
             if(request==playbackGeneration){
                 stopPlayback();
                 play.setText("▶");
-                timer.setText("Файл не найден");
+                if(timer!=playerTime)timer.setText("Файл не найден");
             }
         });
     }
@@ -8347,9 +8370,15 @@ public class MainActivity extends Activity {
         inlineHolder=target;
         if(playerStrip!=null){
             playerStrip.setVisibility(View.VISIBLE);
-            playerText.setText("◉ "+(attachment.author==null||attachment.author.trim().isEmpty()?"Видеосообщение":attachment.author));
+            updateMiniPlayerTitle(attachment);
+            if(playerTime!=null&&playerTime.getText().length()==0)playerTime.setText("Загрузка…");
             playerPause.setText(roundPlayRequested?"❚❚":"▶");
         }
+    }
+    private void updateMiniPlayerTitle(MessageDb.Attachment item){
+        if(playerText==null||item==null)return;
+        String author=item.author==null?"":item.author.trim();
+        playerText.setText(mediaLabel(item.kind)+(author.isEmpty()?"":" · "+author));
     }
     private Button transportButton(String label,String description,boolean primary){
         Button b=btn(label);b.setContentDescription(description);b.setPadding(0,0,0,0);
@@ -8387,6 +8416,14 @@ public class MainActivity extends Activity {
         }
     }
     private void toggleActivePlayback(){
+        if(audioPreparing){
+            audioPlayRequested=!audioPlayRequested;
+            String symbol=audioPlayRequested?"❚❚":"▶";
+            if(activeAudioButton!=null)activeAudioButton.setText(symbol);
+            if(playerPause!=null)playerPause.setText(symbol);
+            if(playerTime!=null)playerTime.setText(audioPlayRequested?"Загрузка…":"Пауза · загрузка…");
+            return;
+        }
         boolean round=playingAttachment!=null&&"round".equals(playingAttachment.kind)&&activeRound!=null;
         if(round&&(player==null||!roundDecoderPrepared)){
             // A tap during URI resolution or prepareAsync must not be discarded.
@@ -8424,8 +8461,9 @@ public class MainActivity extends Activity {
                 if(found==null){toast("Других сообщений нет");return;}
                 if(found.kind.equals("round"))showFloatingRound(found);
                 else if(found.kind.equals("voice")||found.kind.equals("audio")){
-                    startAudio(found.path,playerPause,playerText);
+                    startAudio(found.path,playerPause,playerTime);
                     playingAttachment=found;playerStrip.setVisibility(View.VISIBLE);
+                    updateMiniPlayerTitle(found);
                 }
             });
         });
