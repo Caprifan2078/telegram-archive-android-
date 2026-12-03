@@ -1,7 +1,7 @@
-name: QA184 real Russian speech benchmark
+name: QA185 pinned Russian speech corpus
 on:
   push:
-    branches: [qa/qa184-human-speech-evaluation-20261203]
+    branches: [qa/qa185-pinned-human-speech-20261203]
 permissions:
   contents: read
 concurrency:
@@ -45,7 +45,9 @@ jobs:
         run: |
           bash .github/scripts/fetch-speech-runtime.sh
           bash .github/scripts/generate-speech-fixtures.sh
-          python3 .github/scripts/generate-human-speech-fixtures.py
+          python3 -m venv "$RUNNER_TEMP/speech-fixture-venv"
+          "$RUNNER_TEMP/speech-fixture-venv/bin/python" -m pip install --disable-pip-version-check 'pyarrow==19.0.1'
+          "$RUNNER_TEMP/speech-fixture-venv/bin/python" .github/scripts/generate-human-speech-fixtures.py
       - name: Assemble application and test APK, run JVM tests
         run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true
       - name: Lint
@@ -97,7 +99,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa184-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa185-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -106,7 +108,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa184-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa185-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
