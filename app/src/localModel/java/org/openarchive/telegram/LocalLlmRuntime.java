@@ -191,7 +191,9 @@ public final class LocalLlmRuntime {
             int budget=name.equals("analyst-qwen06q4.litertlm")?384:768;
             return FullChatModelScan.read(db,question,true,cancel,prompt->{
                 try(Engine engine=open(path,tokens)){
-                    String prepared=AnalystShortPrompt.prepare(prompt);
+                    // The full-scan prompt already has stage-specific instructions and a completion cue.
+                    // Do not append the ordinary multi-question QA instructions a second time.
+                    String prepared=prompt;
                     // Qwen3 supports a soft no-thinking switch. Scope it to
                     // full-scan Qwen06; leave the nonthinking INT4 export intact.
                     if(name.equals("analyst-qwen06.litertlm"))prepared=AnalystChatTemplate.finalOnly(prepared);

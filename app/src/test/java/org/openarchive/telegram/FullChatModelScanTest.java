@@ -3,6 +3,20 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import java.util.*;
 public class FullChatModelScanTest {
+    @Test public void rawAndMergePromptsHaveDifferentMetadataRules()throws Exception{
+        List<String> prompts=new ArrayList<>();
+        FullChatModelScan.Session s=new FullChatModelScan.Session(new FullChatModelScan.Report(),"Вопрос",true,
+            new java.util.concurrent.atomic.AtomicBoolean(),p->{prompts.add(p);return "[#1] факт";},(a,b,c)->{});
+        s.add(1,"Анна","date","сообщение");s.finish();
+        s.merge("[#1] "+"а".repeat(200),"[#2] "+"б".repeat(200));
+        assertEquals(2,prompts.size());
+        assertTrue(prompts.get(0).contains("автор сообщения"));
+        assertTrue(prompts.get(1).contains("Это конспекты, не реплики"));
+        assertFalse(prompts.get(1).contains("автор сообщения"));
+        assertFalse(prompts.get(0).contains("[#ID]"));
+        assertFalse(prompts.get(1).contains("[#ID]"));
+        for(String p:prompts)assertTrue(p.length()<=1300);
+    }
     @Test public void attachmentOnlyHistoryPublishesBoundedBlocks()throws Exception{
         FullChatModelScan.Report report=new FullChatModelScan.Report();
         FullChatModelScan.Session session=new FullChatModelScan.Session(report,"Вложения",false,true,new java.util.concurrent.atomic.AtomicBoolean(),
