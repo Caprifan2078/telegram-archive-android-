@@ -127,6 +127,7 @@ public class MainActivity extends Activity {
     private boolean pendingPdfMedia=true;
     private final LinkedHashMap<Long,MessageDb.Attachment> mediaSelection=new LinkedHashMap<>();
     private boolean multiSelectMedia=false;
+    private Button mediaSelectionSave,mediaSelectionAlbum;
     private String selectedMediaArchive="";
     private final AtomicBoolean batchCancelled=new AtomicBoolean(false);
     private boolean batchRunning=false;
@@ -3071,6 +3072,10 @@ public class MainActivity extends Activity {
         screen="media";returnScreen="chat";searchReturnsToAnalytics=false;showPage();
     }
     private void configureBars(){
+        mediaSelectionSave=null;mediaSelectionAlbum=null;
+        int previousMediaScroll=0;
+        if("media".equals(screen)&&filterBar.getChildCount()>0&&filterBar.getChildAt(0) instanceof HorizontalScrollView)
+            previousMediaScroll=((HorizontalScrollView)filterBar.getChildAt(0)).getScrollX();
         filterBar.removeAllViews();searchArea.removeAllViews();
         if("favorites".equals(screen)){
             // Favorites is a distinct destination. Repeating the entire media-filter
@@ -3096,14 +3101,25 @@ public class MainActivity extends Activity {
         if("media".equals(screen)){
             HorizontalScrollView hsv=new HorizontalScrollView(this);hsv.setHorizontalScrollBarEnabled(false);
             LinearLayout chips=row();hsv.addView(chips);
+            TextView activeMediaChip=null;
             for(int i=0;i<MEDIA_KEYS.length;i++){
                 final String key=MEDIA_KEYS[i];TextView c=text(MEDIA_LABELS[i],12,FG);c.setGravity(Gravity.CENTER);
                 c.setPadding(px(8),px(8),px(8),px(8));c.setBackground(shape((key.equals(mediaKind)&&"media".equals(screen)||"favorite".equals(key)&&"favorites".equals(screen))?HIGHLIGHT:PANEL,14));
                 LinearLayout.LayoutParams cp=p(-2,37);cp.setMargins(px(2),px(2),px(4),px(2));chips.addView(c,cp);
                 c.setSelected(key.equals(mediaKind));c.setContentDescription(MEDIA_LABELS[i]);
+                if(key.equals(mediaKind))activeMediaChip=c;
                 c.setOnClickListener(v->{if("favorite".equals(key)){screen="favorites";favOffset=0;}else{screen="media";mediaKind=key;mediaOffset=0;}showPage();});
             }
             filterBar.addView(hsv,p(-1,44));
+            final TextView activeChip=activeMediaChip;final int restoreScroll=previousMediaScroll;
+            hsv.post(()->{
+                if(hsv.getParent()!=filterBar)return;
+                hsv.scrollTo(restoreScroll,0);
+                if(activeChip==null)return;
+                int left=activeChip.getLeft(),right=activeChip.getRight(),visible=hsv.getWidth();
+                if(left<hsv.getScrollX())hsv.scrollTo(left,0);
+                else if(right>hsv.getScrollX()+visible)hsv.scrollTo(right-visible,0);
+            });
             // One compact media toolbar; advanced actions live in its overflow menu.
             LinearLayout mediaTools=row();mediaTools.setGravity(Gravity.CENTER_VERTICAL);
             Button layoutMode=btn(mediaGridEnabled()?"Список":"Сетка");
@@ -3155,12 +3171,17 @@ public class MainActivity extends Activity {
 
             if(multiSelectMedia){
                 LinearLayout actions=row();
-                Button save=btn("↓ Сохранить "+mediaSelection.size());
-                actions.addView(save,new LinearLayout.LayoutParams(0,px(43),1));
-                save.setOnClickListener(v->confirmBatchExport(false));
-                Button album=btn("+ В коллекцию");actions.addView(album,new LinearLayout.LayoutParams(0,px(43),1));
-                album.setOnClickListener(v->addSelectionToCollection());
-                filterBar.addView(actions,p(-1,46));
+                mediaSelectionSave=btn("");
+                actions.addView(mediaSelectionSave,new LinearLayout.LayoutParams(0,px(48),1));
+                mediaSelectionSave.setOnClickListener(v->confirmBatchExport(false));
+                mediaSelectionAlbum=btn("+ В коллекцию");actions.addView(mediaSelectionAlbum,new LinearLayout.LayoutParams(0,px(48),1));
+                mediaSelectionAlbum.setOnClickListener(v->addSelectionToCollection());
+                Button exitSelection=btn("×");exitSelection.setTextSize(20);
+                exitSelection.setContentDescription("Закончить выбор файлов");
+                actions.addView(exitSelection,p(48,48));
+                exitSelection.setOnClickListener(v->{clearMediaSelection();showPage();});
+                filterBar.addView(actions,p(-1,50));
+                updateMediaSelectionActions();
             }
         }
         if("chat".equals(screen)&&!returnScreen.isEmpty()){
@@ -6618,7 +6639,8 @@ public class MainActivity extends Activity {
         final class TileHolder extends androidx.recyclerview.widget.RecyclerView.ViewHolder {
             final FrameLayout tile,stickerPreview;
             final ImageView image;
-            final TextView symbol,detail,selected;
+            final TextView symbol,detail,selected,listTitle,listMeta;
+            final LinearLayout listLabels;
             TileHolder(FrameLayout frame){
                 super(frame);tile=frame;
                 image=new ImageView(MainActivity.this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -6631,6 +6653,12 @@ public class MainActivity extends Activity {
                 detail.setBackgroundColor(0xb600101a);
                 detail.setPadding(px(3),px(2),px(3),px(2));
                 frame.addView(detail,new FrameLayout.LayoutParams(-2,-2,Gravity.START|Gravity.BOTTOM));
+                listLabels=column();listLabels.setGravity(Gravity.CENTER_VERTICAL);
+                listTitle=text("",14,FG);listTitle.setSingleLine(true);listTitle.setEllipsize(TextUtils.TruncateAt.END);
+                listMeta=text("",12,SUB);listMeta.setSingleLine(true);listMeta.setEllipsize(TextUtils.TruncateAt.END);
+                listLabels.addView(listTitle,p(-1,-2));
+                LinearLayout.LayoutParams metaParams=p(-1,-2);metaParams.topMargin=px(4);listLabels.addView(listMeta,metaParams);
+                frame.addView(listLabels,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL));
                 selected=text("✓",18,FG);selected.setGravity(Gravity.CENTER);
                 selected.setBackground(shape(0xff247e8a,100));
                 frame.addView(selected,new FrameLayout.LayoutParams(px(24),px(24),Gravity.TOP|Gravity.END));
@@ -6651,6 +6679,15 @@ public class MainActivity extends Activity {
             tile.setLayoutParams(new androidx.recyclerview.widget.RecyclerView.LayoutParams(-1,px(90)));
             return new TileHolder(tile);
         }
+        private void updateTileSelection(TileHolder h,MessageDb.Attachment a){
+            boolean chosen=multiSelectMedia&&mediaSelection.containsKey(a.id);
+            h.selected.setVisibility(chosen?View.VISIBLE:View.GONE);
+            h.tile.setSelected(chosen);
+            h.tile.setContentDescription(mediaLabel(a.kind)+" · "+day(a.date)+
+                (a.path==null?"":" · "+filename(a.path))+(multiSelectMedia?
+                (chosen?" · Выбран, нажми чтобы снять выбор":" · Не выбран, нажми чтобы выбрать"):
+                " · нажми для открытия, удерживай для действий"));
+        }
         @Override public void onBindViewHolder(androidx.recyclerview.widget.RecyclerView.ViewHolder holder,int position){
             Object entry=entries.get(position);
             if(entry instanceof String){((TextView)holder.itemView).setText((String)entry);return;}
@@ -6661,11 +6698,11 @@ public class MainActivity extends Activity {
             if(width<=0)width=getResources().getDisplayMetrics().widthPixels-px(24);
             int side=MediaGalleryState.tilePx(width,mediaColumns,px(2));
             androidx.recyclerview.widget.RecyclerView.LayoutParams params=
-                new androidx.recyclerview.widget.RecyclerView.LayoutParams(-1,grid?side+px(3):px(60));
+                new androidx.recyclerview.widget.RecyclerView.LayoutParams(-1,grid?side+px(3):Math.max(px(64),
+                    px(12)+Math.round(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,40,getResources().getDisplayMetrics()))));
             params.setMargins(px(2),px(2),px(2),px(2));
             h.tile.setLayoutParams(params);
-            h.tile.setContentDescription(mediaLabel(a.kind)+" · "+day(a.date)+
-                " · нажми для открытия, удерживай для действий");
+            updateTileSelection(h,a);
             h.image.animate().cancel();h.image.setAlpha(1f);
             h.image.setImageDrawable(null);h.image.setTag(null);h.image.setTag(R.id.ta_gallery_preview_label,null);
             h.image.setClipToOutline(false);h.image.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
@@ -6673,11 +6710,12 @@ public class MainActivity extends Activity {
             h.stickerPreview.removeAllViews();h.stickerPreview.setVisibility(View.GONE);
             h.symbol.setVisibility(View.GONE);h.symbol.setBackgroundColor(Color.TRANSPARENT);h.symbol.setContentDescription(null);
             h.detail.setTag(null);
-            h.detail.setVisibility(View.VISIBLE);
+            h.detail.setVisibility(grid?View.VISIBLE:View.GONE);
+            h.listLabels.setVisibility(grid?View.GONE:View.VISIBLE);
+            h.listMeta.setTag(null);
             h.detail.setTextColor(grid?Color.WHITE:FG);
             h.detail.setBackgroundColor(grid?0xb600101a:Color.TRANSPARENT);
             h.selected.setTextColor(Color.WHITE);
-            h.selected.setVisibility(mediaSelection.containsKey(a.id)?View.VISIBLE:View.GONE);
             if(grid){
                 h.image.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
                 h.stickerPreview.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
@@ -6689,8 +6727,7 @@ public class MainActivity extends Activity {
                 h.stickerPreview.setLayoutParams(new FrameLayout.LayoutParams(px(60),-1,Gravity.START));
                 h.symbol.setLayoutParams(new FrameLayout.LayoutParams(px(40),px(40),Gravity.START|Gravity.CENTER_VERTICAL));
                 FrameLayout.LayoutParams detailParams=new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL);
-                detailParams.leftMargin=px(66);h.detail.setLayoutParams(detailParams);
-                h.detail.setTextSize(13);
+                detailParams.leftMargin=px(66);detailParams.rightMargin=px(multiSelectMedia?30:8);h.listLabels.setLayoutParams(detailParams);
             }
             boolean picture="image".equals(a.kind)||"video".equals(a.kind)
                 ||"gif".equals(a.kind)||"sticker".equals(a.kind)||"round".equals(a.kind);
@@ -6729,21 +6766,25 @@ public class MainActivity extends Activity {
                 h.symbol.setTextSize(grid?Math.max(14,Math.min(24,side/4)):18);
             }
             boolean video="video".equals(a.kind)||"round".equals(a.kind);
-            if(video){
-                h.detail.setText("▶");
-                if(!grid||side>=px(70))loadDuration(a.path,h.detail,"▶ ");
-            }else if(grid)h.detail.setText("voice".equals(a.kind)?"Голос":"audio".equals(a.kind)?"Музыка":
-                "gif".equals(a.kind)?"GIF":"sticker".equals(a.kind)?"Стикер":"");
-            else h.detail.setText(mediaLabel(a.kind)+" · "+day(a.date)+" · "+clip(filename(a.path),24));
+            if(grid){
+                if(video){h.detail.setText("▶");if(side>=px(70))loadDuration(a.path,h.detail,"▶ ");}
+                else h.detail.setText("voice".equals(a.kind)?"Голос":"audio".equals(a.kind)?"Музыка":
+                    "gif".equals(a.kind)?"GIF":"sticker".equals(a.kind)?"Стикер":"");
+            }else{
+                String metadata=mediaLabel(a.kind)+" · "+day(a.date);
+                h.listTitle.setText(a.path==null?mediaLabel(a.kind):filename(a.path));
+                h.listMeta.setText(metadata);
+                if(video)loadDuration(a.path,h.listMeta,metadata+" · ");
+            }
             if(grid&&("image".equals(a.kind)))h.detail.setVisibility(View.GONE);
             h.tile.setOnClickListener(v->{
                 if(multiSelectMedia){
                     toggleMediaSelection(a);
-                    h.selected.setVisibility(mediaSelection.containsKey(a.id)?View.VISIBLE:View.GONE);
+                    updateTileSelection(h,a);
                 }else openMedia(a);
             });
             h.tile.setOnLongClickListener(v->{
-                if(multiSelectMedia){toggleMediaSelection(a);h.selected.setVisibility(mediaSelection.containsKey(a.id)?View.VISIBLE:View.GONE);}else mediaActions(a);
+                if(multiSelectMedia){toggleMediaSelection(a);updateTileSelection(h,a);}else mediaActions(a);
                 return true;
             });
         }
@@ -6983,13 +7024,23 @@ public class MainActivity extends Activity {
     private void clearMediaSelection(){
         multiSelectMedia=false;mediaSelection.clear();selectedMediaArchive="";
     }
+    private void updateMediaSelectionActions(){
+        int count=mediaSelection.size();
+        if(mediaSelectionSave!=null){
+            mediaSelectionSave.setText("↓ Сохранить "+count);
+            mediaSelectionSave.setEnabled(count>0);mediaSelectionSave.setAlpha(count>0?1f:.55f);
+        }
+        if(mediaSelectionAlbum!=null){
+            mediaSelectionAlbum.setEnabled(count>0);mediaSelectionAlbum.setAlpha(count>0?1f:.55f);
+        }
+    }
     private void toggleMediaSelection(MessageDb.Attachment a){
         if(!multiSelectMedia)return;
-        if(!activeKey.equals(selectedMediaArchive)){clearMediaSelection();toast("Чат изменился. Выбор очищен");return;}
+        if(!activeKey.equals(selectedMediaArchive)){clearMediaSelection();configureBars();toast("Чат изменился. Выбор очищен");return;}
         if(mediaSelection.containsKey(a.id))mediaSelection.remove(a.id);
         else if(mediaSelection.size()<100)mediaSelection.put(a.id,a);
         else toast("За один раз можно выбрать не более 100 файлов");
-        configureBars();
+        updateMediaSelectionActions();
     }
     private void confirmBatchExport(boolean downloads){
         if(batchRunning){toast("Сохранение уже выполняется");return;}

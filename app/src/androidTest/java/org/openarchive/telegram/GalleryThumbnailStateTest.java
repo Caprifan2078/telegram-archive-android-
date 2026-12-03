@@ -93,4 +93,72 @@ public final class GalleryThumbnailStateTest {
             ArchiveFileImport.deleteTree(dir);
         }
     }
+
+    @Test @SuppressWarnings({"rawtypes","unchecked"})
+    public void mediaListKeepsMetadataAndSelectionToolbarInPlace()throws Exception{
+        MainActivity a=rule.getActivity();
+        inst.runOnMainSync(()->{
+            android.content.SharedPreferences prefs=a.getPreferences(android.content.Context.MODE_PRIVATE);
+            boolean hadGrid=prefs.contains("gallery_grid_video");
+            boolean oldGrid=prefs.getBoolean("gallery_grid_video",true);
+            try{
+                Object oldScreen=field("screen").get(a),oldKind=field("mediaKind").get(a);
+                Object oldFolder=field("folder").get(a),oldMulti=field("multiSelectMedia").get(a);
+                Object oldArchive=field("selectedMediaArchive").get(a);
+                java.util.Map selection=(java.util.Map)field("mediaSelection").get(a);
+                java.util.Map saved=new java.util.LinkedHashMap(selection);
+                Method bars=MainActivity.class.getDeclaredMethod("configureBars");bars.setAccessible(true);
+                try{
+                    field("screen").set(a,"media");field("mediaKind").set(a,"video");
+                    field("folder").set(a,null);field("multiSelectMedia").set(a,true);
+                    field("selectedMediaArchive").set(a,field("activeKey").get(a));selection.clear();
+                    prefs.edit().putBoolean("gallery_grid_video",false).commit();
+                    bars.invoke(a);
+                    android.widget.Button save=(android.widget.Button)field("mediaSelectionSave").get(a);
+                    android.widget.Button album=(android.widget.Button)field("mediaSelectionAlbum").get(a);
+                    android.widget.LinearLayout bar=(android.widget.LinearLayout)field("filterBar").get(a);
+                    View filter=bar.getChildAt(0);
+                    assertFalse(save.isEnabled());assertFalse(album.isEnabled());
+                    Class<?> type=Class.forName("org.openarchive.telegram.MainActivity$MediaGalleryAdapter");
+                    Constructor<?> constructor=type.getDeclaredConstructor(MainActivity.class);
+                    constructor.setAccessible(true);
+                    androidx.recyclerview.widget.RecyclerView.Adapter adapter=
+                        (androidx.recyclerview.widget.RecyclerView.Adapter)constructor.newInstance(a);
+                    MessageDb.Attachment item=new MessageDb.Attachment();
+                    item.id=123;item.messageId=1;item.kind="video";item.date="2026-03-01 10:00:00";
+                    item.path="video/very-long-recording-name-for-a-narrow-screen.mp4";
+                    Method append=type.getDeclaredMethod("append",java.util.List.class);append.setAccessible(true);
+                    append.invoke(adapter,java.util.Collections.singletonList(item));
+                    androidx.recyclerview.widget.RecyclerView parent=
+                        (androidx.recyclerview.widget.RecyclerView)field("mediaRecycler").get(a);
+                    androidx.recyclerview.widget.RecyclerView.ViewHolder holder=adapter.onCreateViewHolder(parent,1);
+                    adapter.onBindViewHolder(holder,1);
+                    Field titleField=holder.getClass().getDeclaredField("listTitle");titleField.setAccessible(true);
+                    Field metaField=holder.getClass().getDeclaredField("listMeta");metaField.setAccessible(true);
+                    TextView title=(TextView)titleField.get(holder),meta=(TextView)metaField.get(holder);
+                    assertEquals("very-long-recording-name-for-a-narrow-screen.mp4",title.getText().toString());
+                    assertEquals("Видео · 2026-03-01",meta.getText().toString());
+                    assertTrue(holder.itemView.getContentDescription().toString().contains("Не выбран"));
+                    holder.itemView.performClick();
+                    assertTrue(holder.itemView.isSelected());
+                    assertTrue(save.isEnabled());assertTrue(album.isEnabled());
+                    assertTrue(save.getText().toString().endsWith("1"));
+                    assertSame("Selection must not recreate filters",filter,bar.getChildAt(0));
+                    assertSame(save,field("mediaSelectionSave").get(a));
+                    assertTrue(holder.itemView.getContentDescription().toString().contains("Выбран"));
+                    holder.itemView.performClick();
+                    assertFalse(holder.itemView.isSelected());assertFalse(save.isEnabled());
+                    assertFalse(album.isEnabled());assertSame(filter,bar.getChildAt(0));
+                }finally{
+                    field("screen").set(a,oldScreen);field("mediaKind").set(a,oldKind);
+                    field("folder").set(a,oldFolder);field("multiSelectMedia").set(a,oldMulti);
+                    field("selectedMediaArchive").set(a,oldArchive);
+                    selection.clear();selection.putAll(saved);
+                    if(hadGrid)prefs.edit().putBoolean("gallery_grid_video",oldGrid).commit();
+                    else prefs.edit().remove("gallery_grid_video").commit();
+                    bars.invoke(a);
+                }
+            }catch(Exception e){throw new AssertionError(e);}
+        });
+    }
 }

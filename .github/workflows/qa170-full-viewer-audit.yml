@@ -1,7 +1,7 @@
-name: QA172 preview source isolation and media regression
+name: QA173 media interface and accessibility regression
 on:
   push:
-    branches: [qa/qa172-preview-source-isolation-20261203]
+    branches: [qa/qa173-media-interface-polish-20261203]
 permissions:
   contents: read
 concurrency:
@@ -15,8 +15,6 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: media, shard: '', label: media}
-          - {api: 35, suite: media_export, shard: '', label: media-export}
           - {api: 35, suite: physical_polish, shard: '', label: physical}
           - {api: 30, suite: physical_polish, shard: '', label: physical}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
@@ -103,7 +101,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa172-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa173-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -112,7 +110,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa172-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa173-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
