@@ -94,7 +94,7 @@ public class WarAndPeaceSummaryRegressionTest {
         File model=spec.file(ctx.getNoBackupFilesDir());
         boolean existed=model.exists(),networkChanged=false,offlineVerified=false;
         List<String> defects=new ArrayList<>();
-        int direct=0,staged=0,directCited=0,stagedCited=0,accessible=0,accessibleCited=0,total=0,completed=0;
+        int direct=0,staged=0,directCited=0,stagedCited=0,accessible=0,accessibleCited=0,expanded=0,expandedCited=0,total=0,completed=0;
         AtomicBoolean cancel=new AtomicBoolean(false);
         try{
             if(!existed)AnalystModelDownload.fetch(spec,model,cancel,n->{});
@@ -132,6 +132,10 @@ public class WarAndPeaceSummaryRegressionTest {
                         staged+=result.covered;stagedCited+=result.cited;completed++;
                         NovelSummaryGrade.Result visible=NovelSummaryGrade.grade(report.notes+"\n"+String.join("\n",report.blockNotes),c.units,id);
                         accessible+=visible.covered;accessibleCited+=visible.cited;
+                        NovelSummaryGrade.Result display=NovelSummaryGrade.grade(report.notes+report.expandedNotes,c.units,id);
+                        expanded+=display.covered;expandedCited+=display.cited;
+                        assertTrue(display.covered>=result.covered&&display.cited>=result.cited);
+                        Log.i(TAG,"case="+c.key()+" expanded_units="+display.covered+"/"+display.total+" expanded_with_id="+display.cited+"/"+display.total);
                         assertTrue(visible.covered>=result.covered&&visible.cited>=result.cited);
                         Log.i(TAG,"case="+c.key()+" accessible_units="+visible.covered+"/"+visible.total+" accessible_with_id="+visible.cited+"/"+visible.total+" same_id_merges="+report.sameCitationMerges);
                         Log.i(TAG,"case="+c.key()+" coverage="+report.chars+"/"+report.totalChars+" complete="+report.complete+
@@ -147,6 +151,7 @@ public class WarAndPeaceSummaryRegressionTest {
             }
             Log.i(TAG,"model="+spec.key+" SUMMARY completed="+completed+"/"+(2*CASES.length)+" direct_units="+direct+"/"+total+
                 " direct_with_id="+directCited+"/"+total+" staged_units="+staged+"/"+total+" staged_with_id="+stagedCited+"/"+total+
+                " expanded_units="+expanded+"/"+total+" expanded_with_id="+expandedCited+"/"+total+
                 " accessible_units="+accessible+"/"+total+" accessible_with_id="+accessibleCited+"/"+total+
                 " offline_verified="+offlineVerified+" NOTE=lexical_coverage_not_factuality_certification");
             if(!offlineVerified||!offline())defects.add("Offline isolation not independently verified");
