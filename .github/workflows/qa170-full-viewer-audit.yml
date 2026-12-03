@@ -1,7 +1,7 @@
-name: QA170 full viewer and visual regression
+name: QA171 complete offline viewer and visual regression
 on:
   push:
-    branches: [qa/qa170-full-viewer-media-audit-20261203]
+    branches: [qa/qa171-complete-regression-gate-20261203]
 permissions:
   contents: read
 concurrency:
@@ -36,6 +36,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Verify offline regression suite coverage
+        if: matrix.label == 'integrated-0'
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          source = pathlib.Path(".github/scripts/integrated-viewer-audit.sh").read_text()
+          suites = {name: classes.split() for name, classes in re.findall(r"^\s+(\w+)\) classes=\(([^)]*)\)", source, re.M)}
+          release = suites["integrated_release"]
+          separate_model_suites = {
+              "GigaAmSpeechIntegrationTest",
+              "SpeechTranscriptionIntegrationTest",
+              "RealAnalystEndToEndUiTest",
+          }
+          named = set().union(*map(set, suites.values()))
+          assert len(release) == len(set(release)), "Duplicate regression classes"
+          assert named - set(release) == separate_model_suites, "Unexpected regression coverage gaps"
+          base = pathlib.Path("app/src/androidTest/java/org/openarchive/telegram")
+          assert all((base / (name + ".java")).is_file() for name in release), "Missing test source"
+          shards = [release[len(release)*i//4:len(release)*(i+1)//4] for i in range(4)]
+          assert all(shards) and sum(shards, []) == release, "Invalid shards"
+          print(f"Verified {len(release)} classes; shard sizes: {[len(s) for s in shards]}")
+          PY
       - name: SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Generate independent encrypted fixtures
@@ -83,7 +105,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa170-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa171-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -92,7 +114,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa170-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa171-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
