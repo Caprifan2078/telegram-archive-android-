@@ -1,7 +1,7 @@
-name: QA186 compatible Python and verified speech corpus
+name: QA187 cross-project pinned speech corpus
 on:
   push:
-    branches: [qa/qa186-corpus-integrity-20261203]
+    branches: [qa/qa186-corpus-integrity-20261203, qa/qa187-cross-project-corpus-20261203]
 permissions:
   contents: read
 concurrency:
