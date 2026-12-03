@@ -488,10 +488,11 @@ final class DeepChatContext {
         if(comparison)out.append("Раздельно А и Б. ");
         out.append("Укажи [#число] для каждого вывода. Выборка неполная.\nИсточники:\n");
         List<Source> ranked=compactSources();
+        AnalystCompactExcerpt excerpts=new AnalystCompactExcerpt(question);
         int count=Math.min(4,ranked.size());
         for(int i=0;i<count;i++){
             Source row=ranked.get(i);
-            out.append("[#").append(row.id).append("] ").append(data(row.author,32)).append(" | ").append(data(row.body,140)).append("\n");
+            out.append("[#").append(row.id).append("] ").append(data(row.author,32)).append(" | ").append(data(excerpts.select(row.body,140),140)).append("\n");
         }
         return out.append("Вопрос: ").append(data(AnalystFollowup.compactQuestion(question),180)).append("\nИтог:").toString();
     }
