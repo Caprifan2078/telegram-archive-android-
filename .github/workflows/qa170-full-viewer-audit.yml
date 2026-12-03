@@ -1,7 +1,7 @@
-name: QA171 complete offline viewer and visual regression
+name: QA172 preview source isolation and media regression
 on:
   push:
-    branches: [qa/qa171-complete-regression-gate-20261203]
+    branches: [qa/qa172-preview-source-isolation-20261203]
 permissions:
   contents: read
 concurrency:
@@ -15,10 +15,8 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {api: 35, suite: integrated_release, shard: '0', label: integrated-0}
-          - {api: 35, suite: integrated_release, shard: '1', label: integrated-1}
-          - {api: 35, suite: integrated_release, shard: '2', label: integrated-2}
-          - {api: 35, suite: integrated_release, shard: '3', label: integrated-3}
+          - {api: 35, suite: media, shard: '', label: media}
+          - {api: 35, suite: media_export, shard: '', label: media-export}
           - {api: 35, suite: physical_polish, shard: '', label: physical}
           - {api: 30, suite: physical_polish, shard: '', label: physical}
     name: Android ${{ matrix.api }} / ${{ matrix.label }}
@@ -37,7 +35,7 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Verify offline regression suite coverage
-        if: matrix.label == 'integrated-0'
+        if: matrix.label == 'physical' && matrix.api == 35
         run: |
           python3 - <<'PY'
           import pathlib, re
@@ -67,7 +65,7 @@ jobs:
       - name: Assemble application and test APK, run JVM tests
         run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true
       - name: Lint
-        if: matrix.label == 'integrated-0'
+        if: matrix.label == 'physical' && matrix.api == 35
         run: gradle --no-daemon --max-workers=2 lintProtectedArchiveQa -PqaLocalModel=true -PqaProtectedArchiveInstrumentation=true
       - name: Verify APK signature and explicit model-download permission
         run: |
@@ -97,7 +95,7 @@ jobs:
       - name: Verify exact APK after emulator tests
         run: sha256sum -c apk-before-test.sha256
       - name: APK size analysis
-        if: matrix.label == 'integrated-0'
+        if: matrix.label == 'physical' && matrix.api == 35
         run: |
           mkdir -p app/build/ui-audit
           python3 .github/scripts/apk-size-report.py app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk | tee app/build/ui-audit/apk-size.json
@@ -105,7 +103,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa171-tested-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa172-tested-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -114,7 +112,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa171-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
+          name: qa172-viewer-audit-api${{ matrix.api }}-${{ matrix.label }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
