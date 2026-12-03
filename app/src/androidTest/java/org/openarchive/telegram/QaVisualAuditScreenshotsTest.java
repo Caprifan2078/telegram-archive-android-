@@ -152,11 +152,13 @@ public final class QaVisualAuditScreenshotsTest {
             // putting a real person's photos into public CI artifacts.
             String path=i==1?"photos/qa_photo01.jpg":i==4?"photos/qa_photo02.jpg":
                 i==6?"video/qa_video01.mp4":null;
-            String kind=i==6?"video":path==null?"":"photo";
+            String kind=i==6?"video":path==null?"":"image";
             long id=synthetic.stage(sql,i%2==0?"Александр":"Мария",d,lines[i],path,kind);
             if(path!=null)synthetic.stageAttachment(sql,id,path,kind);
         }
         synthetic.publishStaged(sql);
+        assertEquals("Fixture must include both photos",2,synthetic.mediaCount("image"));
+        assertEquals("Fixture must include photos and video",3,synthetic.mediaCount("visual"));
         // Real dated events exercise the actual timeline, not only its empty state.
         java.util.List<MessageDb.Item> chatItems=synthetic.page(0,14,"",false,"",false,false);
         assertTrue("Synthetic chat missing timeline anchors",chatItems.size()>=10);
@@ -238,8 +240,15 @@ public final class QaVisualAuditScreenshotsTest {
                     put(a,"mediaKind","visual");put(a,"mediaOffset",0);method(a,"showPage",new Class<?>[0]);
                 }catch(Exception e){throw new AssertionError(e);}
             });
-            assertNotNull("Missing fixture must expose its preview state",
-                device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.descContains("Предпросмотр недоступен")),20000));
+            androidx.test.uiautomator.UiObject2 missing=device.wait(androidx.test.uiautomator.Until.findObject(
+                androidx.test.uiautomator.By.descContains("qa_photo02.jpg")),20000);
+            assertNotNull("Missing photo must actually be present in gallery",missing);
+            assertNotNull("Missing fixture must expose its preview state on the named tile",
+                device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.descContains(
+                    "qa_photo02.jpg · нажми для открытия, удерживай для действий · Предпросмотр недоступен")),20000));
+            assertNotNull("Real photo must expose successful preview on named tile",
+                device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.descContains(
+                    "qa_photo01.jpg · нажми для открытия, удерживай для действий · Предпросмотр готов")),20000));
             shot(a,"08-media");
             inst.runOnMainSync(()->{
                 try{put(a,"screen","relationships");method(a,"showPage",new Class<?>[0]);}
@@ -299,7 +308,7 @@ public final class QaVisualAuditScreenshotsTest {
                 try{put(a,"screen","cinema");method(a,"showPage",new Class<?>[0]);}
                 catch(Exception e){throw new AssertionError(e);}
             });
-            awaitText("1 файл");
+            awaitText("3 файла");
             assertNull("Incorrect Russian file count",device.findObject(androidx.test.uiautomator.By.textContains("1 файлов")));
             shot(a,"21-cinema");
             inst.runOnMainSync(()->{
