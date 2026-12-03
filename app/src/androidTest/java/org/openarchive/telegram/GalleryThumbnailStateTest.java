@@ -99,6 +99,57 @@ public final class GalleryThumbnailStateTest {
         }
     }
 
+    @Test public void inlinePhotoHasCompactMissingStateAndRealDecoderClearsIt()throws Exception{
+        MainActivity a=rule.getActivity();
+        File dir=new File(a.getCacheDir(),"inline-preview-"+UUID.randomUUID());
+        assertTrue(dir.mkdirs());
+        try(InputStream in=inst.getContext().getAssets().open("photo.png");
+            OutputStream out=new FileOutputStream(new File(dir,"real.png"))){
+            byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+        }
+        Object oldFolder=field("folder").get(a),oldKey=field("activeKey").get(a);
+        android.widget.FrameLayout[] box=new android.widget.FrameLayout[1];
+        try{
+            inst.runOnMainSync(()->{
+                try{
+                    field("folder").set(a,null);
+                    field("activeKey").set(a,"inline-"+UUID.randomUUID());
+                    MessageDb.Attachment item=new MessageDb.Attachment();item.kind="image";item.path="real.png";
+                    Method tile=MainActivity.class.getDeclaredMethod("mediaTile",MessageDb.Attachment.class,boolean.class);
+                    tile.setAccessible(true);
+                    android.widget.FrameLayout outer=(android.widget.FrameLayout)tile.invoke(a,item,false);
+                    android.widget.FrameLayout missing=(android.widget.FrameLayout)outer.getChildAt(0);
+                    ImageView image=(ImageView)missing.getChildAt(0);
+                    TextView status=(TextView)image.getTag(R.id.ta_gallery_preview_label);
+                    assertEquals(View.VISIBLE,status.getVisibility());
+                    assertEquals("Нет предпросмотра · открыть файл",status.getText().toString());
+                    assertTrue(missing.getContentDescription().toString().contains("Предпросмотр недоступен"));
+                    assertTrue(missing.isClickable());
+                    assertTrue(missing.getLayoutParams().height<=Math.round(104*a.getResources().getDisplayMetrics().density));
+                    field("folder").set(a,new DocumentFolder(a.getContentResolver(),dir));
+                    outer=(android.widget.FrameLayout)tile.invoke(a,item,false);
+                    box[0]=(android.widget.FrameLayout)outer.getChildAt(0);
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+            long deadline=android.os.SystemClock.uptimeMillis()+10000;
+            boolean[] ready={false};
+            while(android.os.SystemClock.uptimeMillis()<deadline&&!ready[0]){
+                inst.runOnMainSync(()->{
+                    ImageView image=(ImageView)box[0].getChildAt(0);
+                    TextView status=(TextView)image.getTag(R.id.ta_gallery_preview_label);
+                    ready[0]=image.getDrawable()!=null&&status.getVisibility()==View.GONE&&
+                        box[0].getContentDescription().toString().contains("Предпросмотр готов");
+                });
+                if(!ready[0])android.os.SystemClock.sleep(50);
+            }
+            assertTrue("Real decoded photo must replace loading state",ready[0]);
+        }finally{
+            inst.runOnMainSync(()->{try{field("folder").set(a,oldFolder);field("activeKey").set(a,oldKey);}
+                catch(Exception e){throw new AssertionError(e);}});
+            ArchiveFileImport.deleteTree(dir);
+        }
+    }
+
     @Test @SuppressWarnings({"rawtypes","unchecked"})
     public void mediaListKeepsMetadataAndSelectionToolbarInPlace()throws Exception{
         MainActivity a=rule.getActivity();
