@@ -28,9 +28,9 @@ def rows(expr):
     if len(first)==2048:
         first+=db.execute(sql+"DESC LIMIT 2048",(expr,)).fetchall()
     return first
-def rank(candidates):
+def rank(candidates,expr=None):
     data="".join(f"{i}\t{blob.hex()}\n" for i,blob in candidates)
-    return [int(x) for x in subprocess.check_output(java+["rank"],input=data,text=True).split()]
+    return [int(x) for x in subprocess.check_output(java+(["presence",expr] if expr is not None else ["rank"]),input=data,text=True).split()]
 assert rank(rows(query("Когда Наташа вышла замуж?")))[0]==2
 assert not rows(query("Кто такой Раскольников?"))
 print("PASS native SQLite matchinfo -> actual Java ranker; irrelevant entity absent")
@@ -76,7 +76,7 @@ def unique(ids):
 def chrono(ids,k):
     if len(ids)<=k:return ids
     return unique([ids[round(i*(len(ids)-1)/(k-1))] for i in range(k)])
-base=hybrid=focused=focused4=hybrid4=0
+base=hybrid=focused=focused4=hybrid4=presence12=presence4=presence6=0
 for q,vol,line in cases:
     start=time.monotonic();expr=query(q)
     ids=[x[0] for x in db.execute("SELECT docid FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid",(expr,))]
@@ -90,6 +90,13 @@ for q,vol,line in cases:
     edges=unique(exact[:1]+exact[-1:])
     focus_combined=unique(edges+ranked)[:6]
     focus_combined=unique(focus_combined+chrono(ids,6)+baseline)[:12]
+    alternate=rank(rows(expr),expr)
+    alt=unique(edges+alternate)[:6]
+    alt_combined=unique(alt+chrono(ids,6)+baseline)[:12]
+    presence6+=target in alternate
+    presence12+=target in alt_combined
+    presence4+=target in alt_combined[:4]
+    print(f"PRESENCE expected={target} top6={target in alternate} focus_top12={target in alt_combined} focus_top4={target in alt_combined[:4]}")
     focused+=target in focus_combined
     focused4+=target in focus_combined[:4]
     hybrid4+=target in combined[:4]
@@ -104,3 +111,5 @@ for q in ("Кто такой Раскольников?","Кто такой Ше�
 print(f"RECALL reference snippets: chrono={base}/8 hybrid={hybrid}/8; equal maximum 12; not model answers")
 
 print(f"FOCUS_AB equal budget: broad12={hybrid}/8 intersection12={focused}/8 broad4={hybrid4}/8 intersection4={focused4}/8; host only")
+
+print(f"PRESENCE_AB presence6={presence6}/8 previous_focus12={focused}/8 new_focus12={presence12}/8 previous_focus4={focused4}/8 new_focus4={presence4}/8; exploratory known questions")
