@@ -98,6 +98,47 @@ final class AnalystRanker {
         }
         return sum;
     }
+    /** Group spelling alternatives (е/ё) so a document matching both cannot
+     * gain two independent question-term votes. Only use on our flat OR query. */
+    static int[] presenceGroups(String query){
+        if(query==null||query.isEmpty())return new int[0];
+        String[] clauses=query.split(" OR ");
+        Map<String,Integer> ids=new LinkedHashMap<>();
+        int[] groups=new int[clauses.length];
+        for(int i=0;i<clauses.length;i++){
+            String key=clauses[i].replace('ё','е');
+            Integer index=ids.get(key);
+            if(index==null){index=ids.size();ids.put(key,index);}
+            groups[i]=index;
+        }
+        return groups;
+    }
+    /** Distinct rare-term presence plus small BM25 tie-breaker. Long passages
+     * with several relevant clues should not lose to a one-word short message.
+     * Same FTS candidate budget; no additional storage or semantic inference. */
+    static double presenceScore(byte[] blob,int bodyColumn,int[] groups){
+        if(groups==null||groups.length<1||groups.length>64||blob==null||blob.length<12||blob.length%4!=0)return 0;
+        ByteBuffer b=ByteBuffer.wrap(blob).order(ByteOrder.nativeOrder());
+        long phrases=u(b,0),cols=u(b,1),docs=u(b,2);
+        if(phrases!=groups.length||cols<1||cols>16||bodyColumn<0||bodyColumn>=cols||docs<1||
+            3+2*cols+3*phrases*cols!=blob.length/4)return 0;
+        int c=(int)cols,column=bodyColumn;
+        double avg=Math.max(1,u(b,3+column)),len=u(b,3+c+column);
+        double norm=1.2*(0.25+0.75*len/avg);
+        double[] best=new double[groups.length];
+        for(int p=0;p<groups.length;p++){
+            int group=groups[p];
+            if(group<0||group>=best.length)return 0;
+            int i=3+2*c+3*(p*c+column);
+            long tf=u(b,i),df=u(b,i+2);
+            if(tf==0||df==0||df>docs)continue;
+            double idf=Math.log1p((docs-df+0.5)/(df+0.5));
+            double value=idf+.1*idf*tf*2.2/(tf+norm);
+            best[group]=Math.max(best[group],value);
+        }
+        double sum=0;for(double value:best)sum+=value;
+        return sum;
+    }
     private static long u(ByteBuffer b,int i){return Integer.toUnsignedLong(b.getInt(i*4));}
     static final class Hit{
         final long id;final double score;
