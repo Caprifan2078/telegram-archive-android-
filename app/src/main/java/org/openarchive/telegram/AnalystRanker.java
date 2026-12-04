@@ -139,6 +139,17 @@ final class AnalystRanker {
         double sum=0;for(double value:best)sum+=value;
         return sum;
     }
+    /** Alternate classic BM25 and length-tolerant rankings at the same cap.
+     * Keep the classic first hit; avoid discarding short, precise evidence. */
+    static List<Long> fuse(List<Long> classic,List<Long> presence){
+        Set<Long> out=new LinkedHashSet<>();
+        for(int i=0;i<Math.max(classic.size(),presence.size())&&out.size()<MAX_RESULTS;i++){
+            if(i<classic.size()&&classic.get(i)!=null&&classic.get(i)>0)out.add(classic.get(i));
+            if(out.size()>=MAX_RESULTS)break;
+            if(i<presence.size()&&presence.get(i)!=null&&presence.get(i)>0)out.add(presence.get(i));
+        }
+        return new ArrayList<>(out);
+    }
     private static long u(ByteBuffer b,int i){return Integer.toUnsignedLong(b.getInt(i*4));}
     static final class Hit{
         final long id;final double score;
