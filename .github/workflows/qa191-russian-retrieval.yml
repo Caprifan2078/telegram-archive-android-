@@ -1,7 +1,7 @@
 name: QA191 Russian retrieval and full novel host replay
 on:
   push:
-    branches: [qa/qa191-russian-stress-retrieval-20261204]
+    branches: [qa/qa191-russian-stress-retrieval-20261204, qa/multi-yo-search-20261205]
 permissions:
   contents: read
 concurrency:
