@@ -26,6 +26,12 @@ public final class AnalystPartEvidenceHostCheck {
             check(!AnalystPartEvidence.unknownIds(response,b).isEmpty(),"flag malformed or unknown "+wrong);
             check(AnalystPartEvidence.sanitize(response,Collections.singleton(29L)).equals("500 [#29] [неизвестный источник]"),"sanitize "+wrong);
         }
+        for(String response:new String[]{"[#29]","[#29] [#29]","— [#29] !","[#29] [неизвестный источник]","500 [#29] [неизвестный источник]","500 [#29] [неполная ссылка]"}){
+            AnalystPartEvidence empty=new AnalystPartEvidence();
+            check(!empty.record(b,response),"reject marker-only or sanitized response: "+response);
+            check(empty.cited.isEmpty()&&empty.incomplete,"no confirmed evidence for unusable answer");
+        }
+        check(new AnalystPartEvidence().record(b,"500 [#29]"),"numeric answer remains valid");
         Random rng=new Random(148);
         for(int i=0;i<1000;i++){
             StringBuilder fake=new StringBuilder("9");

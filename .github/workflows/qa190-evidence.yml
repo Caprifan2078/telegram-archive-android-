@@ -1,0 +1,24 @@
+name: QA190 focused evidence validation
+on:
+  push:
+    branches: [qa/qa190-evidence-prose-gate-20261204]
+permissions:
+  contents: read
+jobs:
+  evidence:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run exact production evidence gate against regressions
+        run: |
+          out=$(mktemp -d)
+          javac -encoding UTF-8 -d "$out" app/src/main/java/org/openarchive/telegram/AnalystPartEvidence.java qa/host_tests/AnalystPartEvidenceHostCheck.java
+          java -cp "$out" org.openarchive.telegram.AnalystPartEvidenceHostCheck
