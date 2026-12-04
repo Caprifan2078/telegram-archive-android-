@@ -34,6 +34,14 @@ def rank(candidates):
 assert rank(rows(query("Когда Наташа вышла замуж?")))[0]==2
 assert not rows(query("Кто такой Раскольников?"))
 print("PASS native SQLite matchinfo -> actual Java ranker; irrelevant entity absent")
+# Verify accent-bearing queries through the actual FTS tokenizer, not only Java.
+db.execute("INSERT INTO messages VALUES(?,?,?,?)",(4,"B","Пье́р встретил Андрея",""))
+db.execute("INSERT INTO messages VALUES(?,?,?,?)",(5,"B","Пьер встретил Наташу",""))
+db.execute("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")
+assert {i for i,_ in rows(query("Пье́р"))}=={4,5}
+assert query("Пье́р")==query("Пьер")
+assert rank(rows(query("Ната́ша вышла замуж?")))[0]==2
+print("PASS accented and unaccented Russian names match real SQLite FTS4")
 # Follow-up regression: the latest clarification must still produce candidates.
 db.execute("DELETE FROM messages")
 db.executemany("INSERT INTO messages VALUES(?,?,?,?)",[(1,"A","Анна Борис Виктор",""),(2,"B","Встреча в библиотеке 17",""),(3,"B","Договорились о встрече в музее 19",""),(4,"A","Галина Дмитрий Елена","")])
