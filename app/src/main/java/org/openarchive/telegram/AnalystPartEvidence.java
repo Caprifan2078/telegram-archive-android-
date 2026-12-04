@@ -55,9 +55,9 @@ final class AnalystPartEvidence {
     boolean record(String prompt,String answer){
         Set<Long> allowed=ids(prompt,true),actual=ids(answer,false);
         sent.addAll(allowed);
-        boolean invalid=invalidSyntax(answer)||!allowed.containsAll(actual);
+        boolean invalid=invalidSyntax(answer)||hasSanitizedMarker(answer)||!allowed.containsAll(actual);
         unknown|=invalid;
-        boolean ok=answer!=null&&!answer.trim().isEmpty()&&!actual.isEmpty()&&!invalid;
+        boolean ok=hasProse(answer)&&!actual.isEmpty()&&!invalid;
         if(ok)cited.addAll(actual);
         incomplete|=!ok;
         return ok;
