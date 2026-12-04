@@ -311,8 +311,10 @@ final class DeepChatContext {
         return added;
     }
     private static List<Long> scanRanked(SQLiteDatabase db,String match,int cap,long nanosPerPass,
-            int[] remaining,AtomicBoolean cancel){
+            int[] remaining,AtomicBoolean cancel,boolean presence){
         AnalystRanker.Top top=new AnalystRanker.Top();
+        int[] groups=presence?AnalystRanker.presenceGroups(match):null;
+        AnalystRanker.Top alternate=presence?new AnalystRanker.Top():null;
         int half=cap/2;
         for(int pass=0;pass<2&&!cancel.get()&&remaining[0]>0;pass++){
             int limit=Math.min(pass==0?half:cap-half,remaining[0]);
@@ -325,12 +327,15 @@ final class DeepChatContext {
                 while(!cancel.get()&&scanned<limit&&(scanned==0||System.nanoTime()<until)){
                     if(!c.moveToNext()){exhausted=true;break;}
                     remaining[0]--;scanned++;
-                    top.add(c.getLong(0),AnalystRanker.score(c.getBlob(1),1));
+                    byte[] info=c.getBlob(1);
+                    long id=c.getLong(0);
+                    top.add(id,AnalystRanker.score(info,1));
+                    if(alternate!=null)alternate.add(id,AnalystRanker.presenceScore(info,1,groups));
                 }
             }
             if(pass==0&&exhausted)break;
         }
-        return top.ids();
+        return alternate==null?top.ids():AnalystRanker.fuse(top.ids(),alternate.ids());
     }
     private static List<Long> collectRanked(SQLiteDatabase db,String question,Map<Long,Source> rows,AtomicBoolean cancel,long total){
         if(cancel.get()||rows.size()>=MAX_DIRECT_HITS-3)return Collections.emptyList();
@@ -363,12 +368,12 @@ final class DeepChatContext {
             }
             if(focus.isEmpty()&&!cancel.get()){
                 int used=AnalystRanker.MAX_ROWS-remaining[0];
-                try{focus=scanRanked(db,focused,Math.max(0,AnalystRankFocus.MAX_ROWS-used),50_000_000L,remaining,cancel);}
+                try{focus=scanRanked(db,focused,Math.max(0,AnalystRankFocus.MAX_ROWS-used),50_000_000L,remaining,cancel,false);}
                 catch(android.database.sqlite.SQLiteException incompatible){/* preserve broad ranking */}
             }
         }
         try{
-            broad=scanRanked(db,match,remaining[0],focused.isEmpty()?175_000_000L:125_000_000L,remaining,cancel);
+            broad=scanRanked(db,match,remaining[0],focused.isEmpty()?175_000_000L:125_000_000L,remaining,cancel,true);
         }catch(android.database.sqlite.SQLiteException incompatible){/* preserve original lexical retrieval */}
         List<Long> added=new ArrayList<>();
         for(long id:AnalystRankFocus.combine(focus,broad)){

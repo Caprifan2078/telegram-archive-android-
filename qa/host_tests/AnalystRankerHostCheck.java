@@ -8,14 +8,20 @@ public final class AnalystRankerHostCheck {
     private static byte[] hex(String s){byte[] b=new byte[s.length()/2];for(int i=0;i<b.length;i++)b[i]=(byte)Integer.parseInt(s.substring(i*2,i*2+2),16);return b;}
     public static void main(String[] args){
         if(args.length>0&&args[0].equals("query")){System.out.println(AnalystRanker.query(args[1]));return;}
-        if(args.length>0&&args[0].equals("rank")){
-            AnalystRanker.Top top=new AnalystRanker.Top();
+        if(args.length>0&&args[0].equals("focus")){System.out.println(AnalystRankFocus.portableQuery(args[1]));return;}
+        if(args.length>0&&(args[0].equals("rank")||args[0].equals("presence")||args[0].equals("fused"))){
+            boolean fused=args[0].equals("fused"),presence=fused||args[0].equals("presence");
+            int[] groups=presence?AnalystRanker.presenceGroups(args[1]):null;
+            AnalystRanker.Top top=new AnalystRanker.Top(),alternate=new AnalystRanker.Top();
             Scanner sc=new Scanner(System.in);
-            while(sc.hasNextLine()){String[] row=sc.nextLine().split("\\t");top.add(Long.parseLong(row[0]),AnalystRanker.score(hex(row[1]),1));}
-            for(long id:top.ids())System.out.println(id);
+            while(sc.hasNextLine()){String[] row=sc.nextLine().split("\\t");byte[] info=hex(row[1]);long id=Long.parseLong(row[0]);top.add(id,AnalystRanker.score(info,1));if(presence)alternate.add(id,AnalystRanker.presenceScore(info,1,groups));}
+            for(long id:fused?AnalystRanker.fuse(top.ids(),alternate.ids()):presence?alternate.ids():top.ids())System.out.println(id);
             return;
         }
         check(AnalystRanker.root("наташи").equals("наташ"),"Russian case form");
+        for(String[] pair:new String[][]{{"Пье́р","Пьер"},{"Ната́ша","Наташа"},{"Карата́ев","Каратаев"},{"е\u0308лка","ёлка"},{"и\u0306од","йод"},{"Како́й город?","Какой город?"}}){
+            check(AnalystRanker.query(pair[0]).equals(AnalystRanker.query(pair[1])),"stress or canonical equivalent: "+pair[0]);
+        }
         check(AnalystRanker.root("каратаева").equals("каратаев"),"surname case");
         check(AnalystRanker.root("каратаев").equals("каратаев"),"surname preserved");
         check(AnalystRanker.root("дуб").equals("дуб"),"short word preserved");
@@ -31,6 +37,14 @@ public final class AnalystRankerHostCheck {
         double shorter=AnalystRanker.score(blob(1,3,100,1,10,1,1,3,1,0,0,0,1,2,2,0,0,0),1);
         check(rare>common&&common>0,"rare word higher IDF");
         check(shorter>rare,"length normalization");
+        check(AnalystRanker.fuse(Arrays.asList(1L,2L,3L,4L,5L,6L),Arrays.asList(3L,7L,8L,9L)).equals(Arrays.asList(1L,3L,2L,7L,8L,4L)),"same-cap classic-first interleave");
+        check(AnalystRanker.fuse(Arrays.asList(1L,2L),Collections.emptyList()).equals(Arrays.asList(1L,2L)),"classic fallback");
+        check(Arrays.equals(AnalystRanker.presenceGroups("body:елка* OR body:ёлка* OR body:дом"),new int[]{0,0,1}),"spelling groups");
+        check(AnalystRanker.presenceScore(new byte[8],1,new int[]{0})==0,"presence malformed");
+        byte[] doubleHit=blob(2,1,100,10,200,1,2,2,1,2,2);
+        byte[] singleHit=blob(2,1,100,10,200,1,2,2,0,2,2);
+        check(Math.abs(AnalystRanker.presenceScore(doubleHit,0,new int[]{0,0})-AnalystRanker.presenceScore(singleHit,0,new int[]{0,0}))<1e-12,"spelling alternatives do not double count");
+        check(AnalystRanker.presenceScore(doubleHit,0,new int[]{0,1})>AnalystRanker.presenceScore(singleHit,0,new int[]{0,1}),"independent terms add evidence");
         AnalystRanker.Top top=new AnalystRanker.Top();
         for(int i=100;i>=1;i--)top.add(i,1);
         top.add(1,1);top.add(200,2);top.add(300,Double.NaN);
