@@ -7334,6 +7334,20 @@ public class MainActivity extends Activity {
             names.add("Открыть вложение");actions.add(()->openMedia(a));
         }
         names.add("Перейти к сообщению");actions.add(()->jump(a.messageId,"media".equals(screen)?"media":""));
+        final String citationArchive=activeKey,citationChat=activeName;
+        names.add("Реквизиты вложения");actions.add(()->{
+            if(!citationArchive.equals(activeKey)){toast("Архив изменился");return;}
+            final String citation;
+            try{citation=MediaCitation.format(citationChat,a.author,a.date,a.path,a.kind,a.messageId,a.id);}
+            catch(IllegalArgumentException invalid){toast("Не удалось определить локальный ID");return;}
+            new FontDialog.Builder(this).setTitle("Источник вложения").setMessage(citation)
+                .setNegativeButton("Закрыть",null).setPositiveButton("Копировать",(dlg,which)->{
+                    android.content.ClipboardManager manager=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                    if(manager==null){toast("Буфер обмена недоступен");return;}
+                    manager.setPrimaryClip(android.content.ClipData.newPlainText("Реквизиты вложения",citation));
+                    toast("Реквизиты скопированы");
+                }).show();
+        });
         if("image".equals(a.kind)||"round".equals(a.kind)||"video".equals(a.kind)){
             final String archive=activeKey;
             names.add("Разобрать медиа локальным ИИ");actions.add(()->resolveMedia(a.path,uri->{if(!archive.equals(activeKey))return;

@@ -1,7 +1,7 @@
 name: QA188 long speech loop guard
 on:
   push:
-    branches: [qa/qa186-corpus-integrity-20261203, qa/qa187-cross-project-corpus-20261203, qa/qa188-long-speech-loop-20261204]
+    branches: [qa/qa186-corpus-integrity-20261203, qa/qa187-cross-project-corpus-20261203, qa/qa188-long-speech-loop-20261204, qa/qa189-media-source-citation-20261204]
 permissions:
   contents: read
 concurrency:
