@@ -9,10 +9,12 @@ public final class AnalystRankerHostCheck {
     public static void main(String[] args){
         if(args.length>0&&args[0].equals("query")){System.out.println(AnalystRanker.query(args[1]));return;}
         if(args.length>0&&args[0].equals("focus")){System.out.println(AnalystRankFocus.portableQuery(args[1]));return;}
-        if(args.length>0&&args[0].equals("rank")){
+        if(args.length>0&&(args[0].equals("rank")||args[0].equals("presence"))){
+            boolean presence=args[0].equals("presence");
+            int[] groups=presence?AnalystRanker.presenceGroups(args[1]):null;
             AnalystRanker.Top top=new AnalystRanker.Top();
             Scanner sc=new Scanner(System.in);
-            while(sc.hasNextLine()){String[] row=sc.nextLine().split("\\t");top.add(Long.parseLong(row[0]),AnalystRanker.score(hex(row[1]),1));}
+            while(sc.hasNextLine()){String[] row=sc.nextLine().split("\\t");byte[] info=hex(row[1]);top.add(Long.parseLong(row[0]),presence?AnalystRanker.presenceScore(info,1,groups):AnalystRanker.score(info,1));}
             for(long id:top.ids())System.out.println(id);
             return;
         }
@@ -35,6 +37,12 @@ public final class AnalystRankerHostCheck {
         double shorter=AnalystRanker.score(blob(1,3,100,1,10,1,1,3,1,0,0,0,1,2,2,0,0,0),1);
         check(rare>common&&common>0,"rare word higher IDF");
         check(shorter>rare,"length normalization");
+        check(Arrays.equals(AnalystRanker.presenceGroups("body:елка* OR body:ёлка* OR body:дом"),new int[]{0,0,1}),"spelling groups");
+        check(AnalystRanker.presenceScore(new byte[8],1,new int[]{0})==0,"presence malformed");
+        byte[] doubleHit=blob(2,1,100,10,200,1,2,2,1,2,2);
+        byte[] singleHit=blob(2,1,100,10,200,1,2,2,0,2,2);
+        check(Math.abs(AnalystRanker.presenceScore(doubleHit,0,new int[]{0,0})-AnalystRanker.presenceScore(singleHit,0,new int[]{0,0}))<1e-12,"spelling alternatives do not double count");
+        check(AnalystRanker.presenceScore(doubleHit,0,new int[]{0,1})>AnalystRanker.presenceScore(singleHit,0,new int[]{0,1}),"independent terms add evidence");
         AnalystRanker.Top top=new AnalystRanker.Top();
         for(int i=100;i>=1;i--)top.add(i,1);
         top.add(1,1);top.add(200,2);top.add(300,Double.NaN);
