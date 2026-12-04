@@ -16,6 +16,9 @@ public final class AnalystRankerHostCheck {
             return;
         }
         check(AnalystRanker.root("наташи").equals("наташ"),"Russian case form");
+        for(String[] pair:new String[][]{{"Пье́р","Пьер"},{"Ната́ша","Наташа"},{"Карата́ев","Каратаев"},{"е\u0308лка","ёлка"},{"и\u0306од","йод"},{"Како́й город?","Какой город?"}}){
+            check(AnalystRanker.query(pair[0]).equals(AnalystRanker.query(pair[1])),"stress or canonical equivalent: "+pair[0]);
+        }
         check(AnalystRanker.root("каратаева").equals("каратаев"),"surname case");
         check(AnalystRanker.root("каратаев").equals("каратаев"),"surname preserved");
         check(AnalystRanker.root("дуб").equals("дуб"),"short word preserved");
