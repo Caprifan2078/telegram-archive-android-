@@ -28,9 +28,9 @@ def rows(expr):
     if len(first)==2048:
         first+=db.execute(sql+"DESC LIMIT 2048",(expr,)).fetchall()
     return first
-def rank(candidates,expr=None):
+def rank(candidates,expr=None,mode='presence'):
     data="".join(f"{i}\t{blob.hex()}\n" for i,blob in candidates)
-    return [int(x) for x in subprocess.check_output(java+(["presence",expr] if expr is not None else ["rank"]),input=data,text=True).split()]
+    return [int(x) for x in subprocess.check_output(java+([mode,expr] if expr is not None else ["rank"]),input=data,text=True).split()]
 assert rank(rows(query("Когда Наташа вышла замуж?")))[0]==2
 assert not rows(query("Кто такой Раскольников?"))
 print("PASS native SQLite matchinfo -> actual Java ranker; irrelevant entity absent")
@@ -76,7 +76,7 @@ def unique(ids):
 def chrono(ids,k):
     if len(ids)<=k:return ids
     return unique([ids[round(i*(len(ids)-1)/(k-1))] for i in range(k)])
-base=hybrid=focused=focused4=hybrid4=presence12=presence4=presence6=0
+base=hybrid=focused=focused4=hybrid4=presence12=presence4=presence6=fused6=fused12=fused4=0
 for q,vol,line in cases:
     start=time.monotonic();expr=query(q)
     ids=[x[0] for x in db.execute("SELECT docid FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid",(expr,))]
@@ -97,6 +97,12 @@ for q,vol,line in cases:
     presence12+=target in alt_combined
     presence4+=target in alt_combined[:4]
     print(f"PRESENCE expected={target} top6={target in alternate} focus_top12={target in alt_combined} focus_top4={target in alt_combined[:4]}")
+    fused=rank(rows(expr),expr,"fused")
+    fused_combined=unique(unique(edges+fused)[:6]+chrono(ids,6)+baseline)[:12]
+    fused6+=target in fused
+    fused12+=target in fused_combined
+    fused4+=target in fused_combined[:4]
+    print(f"FUSED expected={target} top6={target in fused} focus_top12={target in fused_combined} focus_top4={target in fused_combined[:4]}")
     focused+=target in focus_combined
     focused4+=target in focus_combined[:4]
     hybrid4+=target in combined[:4]
@@ -113,3 +119,30 @@ print(f"RECALL reference snippets: chrono={base}/8 hybrid={hybrid}/8; equal maxi
 print(f"FOCUS_AB equal budget: broad12={hybrid}/8 intersection12={focused}/8 broad4={hybrid4}/8 intersection4={focused4}/8; host only")
 
 print(f"PRESENCE_AB presence6={presence6}/8 previous_focus12={focused}/8 new_focus12={presence12}/8 previous_focus4={focused4}/8 new_focus4={presence4}/8; exploratory known questions")
+
+print(f"FUSED_AB fused6={fused6}/8 previous_focus12={focused}/8 fused_focus12={fused12}/8 previous_focus4={focused4}/8 fused_focus4={fused4}/8")
+# Separate reference locations/questions fixed before local exploratory scoring.
+# Not a statistically independent corpus; keep their results distinct.
+heldout=[
+ ("Сколько лет было Наташе в 1809 году?",4432),
+ ("Какое происшествие привело к высылке Пьера из Петербурга?",553),
+ ("Какой генерал заменил Шмита?",1874),
+ ("В каком селе жил Тихон Щербатый?",9644),
+ ("Как выглядел Денисов?",1366),
+ ("Когда произошло Аустерлицкое сражение?",2694),
+ ("Как звали управляющего делами графа?",619),
+ ("Сколько лет было Соне в начале романа?",393),
+ ("Когда произошло Бородинское сражение по тексту?",7200),
+ ("Куда приехали князь Андрей и Пьер в коляске вечером?",3904),
+ ("В каком году Борис уехал из Москвы в армию?",4433),
+ ("Что произошло во сне князя Андрея перед смертью?",9217),
+]
+held_counts={mode:[0,0] for mode in ("classic","presence","fused")}
+for q,target in heldout:
+    expr=query(q);candidates=rows(expr)
+    assert db.execute("SELECT id FROM messages WHERE id=?",(target,)).fetchone()
+    results={"classic":rank(candidates),"presence":rank(candidates,expr),"fused":rank(candidates,expr,"fused")}
+    for mode,ids in results.items():
+        held_counts[mode][0]+=target in ids[:4];held_counts[mode][1]+=target in ids[:6]
+    print("HELD",target,{k:[target in v[:4],target in v[:6]] for k,v in results.items()})
+print("HELD_AB top4/top6",held_counts,"12 additional questions; host only")
