@@ -25,6 +25,10 @@ final class AnalystRanker {
         LinkedHashSet<String> out=new LinkedHashSet<>();
         if(question==null)return new ArrayList<>();
         String normalized=java.text.Normalizer.normalize(question,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        // Literary excerpts often contain combining stress marks. Removing only
+        // Russian acute marks preserves the word instead of splitting it into
+        // two lexical tokens; do not strip the distinct letters й or ё.
+        normalized=normalized.replaceAll("(?<=[а-яё])\\u0301","");
         int end=normalized.length();
         while(end>0&&(Character.isWhitespace(normalized.charAt(end-1))||Character.isSpaceChar(normalized.charAt(end-1))))end--;
         int split=Math.max(normalized.lastIndexOf('\n',end-1),normalized.lastIndexOf('\r',end-1));
