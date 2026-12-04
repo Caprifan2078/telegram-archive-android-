@@ -9,13 +9,13 @@ public final class AnalystRankerHostCheck {
     public static void main(String[] args){
         if(args.length>0&&args[0].equals("query")){System.out.println(AnalystRanker.query(args[1]));return;}
         if(args.length>0&&args[0].equals("focus")){System.out.println(AnalystRankFocus.portableQuery(args[1]));return;}
-        if(args.length>0&&(args[0].equals("rank")||args[0].equals("presence"))){
-            boolean presence=args[0].equals("presence");
+        if(args.length>0&&(args[0].equals("rank")||args[0].equals("presence")||args[0].equals("fused"))){
+            boolean fused=args[0].equals("fused"),presence=fused||args[0].equals("presence");
             int[] groups=presence?AnalystRanker.presenceGroups(args[1]):null;
-            AnalystRanker.Top top=new AnalystRanker.Top();
+            AnalystRanker.Top top=new AnalystRanker.Top(),alternate=new AnalystRanker.Top();
             Scanner sc=new Scanner(System.in);
-            while(sc.hasNextLine()){String[] row=sc.nextLine().split("\\t");byte[] info=hex(row[1]);top.add(Long.parseLong(row[0]),presence?AnalystRanker.presenceScore(info,1,groups):AnalystRanker.score(info,1));}
-            for(long id:top.ids())System.out.println(id);
+            while(sc.hasNextLine()){String[] row=sc.nextLine().split("\\t");byte[] info=hex(row[1]);long id=Long.parseLong(row[0]);top.add(id,AnalystRanker.score(info,1));if(presence)alternate.add(id,AnalystRanker.presenceScore(info,1,groups));}
+            for(long id:fused?AnalystRanker.fuse(top.ids(),alternate.ids()):presence?alternate.ids():top.ids())System.out.println(id);
             return;
         }
         check(AnalystRanker.root("наташи").equals("наташ"),"Russian case form");
@@ -37,6 +37,8 @@ public final class AnalystRankerHostCheck {
         double shorter=AnalystRanker.score(blob(1,3,100,1,10,1,1,3,1,0,0,0,1,2,2,0,0,0),1);
         check(rare>common&&common>0,"rare word higher IDF");
         check(shorter>rare,"length normalization");
+        check(AnalystRanker.fuse(Arrays.asList(1L,2L,3L,4L,5L,6L),Arrays.asList(3L,7L,8L,9L)).equals(Arrays.asList(1L,3L,2L,7L,8L,4L)),"same-cap classic-first interleave");
+        check(AnalystRanker.fuse(Arrays.asList(1L,2L),Collections.emptyList()).equals(Arrays.asList(1L,2L)),"classic fallback");
         check(Arrays.equals(AnalystRanker.presenceGroups("body:елка* OR body:ёлка* OR body:дом"),new int[]{0,0,1}),"spelling groups");
         check(AnalystRanker.presenceScore(new byte[8],1,new int[]{0})==0,"presence malformed");
         byte[] doubleHit=blob(2,1,100,10,200,1,2,2,1,2,2);
