@@ -8,6 +8,7 @@ public final class AnalystRankerHostCheck {
     private static byte[] hex(String s){byte[] b=new byte[s.length()/2];for(int i=0;i<b.length;i++)b[i]=(byte)Integer.parseInt(s.substring(i*2,i*2+2),16);return b;}
     public static void main(String[] args){
         if(args.length>0&&args[0].equals("query")){System.out.println(AnalystRanker.query(args[1]));return;}
+        if(args.length>0&&args[0].equals("focus")){System.out.println(AnalystRankFocus.portableQuery(args[1]));return;}
         if(args.length>0&&args[0].equals("rank")){
             AnalystRanker.Top top=new AnalystRanker.Top();
             Scanner sc=new Scanner(System.in);
