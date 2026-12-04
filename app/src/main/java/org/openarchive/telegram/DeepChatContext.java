@@ -314,6 +314,7 @@ final class DeepChatContext {
             int[] remaining,AtomicBoolean cancel,boolean presence){
         AnalystRanker.Top top=new AnalystRanker.Top();
         int[] groups=presence?AnalystRanker.presenceGroups(match):null;
+        AnalystRanker.Top alternate=presence?new AnalystRanker.Top():null;
         int half=cap/2;
         for(int pass=0;pass<2&&!cancel.get()&&remaining[0]>0;pass++){
             int limit=Math.min(pass==0?half:cap-half,remaining[0]);
@@ -327,14 +328,14 @@ final class DeepChatContext {
                     if(!c.moveToNext()){exhausted=true;break;}
                     remaining[0]--;scanned++;
                     byte[] info=c.getBlob(1);
-                    double score=presence?AnalystRanker.presenceScore(info,1,groups):AnalystRanker.score(info,1);
-                    if(presence&&score<=0)score=AnalystRanker.score(info,1);
-                    top.add(c.getLong(0),score);
+                    long id=c.getLong(0);
+                    top.add(id,AnalystRanker.score(info,1));
+                    if(alternate!=null)alternate.add(id,AnalystRanker.presenceScore(info,1,groups));
                 }
             }
             if(pass==0&&exhausted)break;
         }
-        return top.ids();
+        return alternate==null?top.ids():AnalystRanker.fuse(top.ids(),alternate.ids());
     }
     private static List<Long> collectRanked(SQLiteDatabase db,String question,Map<Long,Source> rows,AtomicBoolean cancel,long total){
         if(cancel.get()||rows.size()>=MAX_DIRECT_HITS-3)return Collections.emptyList();
