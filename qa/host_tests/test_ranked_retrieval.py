@@ -12,7 +12,7 @@ src=root/"app/src/main/java/org/openarchive/telegram/AnalystRanker.java"
 harness=root/"qa/host_tests/AnalystRankerHostCheck.java"
 out=pathlib.Path(sys.argv[1])
 out.mkdir(parents=True,exist_ok=True)
-subprocess.run(["javac","-encoding","UTF-8","-d",str(out),str(src),str(harness)],check=True)
+subprocess.run(["javac","-encoding","UTF-8","-d",str(out),str(src),str(src.with_name("AnalystRankFocus.java")),str(harness)],check=True)
 java=["java","-cp",str(out),"org.openarchive.telegram.AnalystRankerHostCheck"]
 subprocess.run(java,check=True)
 db=sqlite3.connect(":memory:")
@@ -76,13 +76,24 @@ def unique(ids):
 def chrono(ids,k):
     if len(ids)<=k:return ids
     return unique([ids[round(i*(len(ids)-1)/(k-1))] for i in range(k)])
-base=hybrid=0
+base=hybrid=focused=focused4=hybrid4=0
 for q,vol,line in cases:
     start=time.monotonic();expr=query(q)
     ids=[x[0] for x in db.execute("SELECT docid FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid",(expr,))]
     ranked=rank(rows(expr));baseline=chrono(ids,12)
     combined=unique(ranked+chrono(ids,6)+baseline)[:12]
     target=locations[(vol,line)]
+    # Reproduce the portable intersection pass already present on Android.
+    # This host mirror excludes Android reply edges, excerpt and prompt packing.
+    focus_expr=subprocess.check_output(java+["focus",q],text=True).strip()
+    exact=[x[0] for x in db.execute("SELECT docid FROM messages_fts WHERE messages_fts MATCH ? ORDER BY docid",(focus_expr,))] if focus_expr else []
+    edges=unique(exact[:1]+exact[-1:])
+    focus_combined=unique(edges+ranked)[:6]
+    focus_combined=unique(focus_combined+chrono(ids,6)+baseline)[:12]
+    focused+=target in focus_combined
+    focused4+=target in focus_combined[:4]
+    hybrid4+=target in combined[:4]
+    print(f"FOCUS expected={target} intersection_hits={len(exact)} selected={edges} in_top12={target in focus_combined} in_top4={target in focus_combined[:4]}")
     old=target in baseline;new=target in combined
     base+=old;hybrid+=new
     print(f"QUESTION {q} expected={target} chrono={old} hybrid={new} candidates={len(ids)} budget=12 elapsed_ms={(time.monotonic()-start)*1000:.1f}")
@@ -91,3 +102,5 @@ for q in ("Кто такой Раскольников?","Кто такой Ше�
     print(f"ABSENT {q} candidates={count}")
     assert count==0
 print(f"RECALL reference snippets: chrono={base}/8 hybrid={hybrid}/8; equal maximum 12; not model answers")
+
+print(f"FOCUS_AB equal budget: broad12={hybrid}/8 intersection12={focused}/8 broad4={hybrid4}/8 intersection4={focused4}/8; host only")
