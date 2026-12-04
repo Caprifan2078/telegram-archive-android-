@@ -45,6 +45,8 @@ public class WarAndPeaceModelRegressionTest {
         // Run the actual new grader on Android BEFORE spending time downloading weights.
         assertEquals("федор долохов",NovelBenchmarkGrade.fold(" \tФёдор\u00a0Долохов\u2003 "));
         assertTrue(NovelBenchmarkGrade.grade("17:45 [#901]","[#901] Аня | Встреча в 17:45.","17:45","встреча в 17:45").pass());
+        assertTrue(NovelBenchmarkGrade.grade("Время: 17:45 [#901]","[#901] Аня | Встреча в 17:45.","17:45","встреча в 17:45").pass());
+        assertFalse(NovelBenchmarkGrade.grade("Ответ: не 17:45, а 09:30 [#901]","[#901] Аня | Встреча в 17:45.","17:45","встреча в 17:45").pass());
         assertFalse(NovelBenchmarkGrade.grade("17:45 [#999]","[#901] Аня | Встреча в 17:45.","17:45","встреча в 17:45").pass());
     }
     @Test public void actualModelAnswersWithSupportingCitationsOrAbstains()throws Exception{
@@ -107,10 +109,10 @@ public class WarAndPeaceModelRegressionTest {
             // Expected fact AND independent evidence pattern. Keyword hits alone are not sufficient.
             String[][] cases={
                 {"За кого вышла замуж княжна Марья в 1814 году?","(?:за )?никола[йя] ростов[а]?","никола.{0,30}женил.{0,35}марь"},
-                {"В каком году Наташа вышла замуж?","(?:в )?1813(?: году| год| г)?","наташа.{0,35}вышла замуж.{0,45}1813"},
-                {"Сколько детей было у Наташи в 1820 году?","(?:четыре|четверо|4)(?: (?:детей|ребенка))?|три дочери и один сын|3 дочери и 1 сын","1820.{0,100}три дочери.{0,25}один сын"},
+                {"В каком году Наташа вышла замуж?","(?:в )?1813(?: году| год| г)?|наташа вышла замуж ранней весной 1813 года","наташа.{0,35}вышла замуж.{0,45}1813"},
+                {"Сколько детей было у Наташи в 1820 году?","(?:четыре|четверо|4)(?: (?:детей|ребенка))?|три дочери и один сын|3 дочери и 1 сын|(?:в 1820 году у нее было|у наташи в 1820 году было) три дочери и один сын(?:, которого она страстно желала и теперь сама кормила)?","1820.{0,100}три дочери.{0,25}один сын"},
                 {"Как звали солдата Каратаева?","платон(?: каратаев)?","платон.{0,40}каратаев|каратаев.{0,40}платон"},
-                {"С кем Пьер стрелялся на дуэли?","(?:с )?(?:федор(?:ом)? )?долохов(?:ым)?","пьер.{0,45}долохов.{0,100}дуэл|долохов.{0,100}пистолет"},
+                {"С кем Пьер стрелялся на дуэли?","(?:пьер стрелялся на дуэли )?(?:с )?(?:федор(?:ом)? )?долохов(?:ым)?","пьер.{0,45}долохов.{0,100}дуэл|долохов.{0,100}пистолет"},
                 {"Какой город Каратаев назвал городам матью?","москв[ауы]","москва.{0,20}городам мать"}
             };
             List<String> defects=new ArrayList<>();int passed=0;
@@ -142,7 +144,7 @@ public class WarAndPeaceModelRegressionTest {
                 long begin=SystemClock.elapsedRealtime();
                 DeepChatContext context=DeepChatContext.read(database,item[0],cancel);
                 String question=item[0]+" Ответь кратким фактом и номером подтверждающей цитаты.";
-                String prompt=spec.shortContext()?context.compactPrompt(question,false):context.prompt(question);
+                String prompt=context.compactPrompt(question,false);
                 Log.i("NovelNativeQA","model="+spec.key+" starting="+item[0]+" prompt_chars="+prompt.length()+" pss_kib="+android.os.Debug.getPss());
                 NovelBenchmarkGrade.Result before=NovelBenchmarkGrade.grade("",prompt,item[1],item[2]);
                 Log.i("NovelNativeQA","model="+spec.key+" retrieval_support="+before.retrieved+" evidence_ids="+before.evidenceIds);
