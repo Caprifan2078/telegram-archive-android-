@@ -28,6 +28,12 @@ public final class AnalystRankerHostCheck {
         check(AnalystRanker.query("Кто такой Раскольников?").equals("body:раскольников*"),"question filler removed");
         check(AnalystRanker.query("Во сколько в 17 часов?").contains("body:17"),"numeric anchor");
         check(AnalystRanker.query("ёлка").contains("body:елка*"),"Cyrillic spelling");
+        for(String word:new String[]{"трехмерный","трёхмерный","трехмёрный","трёхмёрный"}){
+            String q=AnalystRanker.query(word);
+            check(new HashSet<>(Arrays.asList(q.split(" OR "))).equals(new HashSet<>(Arrays.asList("body:трехмерн*","body:трёхмерн*","body:трехмёрн*","body:трёхмёрн*"))),"complete bounded spelling alternatives: "+word);
+            check(Arrays.equals(AnalystRanker.presenceGroups(q),new int[]{0,0,0,0}),"combined spellings remain one evidence group");
+        }
+
         check(AnalystRanker.query("foo \" ) OR *").equals("body:foo"),"FTS syntax constrained");
         check(AnalystRanker.query("Кто такой?").isEmpty(),"empty query");
         check(AnalystRanker.score(new byte[8],1)==0,"malformed blob");

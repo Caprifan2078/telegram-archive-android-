@@ -67,13 +67,18 @@ final class AnalystRanker {
             String tail=prefix?"*":"";
             clauses.add("body:"+base+tail);
             // Unicode61 distinguishes е and ё; include bounded spelling variants.
-            int variants=0;
-            for(int i=0;i<base.length()&&variants<2;i++){
-                char ch=base.charAt(i);
-                if(ch=='е'||ch=='ё'){
-                    clauses.add("body:"+base.substring(0,i)+(ch=='е'?'ё':'е')+base.substring(i+1)+tail);
-                    variants++;
+            int[] positions=new int[2];
+            int count=0;
+            for(int i=0;i<base.length()&&count<positions.length;i++)
+                if(base.charAt(i)=='е'||base.charAt(i)=='ё')positions[count++]=i;
+            // Include the combined substitution as well, but keep <=4 clauses per term.
+            for(int mask=1;mask<(1<<count);mask++){
+                char[] spelling=base.toCharArray();
+                for(int bit=0;bit<count;bit++)if((mask&(1<<bit))!=0){
+                    int i=positions[bit];
+                    spelling[i]=spelling[i]=='е'?'ё':'е';
                 }
+                clauses.add("body:"+new String(spelling)+tail);
             }
         }
         return String.join(" OR ",clauses);
