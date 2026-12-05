@@ -100,7 +100,7 @@ final class FullChatModelScan {
             String prompt=AnalystScanPrompt.build(task,question,data,captureOriginalRefs,small,noteLimit);
             if(small&&prompt.length()>1300)throw new java.io.IOException("Short model prompt exceeds budget");
             String cached=memo.get(prompt);
-            if(cached!=null){check();report.memoHits++;if(captureOriginalRefs){report.rememberRefs(ids(cached));if(wideSmall&&!noFacts(cached))independentNotes.add(cached);}return cached;}
+            if(cached!=null){check();report.memoHits++;if(captureOriginalRefs){report.rememberRefs(ids(cached));rememberNote(cached);}return cached;}
             boolean retried=false;
             String next=generator.generate(prompt);check();report.passes++;
             // A deterministic repeat of the identical prompt often returns
@@ -112,14 +112,19 @@ final class FullChatModelScan {
             }
             if(next==null||next.trim().isEmpty())throw new java.io.IOException("Empty inference after bounded retry");
             if(small&&noFacts(next)){report.unverified=true;return "НЕТ";}
-            AnalystNoteResult result=AnalystNoteResult.from(next,ids(data),noteLimit,wideSmall&&captureOriginalRefs?780:noteLimit);
-            if(wideSmall&&captureOriginalRefs&&!noFacts(result.detail))independentNotes.add(result.detail);
+            AnalystNoteResult result=AnalystNoteResult.from(next,ids(data),noteLimit,captureOriginalRefs?780:noteLimit);
+            if(captureOriginalRefs)rememberNote(result.detail);
             report.unverified|=result.unverified;
             // Keep validated original IDs even if the bounded visible note loses them.
             // Never append a missing ID to unrelated generated prose.
             if(captureOriginalRefs)report.rememberRefs(result.originalRefs);
             if(!retried&&result.cacheable)memo.put(prompt,result.text);
             return result.text;
+        }
+        private void rememberNote(String note){
+            if(!noFacts(note)&&AnalystPartEvidence.hasProse(note)&&!ids(note).isEmpty()
+                    &&!AnalystPartEvidence.invalidSyntax(note)&&!AnalystPartEvidence.hasSanitizedMarker(note))
+                independentNotes.add(note);
         }
         static String recoveryPrompt(String original){
             String cue="\nДай сразу итоговый ответ с исходным номером, без рассуждений. Если фактов нет: НЕТ.";
@@ -204,7 +209,7 @@ final class FullChatModelScan {
             String note=current.finish();
             report.blocks++;
             String formatted="Блок "+report.blocks+" · "+logicalChars+" знаков\n"+note;
-            if(wideSmall)formatted+=independentNotes.finish(note);
+            formatted+=independentNotes.finish(note);
             if(report.blockNotes.size()<MAX_VISIBLE_NOTES)report.blockNotes.add(formatted);
             progress.block(report.blocks,formatted);
             all.add(note);
@@ -212,7 +217,6 @@ final class FullChatModelScan {
             progress.update(report.rows,report.total,report.blocks);progress.detail(report.chars,report.totalChars,report.blocks,report.passes);
         }
         void publishPartial(){
-            if(!wideSmall)return;
             String detail=independentNotes.finishPartial();
             if(detail.isEmpty())return;
             report.unverified=true;
@@ -222,7 +226,7 @@ final class FullChatModelScan {
         void finish()throws Exception{
             finishBlock();
             report.notes=all.finish();
-            if(wideSmall)report.expandedNotes=AnalystExpandedNotes.extra(report.notes,report.blockNotes);
+            report.expandedNotes=AnalystExpandedNotes.extra(report.notes,report.blockNotes);
         }
     }
     static Report read(File file,String question,AtomicBoolean cancel,Generator generator,Progress progress)throws Exception{
