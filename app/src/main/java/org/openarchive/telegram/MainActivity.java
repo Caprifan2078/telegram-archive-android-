@@ -7182,14 +7182,23 @@ public class MainActivity extends Activity {
     }
     private View voice(MessageDb.Attachment a,boolean gallery){
         LinearLayout outer=column();outer.setBackground(shape(CHIP,14));outer.setPadding(px(8),px(5),px(8),px(5));
-        LinearLayout inner=row();outer.addView(inner,p(gallery?98:218,47));
-        TextView play=text("▶",23,FG);play.setGravity(Gravity.CENTER);inner.addView(play,p(32,42));
+        int available=240;
+        if(!gallery){
+            int hostWidth=list!=null&&list.getWidth()>0?list.getWidth():getResources().getDisplayMetrics().widthPixels-px(20);
+            float density=getResources().getDisplayMetrics().density;
+            int gutter=list==null?ChatControlSizing.GUTTER:Math.round(list.getPaddingRight()/density);
+            available=Math.max(1,Math.min(240,ChatControlSizing.inlineRound(Math.round(hostWidth/density),gutter,bubbleInset())-16));
+        }
+        LinearLayout inner=row();inner.setGravity(Gravity.CENTER_VERTICAL);
+        outer.addView(inner,p(gallery?98:available,gallery?47:-2));
+        TextView play=text("▶",23,FG);play.setGravity(Gravity.CENTER);
+        inner.addView(play,p(gallery?32:48,gallery?42:48));
         LinearLayout details=column();details.setPadding(px(5),0,0,0);inner.addView(details,new LinearLayout.LayoutParams(0,-2,1));
         final SeekBar voiceSeek;
         if("voice".equals(a.kind)){
             voiceSeek=new SeekBar(this);voiceSeek.setMax(1000);voiceSeek.setEnabled(false);
             voiceSeek.setContentDescription("Перемотка голосового сообщения");
-            details.addView(voiceSeek,p(-1,25));
+            details.addView(voiceSeek,p(-1,gallery?25:48));
             voiceSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                 @Override public void onProgressChanged(SeekBar bar,int value,boolean user){}
                 @Override public void onStartTrackingTouch(SeekBar bar){voiceSeekDragging=true;}
@@ -8940,6 +8949,7 @@ public class MainActivity extends Activity {
         }
         private void seek(int target){
             cancelDrag();
+            handler.removeCallbacks(deferredReadingSave);renderedReadingArchive="";
             chatOffset=Math.max(0,Math.min(count-1,target));position=chatOffset;
             autoLoaded=PAGE;lastLoadedMessageId=-1;pendingRestoreId=-1;highlightId=-1;
             showPage();
