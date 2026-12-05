@@ -40,16 +40,19 @@ final class AudioTranscriptDecoder {
                     sum+=Math.max(-1f,Math.min(1f,v));
                 }
                 samples[used++]=sum/channels;total++;
-                if(used==samples.length)flush();
+                if(used==samples.length)emit(SpeechWindowBoundary.choose(samples,rate));
             }
         }
-        void flush()throws Exception{
-            if(used==0)return;
+        void flush()throws Exception{emit(used);}
+        private void emit(int count)throws Exception{
+            if(count==0)return;
             SpeechModelFiles.cancelled(cancel);
             // Do not feed digital silence to Whisper, which may invent words.
-            boolean sound=false;for(int i=0;i<used;i++)if(Math.abs(samples[i])>0.0001f){sound=true;break;}
-            if(sound)consumer.accept(used==samples.length?samples:Arrays.copyOf(samples,used),rate,(total-used)*1000/rate);
-            used=0;
+            boolean sound=false;for(int i=0;i<count;i++)if(Math.abs(samples[i])>0.0001f){sound=true;break;}
+            if(sound)consumer.accept(count==samples.length?samples:Arrays.copyOf(samples,count),rate,(total-used)*1000/rate);
+            int remaining=used-count;
+            if(remaining>0)System.arraycopy(samples,count,samples,0,remaining);
+            used=remaining;
         }
     }
     static void decode(Context context,Uri uri,AtomicBoolean cancel,Window consumer)throws Exception{
