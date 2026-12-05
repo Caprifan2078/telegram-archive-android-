@@ -93,6 +93,39 @@ public final class ArchivePasswordOnDemandRegressionTest {
             assertTrue(new File(extracted,"messages.html").isFile());
         }finally{ArchiveFileImport.deleteTree(root(attempted));ArchiveFileImport.deleteTree(root(correct));file.delete();}
     }
+    @Test public void mixedZipRequestsPasswordBeforeInflatingLeadingPlainFiles()throws Exception{
+        char[] secret="synthetic-mixed-password".toCharArray();
+        File plain=File.createTempFile("leading-plain-", ".bin",ctx.getCacheDir());
+        File html=File.createTempFile("late-encrypted-", ".html",ctx.getCacheDir());
+        File file=new File(ctx.getCacheDir(),key()+".zip");
+        String attempted=key(),correct=key();
+        try{
+            byte[] data=new byte[128*1024];new java.util.Random(208).nextBytes(data);
+            try(FileOutputStream out=new FileOutputStream(plain)){
+                for(int i=0;i<128;i++)out.write(data);
+            }
+            try(FileOutputStream out=new FileOutputStream(html)){out.write(HTML.getBytes(StandardCharsets.UTF_8));}
+            try(ZipFile archive=new ZipFile(file,secret)){
+                ZipParameters p=new ZipParameters();p.setFileNameInZip("media/leading.bin");archive.addFile(plain,p);
+                ZipParameters encrypted=new ZipParameters();encrypted.setFileNameInZip("messages.html");
+                encrypted.setEncryptFiles(true);encrypted.setEncryptionMethod(EncryptionMethod.AES);
+                encrypted.setAesKeyStrength(AesKeyStrength.KEY_STRENGTH_256);archive.addFile(html,encrypted);
+            }
+            long start=android.os.SystemClock.elapsedRealtime();
+            java.util.List<String> progress=new java.util.ArrayList<>();
+            try{ArchiveFileImport.extract(ctx,Uri.fromFile(file),"zip",attempted,null,progress::add);fail("Password expected");}
+            catch(ArchiveFileImport.PasswordRequired expected){}
+            android.util.Log.i("ZipImportQA","mixed_zip password_prompt_ms="+(android.os.SystemClock.elapsedRealtime()-start)+" archive_bytes="+file.length()+" extraction_events="+progress.size());
+            assertTrue("No files may be inflated before password: "+progress,progress.isEmpty());
+            assertFalse(root(attempted).exists());
+            File extracted=ArchiveFileImport.extract(ctx,Uri.fromFile(file),"zip",correct,secret,p->{});
+            assertTrue(new File(extracted,"messages.html").isFile());
+            assertEquals(plain.length(),new File(extracted,"media/leading.bin").length());
+        }finally{
+            java.util.Arrays.fill(secret,'\\0');plain.delete();html.delete();file.delete();
+            ArchiveFileImport.deleteTree(root(attempted));ArchiveFileImport.deleteTree(root(correct));
+        }
+    }
     @Test public void plainSevenZAndZipImportWithoutPassword()throws Exception{
         for(String format:new String[]{"zip","7z"}){
             File file=format.equals("zip")?zip(null):seven(null);String id=key();
