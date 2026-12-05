@@ -238,6 +238,27 @@ public class RoundRingContinuityTest {
                     assertEquals(key,field(a1,"roundPlaybackArchive"));
                     assertEquals(otherKey,field(a1,"activeKey"));
                 }catch(Exception e){throw new AssertionError(e);}});
+                // Background while viewing another archive. Only the original
+                // archive contains the MP4; resolving against the visible chat fails.
+                scenario.onActivity(a1->{try{
+                    ((android.widget.Button)field(a1,"playerPause")).performClick();
+                    pausedAt[0]=((android.media.MediaPlayer)field(a1,"player")).getCurrentPosition();
+                }catch(Exception e){throw new AssertionError(e);}});
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED);
+                scenario.onActivity(a1->{try{
+                    assertNull(field(a1,"player"));assertNull(field(a1,"floatingPanel"));
+                    assertEquals(key,field(a1,"suspendedRoundArchive"));
+                    assertNotNull("Foreign-chat backgrounding must retain the origin session",field(a1,"suspendedRound"));
+                }catch(Exception e){throw new AssertionError(e);}});
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+                awaitTransport(scenario,false);
+                scenario.onActivity(a1->{try{
+                    sameDecoder[0]=(android.media.MediaPlayer)field(a1,"player");
+                    assertEquals(otherKey,field(a1,"activeKey"));assertEquals(key,field(a1,"roundPlaybackArchive"));
+                    assertTrue("Restore must retain paused time",Math.abs(pausedAt[0]-sameDecoder[0].getCurrentPosition())<250);
+                    ((android.widget.Button)field(a1,"playerPause")).performClick();
+                }catch(Exception e){throw new AssertionError(e);}});
+                awaitPlayer(scenario,true);
                 UiObject2 floating=device.wait(Until.findObject(By.descStartsWith("Плавающее видеосообщение")),5000);
                 assertNotNull(floating);floating.click();
                 assertNotNull(device.wait(Until.findObject(By.text("Медиа — по названию чата")),15000));

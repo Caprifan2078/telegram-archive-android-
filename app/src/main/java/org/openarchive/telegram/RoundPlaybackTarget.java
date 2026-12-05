@@ -18,10 +18,12 @@ final class RoundPlaybackTarget {
 
     /** Require two-thirds visibility to return from the bubble, avoiding edge flicker. */
     static boolean isMostlyVisible(int tileTop,int tileBottom,int viewportTop,int viewportBottom){
-        int height=tileBottom-tileTop;
-        if(height<=0||viewportBottom<=viewportTop)return false;
-        int overlap=Math.max(0,Math.min(tileBottom,viewportBottom)-Math.max(tileTop,viewportTop));
-        return (long)overlap*3 >= (long)height*2;
+        long height=(long)tileBottom-tileTop, viewport=(long)viewportBottom-viewportTop;
+        if(height<=0||viewport<=0)return false;
+        long overlap=Math.max(0L,(long)Math.min(tileBottom,viewportBottom)-Math.max(tileTop,viewportTop));
+        // Landscape, split screen and an expanded header can make the viewport
+        // smaller than the tile. Use the maximum physically visible height.
+        return overlap*3 >= Math.min(height,viewport)*2;
     }
     static boolean isSameTarget(String playingPath,String requestedPath,
                                 Object activeTile,Object touchedTile){
