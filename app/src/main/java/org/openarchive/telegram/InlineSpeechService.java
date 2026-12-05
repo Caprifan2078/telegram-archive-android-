@@ -58,7 +58,8 @@ public final class InlineSpeechService extends Service {
                         .invoke(null,this,Uri.parse(uri),model,lang,cancel,progress);
                     SpeechModelFiles.cancelled(cancel);
                     if(result==null||result.trim().isEmpty())throw new IOException("Речь не распознана");
-                    store.put(key,new TranscriptStore.Entry(result,model,lang,false));
+                    TranscriptStore.Entry winner=store.putInitial(key,new TranscriptStore.Entry(result,model,lang,false));
+                    result=winner.text;corrected=winner.corrected;
                 }
             }catch(Exception|LinkageError|OutOfMemoryError problem){
                 Throwable cause=problem instanceof InvocationTargetException&&problem.getCause()!=null?problem.getCause():problem;
