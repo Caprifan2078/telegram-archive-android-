@@ -157,6 +157,8 @@ jobs:
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt" dump badging "$apk" > /tmp/qa249-badging.txt
           grep -F "package: name='org.openarchive.telegram.qa.manualqa24920261205'" /tmp/qa249-badging.txt
+          grep -F "versionName='0.52-qa249-preview'" /tmp/qa249-badging.txt
+          grep -F "application: label='Telegram Archive 0.52 QA'" /tmp/qa249-badging.txt
           grep -Fx "native-code: 'arm64-v8a'" /tmp/qa249-badging.txt
           bash .github/scripts/verify-full-native.sh "$apk" app/libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar arm64-v8a
           mkdir -p preview
