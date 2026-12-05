@@ -1,0 +1,72 @@
+name: QA216 phone test handoff
+on:
+  push:
+    branches: [qa/qa216-phone-test-handoff-20261205]
+permissions:
+  contents: read
+concurrency:
+  group: qa216-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  phone:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [lite, full]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Verify native speech dependency
+        if: matrix.variant == 'full'
+        run: bash .github/scripts/fetch-speech-runtime.sh
+      - name: Build phone candidate
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          args=(--no-daemon --max-workers=2 assembleProtectedArchiveQa -PqaArm64Only=true -PqaRoundManualCandidate=true -PqaVersionCode=215 -PqaVersionName=0.52)
+          if [[ "$VARIANT" == full ]]; then args+=(-PqaLocalModel=true -PqaLocalSpeech=true); fi
+          bash .github/scripts/gradle-ci-retry.sh "${args[@]}"
+      - name: Validate APK and create handoff manifest
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          mkdir -p handoff
+          mapfile -t apks < <(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk')
+          [[ "${#apks[@]}" == 1 ]]
+          apk="handoff/Telegram-Archive-Viewer-QA215-$VARIANT-arm64.apk"
+          cp "${apks[0]}" "$apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > handoff/signature.txt
+          "$tools/aapt" dump badging "$apk" > handoff/badging.txt
+          grep -F "package: name='org.openarchive.telegram.qa.round${VARIANT}20261205' versionCode='215'" handoff/badging.txt
+          grep -F "versionName='0.52-qa215-$VARIANT'" handoff/badging.txt
+          if [[ "$VARIANT" == full ]]; then
+            grep -F "native-code: 'arm64-v8a'" handoff/badging.txt
+          fi
+          (
+            cd handoff
+            sha256sum ./*.apk > SHA256SUMS.txt
+          )
+          printf 'Source commit: %s\nApplication ID: org.openarchive.telegram.qa.round%s20261205\nVariant: %s\nDebug-signed; side-by-side installation, not an update to existing data.\nEmulator regression run: 47477494875 (check separately).\n' "$GITHUB_SHA" "$VARIANT" "$VARIANT" > handoff/BUILD.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-Archive-Viewer-QA215-${{ matrix.variant }}-arm64
+          path: handoff/
+          retention-days: 14
+          if-no-files-found: error
