@@ -22,4 +22,9 @@ public class QuoteFormatterTest {
         String huge="x".repeat(10000);
         assertTrue(QuoteFormatter.format(huge,"a","b","c").length()<4400);
     }
+    @Test public void reverseHandlesDoNotQuoteEntireMessage(){
+        assertEquals("часть",QuoteFormatter.excerpt("Вот часть сообщения",9,4));
+        assertEquals("😀",QuoteFormatter.excerpt("A😀B",2,3));
+        assertEquals("😀",QuoteFormatter.excerpt("A😀B",1,2));
+    }
 }
