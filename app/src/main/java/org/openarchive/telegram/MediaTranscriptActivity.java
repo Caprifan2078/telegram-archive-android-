@@ -51,7 +51,7 @@ public final class MediaTranscriptActivity extends Activity {
         }catch(IllegalArgumentException invalid){finish();return;}
         android.content.SharedPreferences prefs=getSharedPreferences("speech_settings",MODE_PRIVATE);
         String preferred=prefs.getString("model",null);
-        language="auto".equals(prefs.getString("language","ru"))?"auto":"ru";
+        language=SpeechLanguagePolicy.normalize(prefs.getString("language","ru"));
         ActivityManager manager=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
         ActivityManager.MemoryInfo memory=new ActivityManager.MemoryInfo();
         if(manager!=null)manager.getMemoryInfo(memory);
@@ -79,7 +79,7 @@ public final class MediaTranscriptActivity extends Activity {
         settingsPanel.setBackground(ViewerUi.surface(this,palette.surface,ViewerUi.CARD,palette.light,false));body.addView(settingsPanel);
         settingsToggle.setOnClickListener(v->{settingsOpen=!settingsOpen;refresh();});
         modelButton=button("");settingsPanel.addView(modelButton);
-        languageButton=button(language.equals("ru")?"Язык: русский":"Язык: автоматически");settingsPanel.addView(languageButton);
+        languageButton=button(SpeechLanguagePolicy.label(spec.key,language));settingsPanel.addView(languageButton);
         settingsPanel.addView(text("GigaAM — лучший результат на небольшом тесте русской речи; для других языков выбери Whisper. Модели скачиваются отдельно. Слова на границах аудиоблоков могут теряться.",13));
         modelButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Модель распознавания")
             .setSingleChoiceItems(new String[]{"Whisper Tiny · ~104 МБ","Whisper Base · ~161 МБ","GigaAM v3 · русский · ~170 МБ · рекомендуем для RU"},spec==SpeechModelFiles.TINY?0:spec==SpeechModelFiles.BASE?1:2,(d,n)->{
@@ -87,9 +87,9 @@ public final class MediaTranscriptActivity extends Activity {
                 prefs.edit().putString("model",spec.key).apply();d.dismiss();refresh();
             }).setNegativeButton("Отмена",null).show());
         languageButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Язык речи")
-            .setSingleChoiceItems(new String[]{"Русский","Определять автоматически"},language.equals("ru")?0:1,(d,n)->{
-                language=n==0?"ru":"auto";prefs.edit().putString("language",language).apply();
-                languageButton.setText(n==0?"Язык: русский":"Язык: автоматически");d.dismiss();
+            .setSingleChoiceItems(new String[]{"Русский","Английский","Определять автоматически"},SpeechLanguagePolicy.choice(language),(d,n)->{
+                language=SpeechLanguagePolicy.fromChoice(n);prefs.edit().putString("language",language).apply();
+                d.dismiss();refresh();
             }).setNegativeButton("Отмена",null).show());
         download=button("Скачать / проверить модель");settingsPanel.addView(download);
         taskProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
@@ -154,8 +154,8 @@ public final class MediaTranscriptActivity extends Activity {
         boolean available=runtimeAvailable();
         modelButton.setText(spec.label+(SpeechModelFiles.present(getNoBackupFilesDir(),spec)?" · установлен":" · не скачан"));
         modelButton.setEnabled(!busy);languageButton.setEnabled(!busy&&spec!=SpeechModelFiles.GIGA);
-        languageButton.setText(spec==SpeechModelFiles.GIGA?"Язык: русский (GigaAM)":language.equals("ru")?"Язык: русский":"Язык: автоматически");
-        settingsToggle.setText("Настройки · "+spec.key+" · "+(spec==SpeechModelFiles.GIGA||"ru".equals(language)?"RU":"авто")+(settingsOpen?"  ▾":"  ›"));
+        languageButton.setText(SpeechLanguagePolicy.label(spec.key,language));
+        settingsToggle.setText("Настройки · "+spec.key+" · "+SpeechLanguagePolicy.shortLabel(spec.key,language)+(settingsOpen?"  ▾":"  ›"));
         settingsPanel.setVisibility(settingsOpen?android.view.View.VISIBLE:android.view.View.GONE);
         download.setEnabled(!busy&&available);recognize.setEnabled(!busy&&available&&source!=null);
         recognize.setText(transcript.isEmpty()?"Распознать звук":"Распознать заново");
@@ -193,7 +193,7 @@ public final class MediaTranscriptActivity extends Activity {
     private void runTask(boolean install,boolean transcribe,TranscriptStore.Entry approved){
         if(busy||closed||!runtimeAvailable()||(transcribe&&source==null))return;
         if(!ENGINE_BUSY.compareAndSet(false,true)){status.setText("Предыдущая операция ещё завершается.");return;}
-        final SpeechModelFiles.Spec selected=spec;final String selectedLanguage=selected==SpeechModelFiles.GIGA?"ru":language;
+        final SpeechModelFiles.Spec selected=spec;final String selectedLanguage=SpeechLanguagePolicy.effective(selected.key,language);
         busy=true;cancel.set(false);status.setText(install?"Проверяю модель…":"Проверяю файлы и декодирую звук…");refresh();
         // Keep the last successful result until a replacement has succeeded.
         // Cancellation, model failure, or silence must not destroy useful text.
