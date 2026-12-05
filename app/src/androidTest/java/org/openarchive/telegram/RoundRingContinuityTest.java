@@ -76,6 +76,7 @@ public class RoundRingContinuityTest {
     @Test public void actualRoundKeepsPlayerWhenScrollingAndRebuildingChat()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="round_ring_"+UUID.randomUUID().toString().replace("-","");
+        String otherKey=key+"_other";
         File folder=new File(ctx.getCacheDir(),key);assertTrue(folder.mkdirs());
         File clip=new File(folder,"short-round.mp4");
         try(InputStream in=InstrumentationRegistry.getInstrumentation().getContext().getAssets().open("short-round.mp4");OutputStream out=new FileOutputStream(clip)){
@@ -93,7 +94,14 @@ public class RoundRingContinuityTest {
                 for(int i=0;i<100;i++)db.stage(sql,"Synthetic","2026-01-01 12:01","Round scroll marker "+i,null,"");
                 db.publishStaged(sql);
             }finally{db.close();}
-            String entry=new JSONArray().put(new JSONObject().put("key",key).put("name","QA ring chat").put("tree","local:"+folder.getAbsolutePath())).toString();
+            MessageDb otherDb=new MessageDb(ctx,otherKey);
+            try{
+                SQLiteDatabase sql=otherDb.getWritableDatabase();
+                otherDb.stage(sql,"Other","2026-01-02 12:00","FOREIGN_CHAT_MARKER",null,"");
+                otherDb.publishStaged(sql);
+            }finally{otherDb.close();}
+            String entry=new JSONArray().put(new JSONObject().put("key",key).put("name","QA ring chat").put("tree","local:"+folder.getAbsolutePath()))
+                .put(new JSONObject().put("key",otherKey).put("name","QA foreign chat").put("tree","")).toString();
             assertTrue(prefs.edit().putString("archive_registry",entry).putString("active_archive",key).commit());
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 UiObject2 chat=device.wait(Until.findObject(By.text("QA ring chat")),15000);assertNotNull(chat);chat.click();
@@ -221,16 +229,25 @@ public class RoundRingContinuityTest {
                 device.pressBack();
                 assertNotNull(device.wait(Until.findObject(By.text("Мои переписки")),15000));
                 awaitPlayer(scenario,true);
-                UiObject2 original=device.findObject(By.text("QA ring chat"));
-                for(int attempt=0;original==null&&attempt<8;attempt++){
-                    UiObject2 homeScroll=device.wait(Until.findObject(By.clazz("android.widget.ScrollView")),5000);
-                    assertNotNull(homeScroll);Rect b=homeScroll.getVisibleBounds();
-                    device.swipe(b.centerX(),b.bottom-25,b.centerX(),b.top+25,20);
-                    original=device.wait(Until.findObject(By.text("QA ring chat")),1000);
-                }
-                assertNotNull("Originating chat must remain reachable above dock",original);original.click();
-                assertNotNull("Chat click must navigate rather than toggle round",device.wait(Until.findObject(By.text("Медиа — по названию чата")),15000));
-                awaitTransport(scenario,true);
+                UiObject2 other=device.wait(Until.findObject(By.text("QA foreign chat")),5000);
+                assertNotNull(other);other.click();
+                assertNotNull(device.wait(Until.findObject(By.text("FOREIGN_CHAT_MARKER")),15000));
+                awaitPlayer(scenario,true);
+                scenario.onActivity(a1->{try{
+                    assertSame("Opening another chat must not replace the round decoder",sameDecoder[0],field(a1,"player"));
+                    assertEquals(key,field(a1,"roundPlaybackArchive"));
+                    assertEquals(otherKey,field(a1,"activeKey"));
+                }catch(Exception e){throw new AssertionError(e);}});
+                UiObject2 floating=device.wait(Until.findObject(By.descStartsWith("Плавающее видеосообщение")),5000);
+                assertNotNull(floating);floating.click();
+                assertNotNull(device.wait(Until.findObject(By.text("Медиа — по названию чата")),15000));
+                awaitPlayer(scenario,false);
+                scenario.onActivity(a1->{try{
+                    assertSame("Floating round tap must return without recreating decoder",sameDecoder[0],field(a1,"player"));
+                    assertEquals(key,field(a1,"activeKey"));
+                    assertEquals(sourceId[0],field(a1,"lastAppliedJumpId"));
+                    assertEquals(1.5f,sameDecoder[0].getPlaybackParams().getSpeed(),0.01f);
+                }catch(Exception e){throw new AssertionError(e);}});
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED);
                 scenario.onActivity(a1->{try{
                     assertNull("No overlay outside the Activity",field(a1,"floatingPanel"));
@@ -244,7 +261,8 @@ public class RoundRingContinuityTest {
             if(registry==null)edit.remove("archive_registry");else edit.putString("archive_registry",registry);
             if(active==null)edit.remove("active_archive");else edit.putString("active_archive",active);
             edit.remove("read_offset_"+key).remove("read_id_"+key).remove("read_top_"+key);edit.commit();
-            ctx.deleteDatabase("telegram_"+key+".db");clip.delete();folder.delete();
+            edit.remove("read_offset_"+otherKey).remove("read_id_"+otherKey).remove("read_top_"+otherKey).commit();
+            ctx.deleteDatabase("telegram_"+key+".db");ctx.deleteDatabase("telegram_"+otherKey+".db");clip.delete();folder.delete();
         }
     }
 }
