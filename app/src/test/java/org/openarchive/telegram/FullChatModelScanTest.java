@@ -34,6 +34,21 @@ public class FullChatModelScanTest {
         assertTrue(report.unverified);
         assertEquals(1,report.passes);
     }
+    @Test public void sanitizedDiagnosticNotesAreRetainedButNotPromotedAcrossLayouts()throws Exception{
+        for(boolean[] layout:new boolean[][]{{false,false},{true,false},{true,true}}){
+            FullChatModelScan.Report report=new FullChatModelScan.Report();
+            String raw="[#1] Сохранённый факт [#999]";
+            FullChatModelScan.Session s=new FullChatModelScan.Session(report,"Что произошло?",layout[0],true,layout[1],
+                new java.util.concurrent.atomic.AtomicBoolean(),p->raw,(a,b,c)->{});
+            s.add(1,"А","date","сообщение");s.finish();
+            assertTrue(report.unverified);
+            assertTrue(report.blockNotes.get(0).contains("Сохранённый факт"));
+            assertFalse(report.blockNotes.get(0).contains("[#999]"));
+            assertTrue(report.blockNotes.get(0).contains("[неизвестный источник]"));
+            assertFalse(report.expandedNotes.contains("[неизвестный источник]"));
+            assertFalse(report.independentRefs.contains(999L));
+        }
+    }
     @Test public void wideInt4LayoutPreservesExactInputAndBudgets()throws Exception{
         List<String> prompts=new ArrayList<>();
         FullChatModelScan.Report report=new FullChatModelScan.Report();
