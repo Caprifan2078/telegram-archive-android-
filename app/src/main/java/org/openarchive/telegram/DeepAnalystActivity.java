@@ -1151,6 +1151,7 @@ public final class DeepAnalystActivity extends Activity {
                 final boolean lightweight=AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel));
                 final String usedModel=selectedModel==AnalystModelCatalog.CUSTOM?"Своя модель":AnalystModelCatalog.MODELS[selectedModel].label;
                 String response;boolean missingPart=false;
+                final java.util.Set<String> numericWarnings=new java.util.LinkedHashSet<>();
                 final java.util.List<DeepChatContext.Source> sentSources=new java.util.ArrayList<>();
                 final java.util.Set<Long> cited;
                 final boolean unknown;
@@ -1174,6 +1175,7 @@ public final class DeepAnalystActivity extends Activity {
                                 if(DeepChatContext.sentSource(partPrompt,src.id))sentById.putIfAbsent(src.id,src);
                         }
                         boolean grounded=evidence.record(partPrompt,partAnswer);
+                        if(grounded)numericWarnings.addAll(AnalystNumericEvidence.absent(partAnswer,partPrompt));
                         if(!AnalystAnswerRecovery.usable(partAnswer,partPrompt)){grounded=false;evidence.incomplete=true;}
                         if(n>0)joined.append("\n\n");
                         joined.append("Вопрос ").append(n+1).append(": ").append(part.replace("[#","［#")).append("\n")
@@ -1189,6 +1191,7 @@ public final class DeepAnalystActivity extends Activity {
                     java.lang.reflect.Method generate=runtime.getMethod("generate",String.class,String.class,AtomicBoolean.class);
                     response=AnalystAnswerRecovery.answer(prompt,lightweight,taskCancel,
                         input->(String)generate.invoke(null,model.getAbsolutePath(),input,taskCancel));
+                    numericWarnings.addAll(AnalystNumericEvidence.absent(response,prompt));
                     cited=FullChatModelScan.ids(response==null?"":response);
                     unknown=!DeepChatContext.unknownCitations(response==null?"":response,prompt).isEmpty();
                     for(DeepChatContext.Source src:context.sources)
@@ -1201,7 +1204,7 @@ public final class DeepAnalystActivity extends Activity {
                 runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();results.removeAllViews();
                     boolean missingSide=dual!=null&&!dual.citesBoth(answer,prompt);
                     boolean repeated=AnalystAnswerRecovery.repeatedSources(answer);
-                    boolean unsupported=answer.isEmpty()||cited.isEmpty()||unknown||missingSide||incomplete||repeated||
+                    boolean unsupported=answer.isEmpty()||cited.isEmpty()||unknown||missingSide||incomplete||repeated||!numericWarnings.isEmpty()||
                         (parts.size()==1&&!AnalystAnswerRecovery.usable(answer,prompt));
                     results.addView(text(unsupported?"Ответ требует проверки":"Ответ модели · сверены номера цитат",18));revealResults();
                     results.addView(text("Использована модель: "+usedModel,13));
@@ -1210,6 +1213,7 @@ public final class DeepAnalystActivity extends Activity {
                     if(incomplete)results.addView(text("Не все части запроса получили ссылки на источники.",14));
                     if(missingSide)results.addView(text("Нет ссылок на обе переписки. Сравнение не подтверждено.",14));
                     if(unknown)results.addView(text("Ответ содержит неизвестные номера источников.",14));
+                    if(!numericWarnings.isEmpty())results.addView(text("Некоторые числа или даты не найдены в процитированных выдержках. Это могут быть вычисления, иной формат даты или ошибка модели. Сверь с оригиналом.",14));
                     if(!answer.isEmpty()&&cited.isEmpty())results.addView(text("Ответ не ссылается на конкретные сообщения.",14));
                     if(!unsupported)results.addView(text("Номера существуют в выборке; это не проверка смысла или истинности вывода.",13));
                     if(AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel)))results.addView(text("Экспериментальная модель: может ошибаться в авторстве, даже если номер цитаты существует.",14));
