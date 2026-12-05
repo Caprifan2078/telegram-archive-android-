@@ -32,7 +32,14 @@ public class MediaUpgradeRegressionTest {
         MessageDb migrated=new MessageDb(context,suffix);
         try{
             SQLiteDatabase active=migrated.getWritableDatabase();
-            assertEquals(14,active.getVersion());
+            assertEquals(16,active.getVersion());
+            assertEquals(MessageMark.NONE,migrated.messageMark(1));
+            assertFalse(migrated.isMessageCollapsed(1));
+            assertTrue(migrated.setMessageMark(1,MessageMark.RED));
+            assertTrue(migrated.setMessageCollapsed(1,true));
+            assertEquals(MessageMark.RED,migrated.messageMark(1));
+            assertTrue(migrated.isMessageCollapsed(1));
+            assertTrue(migrated.setMessageCollapsed(1,false));
             try(Cursor c=active.rawQuery("SELECT kind FROM attachments ORDER BY id",null)){
                 assertTrue(c.moveToFirst());assertEquals("gif",c.getString(0));
                 assertTrue(c.moveToNext());assertEquals("voice",c.getString(0));
