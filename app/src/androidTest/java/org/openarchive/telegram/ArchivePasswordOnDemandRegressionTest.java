@@ -111,6 +111,25 @@ public final class ArchivePasswordOnDemandRegressionTest {
                 encrypted.setEncryptFiles(true);encrypted.setEncryptionMethod(EncryptionMethod.AES);
                 encrypted.setAesKeyStrength(AesKeyStrength.KEY_STRENGTH_256);archive.addFile(html,encrypted);
             }
+            // The original streaming path is still used for nonseekable files.
+            // Run it directly on identical bytes to measure wasted extraction before the prompt.
+            File baseline=root(key());
+            assertTrue(baseline.mkdirs());
+            try{
+                java.lang.reflect.Method stream=ArchiveFileImport.class.getDeclaredMethod("extractZipStreaming",
+                    Context.class,Uri.class,File.class,char[].class,ArchiveFileImport.Budget.class,ArchiveFileImport.Progress.class);
+                stream.setAccessible(true);
+                long before=android.os.SystemClock.elapsedRealtime();
+                try{
+                    stream.invoke(null,ctx,Uri.fromFile(file),baseline,null,new ArchiveFileImport.Budget(0,0,baseline),(ArchiveFileImport.Progress)p->{});
+                    fail("Original streaming decoder must request password");
+                }catch(java.lang.reflect.InvocationTargetException expected){
+                    assertTrue(ArchiveFileImport.isPasswordFailure(expected.getCause()));
+                }
+                long inflated=new File(baseline,"media/leading.bin").length();
+                assertEquals(plain.length(),inflated);
+                android.util.Log.i("ZipImportQA","baseline_prompt_ms="+(android.os.SystemClock.elapsedRealtime()-before)+" inflated_bytes="+inflated);
+            }finally{ArchiveFileImport.deleteTree(baseline);}
             long start=android.os.SystemClock.elapsedRealtime();
             java.util.List<String> progress=new java.util.ArrayList<>();
             try{ArchiveFileImport.extract(ctx,Uri.fromFile(file),"zip",attempted,null,progress::add);fail("Password expected");}

@@ -38,6 +38,7 @@ class TelegramImporter {
         Media(String p,String k){path=p;kind=k;}
     }
     static int importFiles(ContentResolver resolver,DocumentFolder folder,MessageDb helper,Progress progress) throws Exception {
+        long started=android.os.SystemClock.elapsedRealtime();
         List<DocumentFolder.Entry> parts=folder.htmlParts();
         if(parts.isEmpty())throw new IllegalArgumentException("Не найдены messages.html. Выбери папку с распакованным экспортом.");
         SQLiteDatabase d=helper.getWritableDatabase();helper.clearStage(d);
@@ -100,8 +101,11 @@ class TelegramImporter {
         }
         if(saved==0)throw new IllegalStateException("Нет импортированных сообщений. Прежняя база сохранена.");
         if(failures>0)throw new IllegalStateException("Не удалось прочитать "+failures+" HTML-частей. Прошлая база сохранена — проверь файлы.");
+        long stagedAt=android.os.SystemClock.elapsedRealtime();
         progress.post("Создаю поисковый индекс и каталог медиа…");
         helper.publishStaged(d);
+        android.util.Log.i("ImportPerf","html_parts="+parts.size()+" messages="+saved+" attachments="+mediaCount+
+            " parse_stage_ms="+(stagedAt-started)+" publish_index_ms="+(android.os.SystemClock.elapsedRealtime()-stagedAt));
         progress.post("Готово: "+saved+" сообщений · "+mediaCount+" вложений"+(failures>0?" · файлов с ошибками: "+failures:""));
         return saved;
     }

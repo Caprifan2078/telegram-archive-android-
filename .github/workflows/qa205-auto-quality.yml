@@ -1,11 +1,11 @@
-name: QA209 bidirectional history and import regressions
+name: QA210 background import FIFO and physical bug replay
 on:
   push:
-    branches: [qa/qa209-bidirectional-history-20261205]
+    branches: [qa/qa210-import-queue-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa209-${{ github.ref }}
+  group: qa210-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   host:
@@ -56,7 +56,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Actual encrypted archive and import regressions
+      - name: Actual queued archive imports, password and reading regressions
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -67,14 +67,21 @@ jobs:
           disk-size: 8192M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: bash .github/scripts/integrated-viewer-audit.sh import && bash .github/scripts/integrated-viewer-audit.sh reading
+          script: |
+            set +e
+            bash .github/scripts/integrated-viewer-audit.sh fresh_import_queue
+            rc=$?
+            adb logcat -d -s ImportQueueQA:I ZipImportQA:I ImportPerf:I '*:S' | tee "$RUNNER_TEMP/qa210-import-timings.txt"
+            test "$rc" = 0 || exit "$rc"
+            bash .github/scripts/integrated-viewer-audit.sh reading
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa209-history-import-results
+          name: qa210-queue-reading-results
           retention-days: 7
           path: |
             app/build/test-results/
             app/build/outputs/androidTest-results/
             app/build/reports/androidTests/
             app/build/ui-audit/
+            ${{ runner.temp }}/qa210-import-timings.txt

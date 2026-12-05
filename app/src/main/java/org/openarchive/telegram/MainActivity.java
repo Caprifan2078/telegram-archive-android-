@@ -139,6 +139,20 @@ public class MainActivity extends Activity {
     private static final String[] MEDIA_KEYS={"visual","image","video","favorite","round","voice","audio","file","gif","sticker","all"};
     private static final String[] MEDIA_LABELS={"Фото+видео","Фото","Видео","Избранное","Кружки","Голосовые","Музыка","Файлы","GIF","Стикеры","Все файлы"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    // Fresh imports own private staging databases. Reading an existing chat
+    // must not wait behind extraction, or inherit its global reimport lock.
+    private final ExecutorService freshImportWorker=Executors.newSingleThreadExecutor();
+    private final java.util.ArrayDeque<Uri> freshImportQueue=new java.util.ArrayDeque<>();
+    private FreshImport freshImport;
+    private volatile boolean freshImportDestroyed;
+    private String freshImportProgress="";
+    private boolean freshBatchAutoOpen;
+    private static final class FreshImport {
+        final Uri source;final int startToken;final boolean fromHome;
+        String label="",extension="";
+        FreshImport(Uri source,int token,boolean fromHome){this.source=source;startToken=token;this.fromHome=fromHome;}
+    }
+
     private final ExecutorService pdfWorker=Executors.newSingleThreadExecutor();
     private boolean pdfExporting;
     private android.app.ProgressDialog pdfProgressDialog;
@@ -3041,6 +3055,7 @@ public class MainActivity extends Activity {
         importProgressPanel.setVisibility(View.GONE);
         LinearLayout.LayoutParams progressSize=p(-1,46);progressSize.bottomMargin=px(6);
         base.addView(importProgressPanel,progressSize);
+        if(freshImport!=null)renderFreshImportProgress();
         playerStrip=row();playerStrip.setVisibility(View.GONE);
         playerStrip.setGravity(Gravity.CENTER_VERTICAL);
         playerStrip.setPadding(px(9),px(2),px(4),px(2));playerStrip.setBackground(shape(PANEL,13));
@@ -3454,10 +3469,12 @@ public class MainActivity extends Activity {
     private void chooseCompressedArchive(){
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("*/*");intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivityForResult(intent,57);
     }
     private void chooseExistingFolder(){
+        if(freshImport!=null){toast("Сначала заверши очередь новых архивов");return;}
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(i,PICK_FOLDER);
@@ -3657,38 +3674,14 @@ public class MainActivity extends Activity {
             String name=displayDocumentName(selected);
             showReadOnlyPreview(selected,name);return;
         }
-        if(request==57&&result==RESULT_OK&&data!=null&&data.getData()!=null){
-            Uri source=data.getData();String name="Выбранный файл";
-            try(android.database.Cursor c=getContentResolver().query(source,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
-                if(c!=null&&c.moveToFirst())name=c.getString(0);
-            }catch(Exception ignored){}
-            String low=name==null?"":name.toLowerCase(Locale.ROOT);
-            final String displayName=name;
-            if(low.endsWith(".html")||low.endsWith(".htm")){
-                new FontDialog.Builder(this).setTitle("Импорт HTML Telegram")
-                    .setMessage("Сообщения откроются как обычная переписка. Для медиа выбери полный экспорт Telegram.")
-                    .setNegativeButton("Отмена",null)
-                    .setPositiveButton("Импортировать",(d,w)->importSingleHtml(source,displayName)).show();
-                return;
+        if(request==57&&result==RESULT_OK&&data!=null){
+            java.util.LinkedHashSet<Uri> selected=new java.util.LinkedHashSet<>();
+            if(data.getData()!=null)selected.add(data.getData());
+            android.content.ClipData clips=data.getClipData();
+            if(clips!=null)for(int i=0;i<clips.getItemCount();i++){
+                Uri uri=clips.getItemAt(i).getUri();if(uri!=null)selected.add(uri);
             }
-            // Android file managers may call a 7z archive .zip (or omit extension).
-            // Read only the magic bytes off the UI thread, then import without
-            // ever showing a password prompt for unencrypted archives.
-            beginImportProgress("Проверяю выбранный архив…");
-            worker.execute(()->{
-                try{
-                    String format=ArchiveFileImport.detectFormat(this,source,displayName);
-                    runOnUiThread(()->importCompressed(source,format,displayName,null));
-                }catch(Exception error){
-                    runOnUiThread(()->{
-                        endImportProgress();
-                        new FontDialog.Builder(this)
-                        .setTitle("Этот файл не является поддерживаемым архивом")
-                        .setMessage(error.getMessage()==null?"Выбери ZIP, 7z или RAR":error.getMessage())
-                        .setPositiveButton("Закрыть",null).show();
-                    });
-                }
-            });
+            enqueueFreshImports(selected);
             return;
         }
         if(request!=PICK_FOLDER||result!=RESULT_OK||data==null||data.getData()==null)return;
@@ -3704,8 +3697,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Импортировать",(d,w)->importArchive()).setNegativeButton("Отмена",null).show();
         }).setNegativeButton("Отмена",null).show();
     }
-    /** Index a standalone Telegram HTML without replacing another chat or inventing media. */
-    /** Only actual extraction/import stages; no fabricated percent completed. */
+    /** Progress for legacy in-place reimport only. */
     private void beginImportProgress(String message){
         if(importProgressPanel!=null)importProgressPanel.setVisibility(View.VISIBLE);
         updateImportProgress(message);
@@ -3721,67 +3713,101 @@ public class MainActivity extends Activity {
         if(importProgressPanel!=null)importProgressPanel.setVisibility(View.GONE);
     }
     private void discardUnpublishedImport(String key){
-        // Only this operation\u0027s generated private directory/database, never the source URI.
         ArchiveFileImport.deleteTree(new java.io.File(new java.io.File(getFilesDir(),"telegram_imports"),key));
         deleteDatabase("telegram_"+key+".db");
     }
-    private void importSingleHtml(Uri source,String label){
-        if(importing||restoringBackup)return;
-        importing=true;
-        if(folderButton!=null)folderButton.setEnabled(false);
-        beginImportProgress("Читаю HTML и создаю переписку…");
-        final String key=UUID.randomUUID().toString().replace("-","");
-        final java.io.File root=new java.io.File(new java.io.File(getFilesDir(),"telegram_imports"),key);
-        worker.execute(()->{
-            try{
-                if(!root.isDirectory()&&!root.mkdirs())throw new IOException("Не удалось создать папку");
-                java.io.File html=new java.io.File(root,"messages.html");
-                try(InputStream input=getContentResolver().openInputStream(source);
-                    OutputStream output=new java.io.FileOutputStream(html)){
-                    if(input==null)throw new IOException("Не удалось прочитать HTML");
-                    byte[] buffer=new byte[65536];int count;long totalBytes=0;
-                    while((count=input.read(buffer))!=-1){
-                        totalBytes+=count;
-                        if(totalBytes>1024L*1024*1024)throw new IOException("HTML больше 1 ГБ; импортируй исходную папку");
-                        output.write(buffer,0,count);
-                    }
-                    if(totalBytes==0)throw new IOException("HTML-файл пуст");
-                }
-                MessageDb fresh=new MessageDb(this,key);
-                try{
-                    TelegramImporter.importFiles(getContentResolver(),
-                        new DocumentFolder(getContentResolver(),root),fresh,
-                        this::postImportProgress);
-                    if(fresh.totalMessages()==0)throw new IOException("Не найдены сообщения Telegram в HTML");
-                }finally{fresh.close();}
-                runOnUiThread(()->{
-                    if(isFinishing()||isDestroyed()){discardUnpublishedImport(key);return;}
-                    importing=false;
-                    endImportProgress();
-                    if(folderButton!=null)folderButton.setEnabled(true);
-                    try{
-                        JSONObject entry=new JSONObject();
-                        entry.put("key",key);entry.put("name",label);entry.put("tree","local:"+root.getAbsolutePath());
-                        archives.put(entry);activateArchive(key);
-                        status.setText("Переписка открыта · медиа из одиночного HTML недоступны");
-                    }catch(Exception error){toast("Не удалось зарегистрировать чат: "+error.getMessage());}
-                });
-            }catch(Exception|OutOfMemoryError error){
-                discardUnpublishedImport(key);
-                runOnUiThread(()->{
-                    importing=false;
-                    endImportProgress();
-                    if(folderButton!=null)folderButton.setEnabled(true);
-                    status.setText("Импорт HTML не завершён");
-                    new FontDialog.Builder(this).setTitle("HTML не импортирован")
-                        .setMessage(error instanceof OutOfMemoryError?"Не хватает памяти для импорта. Попробуй меньший экспорт.":error.getMessage()).setPositiveButton("Закрыть",null).show();
-                });
-            }
+    private void enqueueFreshImports(java.util.Collection<Uri> sources){
+        if(importing||restoringBackup){toast("Сначала заверши обновление или восстановление архива");return;}
+        int added=0;
+        for(Uri source:sources){
+            if(source==null||freshImportQueue.contains(source)||(freshImport!=null&&source.equals(freshImport.source)))continue;
+            if(freshImportQueue.size()>=32){toast("Очередь заполнена: до 32 ожидающих файлов");break;}
+            freshImportQueue.addLast(source);added++;
+        }
+        if(added==0)return;
+        freshBatchAutoOpen=freshImport==null&&freshImportQueue.size()==1;
+        if(freshImport!=null)renderFreshImportProgress();else startNextFreshImport();
+    }
+    private void renderFreshImportProgress(){
+        if(importProgressPanel==null||importProgressText==null)return;
+        if(freshImport==null){if(!importing)endImportProgress();return;}
+        importProgressPanel.setVisibility(View.VISIBLE);
+        int waiting=freshImportQueue.size();
+        String label=freshImport.label.isEmpty()?"Архив":freshImport.label;
+        importProgressText.setText(label+" · "+freshImportProgress+(waiting>0?" · В очереди: "+waiting:""));
+    }
+    private void freshProgress(FreshImport job,String message){
+        runOnUiThread(()->{
+            if(freshImport==job&&!freshImportDestroyed&&!isFinishing()){freshImportProgress=message;renderFreshImportProgress();}
         });
+    }
+    private void startNextFreshImport(){
+        if(freshImport!=null||freshImportDestroyed||isFinishing())return;
+        Uri uri=freshImportQueue.pollFirst();
+        if(uri==null){endImportProgress();return;}
+        FreshImport job=new FreshImport(uri,loadToken,home);
+        freshImport=job;freshImportProgress="Проверяю файл…";renderFreshImportProgress();
+        freshImportWorker.execute(()->{
+            try{
+                String name=null;
+                try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+                    if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);
+                }catch(Exception ignored){}
+                if(name==null&&"file".equals(uri.getScheme()))name=uri.getLastPathSegment();
+                if(name==null||name.trim().isEmpty())name="Выбранный файл";
+                String lower=name.toLowerCase(Locale.ROOT);
+                final String label=clip(name.replaceAll("[\\p{Cc}\\p{Cf}]"," "),120);
+                final String extension=lower.endsWith(".html")||lower.endsWith(".htm")?"html":ArchiveFileImport.detectFormat(this,uri,label);
+                runOnUiThread(()->{
+                    if(freshImport!=job||freshImportDestroyed||isFinishing())return;
+                    job.label=label;job.extension=extension;
+                    if("html".equals(extension)){
+                        AlertDialog dialog=new FontDialog.Builder(this).setTitle("Импорт HTML Telegram")
+                            .setMessage("Сообщения откроются как обычная переписка. Для медиа выбери полный экспорт Telegram.")
+                            .setNegativeButton("Отмена",null)
+                            .setPositiveButton("Импортировать",null).create();
+                        final boolean[] started={false};
+                        dialog.setOnShowListener(d->{
+                            FontDialog.decorate(dialog);
+                            dialog.getButton(-1).setOnClickListener(v->{started[0]=true;dialog.dismiss();importCompressed(uri,extension,label,null);});
+                        });
+                        dialog.setOnDismissListener(d->{if(!started[0])finishFreshImport(job);});
+                        dialog.show();
+                    }else importCompressed(uri,extension,label,null);
+                });
+            }catch(Exception error){runOnUiThread(()->{
+                if(freshImport!=job||freshImportDestroyed||isFinishing())return;
+                toast("Не удалось открыть выбранный архив");finishFreshImport(job);
+            });}
+        });
+    }
+    private void finishFreshImport(FreshImport job){
+        if(freshImport!=job)return;
+        freshImport=null;freshImportProgress="";
+        if(!freshImportDestroyed&&!isFinishing())startNextFreshImport();
+    }
+    private java.io.File extractSingleHtml(Uri source,String key)throws IOException{
+        java.io.File root=new java.io.File(new java.io.File(getFilesDir(),"telegram_imports"),key);
+        if(!root.mkdirs())throw new IOException("Не удалось создать папку");
+        try(InputStream input=getContentResolver().openInputStream(source);
+            OutputStream output=new java.io.FileOutputStream(new java.io.File(root,"messages.html"))){
+            if(input==null)throw new IOException("Не удалось прочитать HTML");
+            byte[] buffer=new byte[65536];int count;long bytes=0;
+            while((count=input.read(buffer))!=-1){
+                bytes+=count;if(bytes>1024L*1024*1024)throw new IOException("HTML больше 1 ГБ");
+                output.write(buffer,0,count);
+            }
+            if(bytes==0)throw new IOException("HTML-файл пуст");
+        }
+        return root;
     }
 
     /** Only invoked AFTER the extractor confirms that a password is required. */
     private void confirmArchiveImport(Uri source,String ext,String displayName){
+        final FreshImport job=freshImport;
+        if(job==null||!job.source.equals(source)||freshImportDestroyed)return;
+        freshImportProgress="Ожидает пароль";renderFreshImportProgress();
+        final boolean[] submitted={false};
         EditText archivePassword=new EditText(this);
         archivePassword.setSingleLine(true);
         archivePassword.setSaveEnabled(false);
@@ -3810,12 +3836,12 @@ public class MainActivity extends Activity {
                 if(archivePassword.length()==0){archivePassword.setError("Введи пароль");return;}
                 char[] password=new char[archivePassword.length()];
                 archivePassword.getText().getChars(0,archivePassword.length(),password,0);
-                archivePassword.getText().clear();
+                archivePassword.getText().clear();submitted[0]=true;
                 passwordDialog.dismiss();
                 importCompressed(source,ext,displayName,password);
             });});
         archivePasswordDialog=passwordDialog;
-        passwordDialog.setOnDismissListener(d->{archivePassword.getText().clear();if(archivePasswordDialog==passwordDialog)archivePasswordDialog=null;});
+        passwordDialog.setOnDismissListener(d->{archivePassword.getText().clear();if(archivePasswordDialog==passwordDialog)archivePasswordDialog=null;if(!submitted[0])finishFreshImport(job);});
         if(passwordDialog.getWindow()!=null)
             passwordDialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         passwordDialog.show();
@@ -3823,79 +3849,85 @@ public class MainActivity extends Activity {
             passwordDialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
     }
     private void importCompressed(Uri source,String extension,String label,char[] password){
-        if(importing||restoringBackup){if(password!=null)java.util.Arrays.fill(password,'\0');return;}
-        importing=true;folderButton.setEnabled(false);
-        beginImportProgress("Распаковываю «"+label+"»…");
+        final FreshImport job=freshImport;
+        if(job==null||!job.source.equals(source)||freshImportDestroyed){
+            if(password!=null)java.util.Arrays.fill(password,(char)0);return;
+        }
+        freshImportProgress="html".equals(extension)?"Читаю HTML…":"Распаковываю…";
+        renderFreshImportProgress();
         String key=UUID.randomUUID().toString().replace("-","");
-        worker.execute(()->{
+        freshImportWorker.execute(()->{
             boolean extracted=false;
             try{
-                java.io.File root=ArchiveFileImport.extract(this,source,extension,key,password,
-                    this::postImportProgress);
+                if(freshImportDestroyed)throw new IOException("Импорт отменён");
+                long started=android.os.SystemClock.elapsedRealtime();
+                java.io.File root="html".equals(extension)?extractSingleHtml(source,key):
+                    ArchiveFileImport.extract(this,source,extension,key,password,p->freshProgress(job,p));
                 extracted=true;
-                postImportProgress("Архив распакован. Читаю сообщения Telegram…");
+                long extractedAt=android.os.SystemClock.elapsedRealtime();
+                freshProgress(job,"Архив распакован. Читаю сообщения Telegram…");
+                if(freshImportDestroyed)throw new IOException("Импорт отменён");
                 MessageDb fresh=new MessageDb(this,key);
                 try{
                     TelegramImporter.importFiles(getContentResolver(),
-                        new DocumentFolder(getContentResolver(),root),fresh,this::postImportProgress);
-                    if(fresh.totalMessages()==0)
-                        throw new IOException("В архиве не найдены сообщения Telegram.");
+                        new DocumentFolder(getContentResolver(),root),fresh,p->freshProgress(job,p));
+                    if(fresh.totalMessages()==0)throw new IOException("В архиве не найдены сообщения Telegram.");
                 }finally{fresh.close();}
+                android.util.Log.i("ImportPerf","format="+extension+" extract_ms="+(extractedAt-started)+" index_ms="+(android.os.SystemClock.elapsedRealtime()-extractedAt));
+                if(freshImportDestroyed){discardUnpublishedImport(key);return;}
                 runOnUiThread(()->{
-                    if(isFinishing()||isDestroyed()){discardUnpublishedImport(key);return;}
-                    importing=false;endImportProgress();folderButton.setEnabled(true);
+                    if(freshImportDestroyed||isFinishing()||isDestroyed()||freshImport!=job){
+                        freshImportWorkerCleanup(key);return;
+                    }
                     try{
                         JSONObject o=new JSONObject();o.put("key",key);o.put("name",label);
-                        o.put("tree","local:"+root.getAbsolutePath());archives.put(o);
-                        activateArchive(key);status.setText("Импорт завершён");
-                    }catch(Exception error){toast("Ошибка регистрации чата: "+error.getMessage());}
+                        o.put("tree","local:"+root.getAbsolutePath());archives.put(o);saveRegistry();
+                        // A single import initiated on the unchanged home screen
+                        // may open as before; never hijack an ongoing conversation.
+                        boolean open=freshBatchAutoOpen&&job.fromHome&&home&&job.startToken==loadToken&&freshImportQueue.isEmpty();
+                        if(open)activateArchive(key);
+                        else if(home&&"chat".equals(screen))renderHome();
+                        toast("Импорт завершён: "+label);
+                    }catch(Exception failure){toast("Ошибка регистрации чата");}
+                    finishFreshImport(job);
                 });
             }catch(Exception|OutOfMemoryError error){
-                // A failed password or corrupt archive must not publish partially indexed
-                // messages or leave a failed import hidden in app-private storage.
                 discardUnpublishedImport(key);
-                String message=error instanceof OutOfMemoryError?"Не хватает памяти для импорта. Попробуй меньший экспорт.":error.getMessage()==null?"Файл не удалось распаковать":error.getMessage();
+                String message=error instanceof OutOfMemoryError?"Не хватает памяти для импорта":error.getMessage()==null?"Файл не удалось распаковать":error.getMessage();
                 boolean missing=password==null||password.length==0;
-                // An entered wrong 7z key can surface as a generic CRC/decode
-                // failure. Allow another password without guessing corruption.
-                String lowerMessage=message.toLowerCase(Locale.ROOT);
-                boolean unsupported=lowerMessage.contains("unsupported")||
-                    lowerMessage.contains("not supported")||
-                    lowerMessage.contains("не поддерж");
-                // Unsupported compression and malformed files are not proof of
-                // an incorrect password. Still let users enter one manually.
+                String lower=message.toLowerCase(Locale.ROOT);
+                boolean unsupported=lower.contains("unsupported")||lower.contains("not supported")||lower.contains("не поддерж");
                 final boolean contentMissing=error instanceof ArchiveFileImport.ExportNotFound;
                 final boolean decoded=extracted||contentMissing;
                 boolean auth=!decoded&&!unsupported&&((error instanceof Exception&&ArchiveFileImport.isPasswordFailure((Exception)error))
-                    ||(!missing&&"7z".equalsIgnoreCase(extension)&&
-                        (lowerMessage.contains("crc")||lowerMessage.contains("checksum"))));
+                    ||(!missing&&"7z".equalsIgnoreCase(extension)&&(lower.contains("crc")||lower.contains("checksum"))));
                 runOnUiThread(()->{
-                    if(isFinishing()||isDestroyed())return;
-                    importing=false;endImportProgress();folderButton.setEnabled(true);
-                    status.setVisibility(View.VISIBLE);
-                    status.setText("Импорт не завершён");
-                    if(auth){
-                        // Show a password entry only after the extractor has seen
-                        // an encrypted entry/header, or rejected an entered key.
-                        if(missing){confirmArchiveImport(source,extension,label);return;}
-                        new FontDialog.Builder(this).setTitle("Пароль не подошёл")
-                            .setMessage("Архив не открылся с этим паролем. Проверь раскладку, регистр и символы. Исходный файл не изменён.")
-                            .setNegativeButton("Закрыть",null)
-                            .setPositiveButton("Другой пароль",(d,w)->confirmArchiveImport(source,extension,label)).show();
-                        return;
-                    }
+                    if(freshImportDestroyed||isFinishing()||isDestroyed()||freshImport!=job)return;
+                    if(auth&&missing){confirmArchiveImport(source,extension,label);return;}
+                    freshImportProgress=auth?"Пароль не подошёл":"Не удалось импортировать";
+                    renderFreshImportProgress();
+                    final boolean[] retry={false};
                     AlertDialog.Builder failure=new FontDialog.Builder(this)
-                        .setTitle(decoded?"Архив распакован, но переписка не прочитана":"Не удалось распаковать архив")
-                        .setMessage("Формат: "+extension.toUpperCase(Locale.ROOT)+"\nЭтап: "+(contentMissing?"поиск HTML переписки":decoded?"индексация HTML":"распаковка")+"\n"+message+"\nИсходный файл не изменён.")
-                        .setNegativeButton("Закрыть",null)
-                        .setNeutralButton("Повторить",(d,w)->importCompressed(source,extension,label,null));
-                    if(!decoded)failure.setPositiveButton(missing?"Ввести пароль":"Другой пароль",(d,w)->confirmArchiveImport(source,extension,label));
-                    failure.show();
+                        .setTitle(auth?"Пароль не подошёл":decoded?"Переписка не прочитана":"Не удалось распаковать архив")
+                        .setMessage("Формат: "+extension.toUpperCase(Locale.ROOT)+"\n"+message+"\nИсходный файл не изменён.")
+                        .setNegativeButton("Пропустить",null);
+                    if(!decoded&&!"html".equals(extension))
+                        failure.setPositiveButton(auth?"Другой пароль":"Ввести пароль",(d,w)->{retry[0]=true;confirmArchiveImport(source,extension,label);});
+                    if(!auth)failure.setNeutralButton("Повторить",(d,w)->{retry[0]=true;importCompressed(source,extension,label,null);});
+                    AlertDialog dialog=failure.create();
+                    dialog.setOnDismissListener(d->{if(!retry[0])finishFreshImport(job);});
+                    dialog.show();
                 });
-            }finally{if(password!=null)java.util.Arrays.fill(password,'\0');}
+            }finally{if(password!=null)java.util.Arrays.fill(password,(char)0);}
         });
     }
+    private void freshImportWorkerCleanup(String key){
+        // Activity may already have shut down its executor; cleanup remains off UI.
+        try{freshImportWorker.execute(()->discardUnpublishedImport(key));}
+        catch(java.util.concurrent.RejectedExecutionException closed){new Thread(()->discardUnpublishedImport(key),"archive-import-cleanup").start();}
+    }
     private void importArchive(){
+        if(freshImport!=null){toast("Сначала заверши очередь новых архивов");return;}
         if(folder==null||importing||restoringBackup||db==null)return;closeFloatingRound();stopPlayback();importing=true;folderButton.setEnabled(false);
         beginImportProgress("Индексирую локальную переписку…");
         list.removeAllViews();DocumentFolder current=folder;final MessageDb source=db;
@@ -8805,8 +8837,9 @@ public class MainActivity extends Activity {
         }catch(Exception error){status.setText("Не удалось прочитать архив: "+error.getMessage());}
     }
     private void backupAction(Uri uri,boolean restore){
-        if(restoringBackup||importing){
+        if(restoringBackup||importing||freshImport!=null){
             clearBackupPassword();
+            toast("Сначала заверши импорт архивов");
             return;
         }
         final char[] password=backupPassword;
@@ -8995,6 +9028,7 @@ public class MainActivity extends Activity {
         }
     }
     @Override protected void onDestroy(){
+        freshImportDestroyed=true;freshImportQueue.clear();freshImportWorker.shutdown();
         ++loadToken;discardObsoletePreviews();
         batchCancelled.set(true);
         clearBackupPassword();

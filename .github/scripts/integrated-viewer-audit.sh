@@ -6,6 +6,7 @@ if [[ -n "$shard" && "$suite" != integrated_release ]]; then
   echo "Sharding only supports integrated_release" >&2; exit 2
 fi
 case "$suite" in
+  fresh_import_queue) classes=(FreshImportQueueRegressionTest QaStandaloneHtmlImportRegressionTest ArchivePasswordUiRegressionTest ArchivePasswordOnDemandRegressionTest LargeHtmlImportRegressionTest) ;;
   import) classes=(DrawerAesZipRegressionTest IndependentAesZipRegressionTest EncryptedTelegramImportRegressionTest ArchivePasswordOnDemandRegressionTest ArchivePasswordUiRegressionTest ArchiveReadOnlySafPipeRegressionTest SevenZTelegramImportRegressionTest RarCompatibilityRegressionTest ArchiveEndToEndRegressionTest) ;;
   menu_tour) classes=(UiMenuTourRegressionTest) ;;
   visual_audit) classes=(QaVisualAuditScreenshotsTest) ;;
