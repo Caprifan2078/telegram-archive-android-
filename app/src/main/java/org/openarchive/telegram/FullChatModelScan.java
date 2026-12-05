@@ -309,7 +309,7 @@ final class FullChatModelScan {
         }
         return new long[]{rows,chars};
     }
-    private static long streamBody(SQLiteDatabase db,long id,long size,ScanBodyStream.Text sink)throws Exception{
+    static long streamBody(SQLiteDatabase db,long id,long size,ScanBodyStream.Text sink)throws Exception{
         return ScanBodyStream.read(size,(offset,count)->{
             try(Cursor c=db.rawQuery("SELECT substr(CAST(body AS BLOB),?,?) FROM messages WHERE id=?",
                     new String[]{Long.toString(offset+1),Integer.toString(count),Long.toString(id)})){
