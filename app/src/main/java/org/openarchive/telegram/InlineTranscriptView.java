@@ -84,10 +84,11 @@ final class InlineTranscriptView extends LinearLayout {
     }
     private void chooseSource(int token){
         SharedPreferences prefs=host.getSharedPreferences("speech_settings",Context.MODE_PRIVATE);
-        String preferred=prefs.getString("model","base");
-        final String model="gigaam".equals(preferred)?"gigaam":"tiny".equals(preferred)?"tiny":"base";
-        final String language=!"gigaam".equals(model)&&"auto".equals(prefs.getString("language","ru"))?"auto":"ru";
-        SpeechModelFiles.Spec spec=SpeechModelFiles.byKey(model);
+        String preferred=prefs.getString("model",null);
+        String requested=SpeechLanguagePolicy.normalize(prefs.getString("language","ru"));
+        SpeechModelFiles.Spec spec=SpeechModelFiles.initialSelection(host,preferred,requested);
+        final String model=spec.key;
+        final String language=SpeechLanguagePolicy.effective(model,requested);
         if(SpeechModelFiles.present(host.getNoBackupFilesDir(),spec)){resolve(token,model,language,false);return;}
         busy=false;render();
         new FontDialog.Builder(host).setTitle("Скачать "+spec.label+"?")
