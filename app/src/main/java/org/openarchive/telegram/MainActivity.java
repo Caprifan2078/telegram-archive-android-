@@ -7857,7 +7857,12 @@ public class MainActivity extends Activity {
             // selector. Only explicit pinned controls should select another pin.
             runOnUiThread(()->{
                 if(request!=chatJumpRequest||!requestedArchive.equals(activeKey)||db!=requestedDb||isFinishing()||requestedToken!=loadToken||!requestedScreen.equals(screen))return;
-                if(at<0){toast("Сообщение не найдено");if("chat".equals(screen)&&list.getChildCount()==0){returnScreen=source;showPage();}return;}
+                if(at<0){
+                    if(roundSourceAllowed()&&requestedArchive.equals(roundPlaybackArchive)&&playingAttachment.messageId==id){
+                        closeFloatingRound();stopPlayback();
+                    }
+                    toast("Сообщение не найдено");if("chat".equals(screen)&&list.getChildCount()==0){returnScreen=source;showPage();}return;
+                }
                 home=false;autoLoaded=PAGE;
                 if(resultScroll>=0)searchReturnScroll=resultScroll;
                 if(analysisScroll>=0)analyticsReturnScroll=analysisScroll;
@@ -9011,9 +9016,12 @@ public class MainActivity extends Activity {
         startRoundPlayback(attachment,target,poster,overlay,resumeMs,true);
     }
     private void startRoundPlayback(MessageDb.Attachment attachment,FrameLayout target,ImageView poster,TextView overlay,int resumeMs,boolean resumePlaying){
-        startInlineRound(attachment.path,target,poster,overlay,resumeMs,resumePlaying);
+        startRoundPlayback(attachment,target,poster,overlay,resumeMs,resumePlaying,activeKey);
+    }
+    private void startRoundPlayback(MessageDb.Attachment attachment,FrameLayout target,ImageView poster,TextView overlay,int resumeMs,boolean resumePlaying,String origin){
+        startInlineRound(attachment.path,target,poster,overlay,resumeMs,resumePlaying,origin);
         playingAttachment=attachment;
-        roundPlaybackArchive=activeKey;
+        roundPlaybackArchive=origin;
         inlineHolder=target;
         if(playerStrip!=null){
             playerStrip.setVisibility(View.VISIBLE);
@@ -9470,12 +9478,18 @@ public class MainActivity extends Activity {
         showFloatingRound(a,resume,true);
     }
     private void showFloatingRound(MessageDb.Attachment a,int resume,boolean playing){
+        showFloatingRound(a,resume,playing,activeKey);
+    }
+    private void showFloatingRound(MessageDb.Attachment a,int resume,boolean playing,String origin){
         closeFloatingRound();
-        FrameLayout round=buildFloatingRound(a);
+        FrameLayout round=buildFloatingRound(a,origin);
         RoundControls controls=(RoundControls)round.getTag();
-        startRoundPlayback(a,round,controls.preview,controls.overlay,resume,playing);
+        startRoundPlayback(a,round,controls.preview,controls.overlay,resume,playing,origin);
     }
     private FrameLayout buildFloatingRound(MessageDb.Attachment a){
+        return buildFloatingRound(a,activeKey);
+    }
+    private FrameLayout buildFloatingRound(MessageDb.Attachment a,String origin){
         final FrameLayout panel=new FrameLayout(this);floatingPanel=panel;
         int widthDp=Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
         final int diameter=ChatControlSizing.floatingRound(widthDp,false);
@@ -9489,7 +9503,9 @@ public class MainActivity extends Activity {
         round.setClipToOutline(true);
         panel.addView(round,new FrameLayout.LayoutParams(-1,-1));
         ImageView preview=new ImageView(this);preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        round.addView(preview,new FrameLayout.LayoutParams(-1,-1));loadThumbnail(a.path,"round",preview);
+        round.addView(preview,new FrameLayout.LayoutParams(-1,-1));
+        // Never show a thumbnail from a different conversation with the same relative path.
+        if(origin.equals(activeKey))loadThumbnail(a.path,"round",preview);
         TextView play=text("▶",38,FG);play.setGravity(Gravity.CENTER);
         round.addView(play,new FrameLayout.LayoutParams(-1,-1));
         RoundControls controls=new RoundControls();controls.sourceAttachmentId=a.id;controls.preview=preview;controls.overlay=play;
@@ -9532,10 +9548,12 @@ public class MainActivity extends Activity {
         saveReadingProgress();
         // No overlay or decoder outside the app. Retain the in-memory session.
         suspendedRound=null;
-        if(playingAttachment!=null&&"round".equals(playingAttachment.kind)&&activeKey.equals(roundPlaybackArchive)){
-            suspendedRound=playingAttachment;suspendedRoundArchive=activeKey;
-            suspendedRoundPosition=0;suspendedRoundPlaying=roundPlayRequested;
-            try{if(player!=null&&roundDecoderPrepared){suspendedRoundPosition=Math.max(0,player.getCurrentPosition());suspendedRoundPlaying=player.isPlaying();}}catch(IllegalStateException ignored){}
+        if(roundSourceAllowed()){
+            suspendedRound=playingAttachment;suspendedRoundArchive=roundPlaybackArchive;
+            suspendedRoundPosition=Math.max(0,roundPendingResumeMs);suspendedRoundPlaying=roundPlayRequested;
+            try{if(player!=null&&roundDecoderPrepared&&roundPendingResumeMs<0){
+                suspendedRoundPosition=Math.max(0,player.getCurrentPosition());suspendedRoundPlaying=player.isPlaying();
+            }}catch(IllegalStateException ignored){}
         }
         closeFloatingRound();
         stopPlayback();
@@ -9545,10 +9563,11 @@ public class MainActivity extends Activity {
         super.onResume();
         if(suspendedRound==null)return;
         MessageDb.Attachment round=suspendedRound;suspendedRound=null;
-        if(activeKey.equals(suspendedRoundArchive)&&"chat".equals(screen)&&!isFinishing()){
-            showFloatingRound(round,suspendedRoundPosition,suspendedRoundPlaying);
+        if(roundArchiveAllowed(suspendedRoundArchive)&&"chat".equals(screen)&&!isFinishing()){
+            showFloatingRound(round,suspendedRoundPosition,suspendedRoundPlaying,suspendedRoundArchive);
             autoFloating=true;
         }
+        suspendedRoundArchive="";
     }
     @Override protected void onDestroy(){
         resetFloatingChatDate();cancelChatJumpMotion();clearNearbyFocus();
