@@ -136,11 +136,11 @@ final class ArchiveFileImport {
                 priorEntries+=budget.count;
                 progress.update("Распаковка завершена. Ищу HTML переписки…");
                 try{
-                    File selected=findChatRoot(stage,0);
+                    File selected=findChatRoot(stage,progress);
                     progress.update("Распаковано записей: "+priorEntries+"; найден экспорт Telegram");
                     return selected;
                 }catch(ExportNotFound notFound){
-                    File inner=soleArchive(ctx,stage);
+                    File inner=soleArchive(ctx,stage,progress);
                     if(inner==null){
                         if(budget.sevenZDeclared>=0)
                             throw new ExportNotFound(notFound.getMessage()+"\n7z: записей в заголовке "+budget.sevenZDeclared+
@@ -171,14 +171,16 @@ final class ArchiveFileImport {
     }
     /** Automatic unwrap only for an unambiguous single-file archive wrapper.
      * A normal export or a directory with other files is never silently replaced. */
-    private static File soleArchive(Context ctx,File root)throws IOException{
+    private static File soleArchive(Context ctx,File root,Progress progress)throws IOException{
         ArrayDeque<File> pending=new ArrayDeque<>();
         pending.add(root);
         File single=null;
         while(!pending.isEmpty()){
+            progress.checkpoint();
             File[] children=pending.removeLast().listFiles();
             if(children==null)throw new IOException("Не удалось прочитать распакованную папку");
             for(File f:children){
+                progress.checkpoint();
                 if(f.isDirectory())pending.add(f);
                 else if(f.isFile()){
                     if(isWrapperMetadata(f))continue;
@@ -501,7 +503,7 @@ final class ArchiveFileImport {
                     if(seekable){
                         budget.sevenZReadMode="прямое";
                         readSevenZ(input.getChannel(),root,password,budget,progress);
-                        if(budget.sevenZHtmlCandidates!=0||!"content".equalsIgnoreCase(uri.getScheme())||soleArchive(ctx,root)!=null)
+                        if(budget.sevenZHtmlCandidates!=0||!"content".equalsIgnoreCase(uri.getScheme())||soleArchive(ctx,root,progress)!=null)
                             return;
                         // Only after full successful decoding with no HTML at all,
                         // retry a content URI once through its stream interface.
@@ -650,16 +652,18 @@ final class ArchiveFileImport {
             }
         }finally{compressed.delete();}
     }
-    private static File findChatRoot(File folder,int depth)throws IOException{
+    private static File findChatRoot(File folder,Progress progress)throws IOException{
         Set<File> canonical=new LinkedHashSet<>();
         List<File> otherHtml=new ArrayList<>();
         ArrayDeque<File> pending=new ArrayDeque<>();
         pending.add(folder);
         int files=0,html=0,nested=0;
         while(!pending.isEmpty()){
+            progress.checkpoint();
             File[] items=pending.removeLast().listFiles();
             if(items==null)throw new ExportNotFound("Не удалось прочитать распакованную папку.");
             for(File f:items){
+                progress.checkpoint();
                 if(f.isDirectory()){pending.add(f);continue;}
                 if(!f.isFile())continue;
                 files++;
@@ -677,6 +681,7 @@ final class ArchiveFileImport {
         if(otherHtml.size()<html)throw new ExportNotFound("Слишком много HTML без стандартных имён для безопасного автоматического выбора: "+html+". Выбери нужный HTML вручную.");
         File selected=null;
         for(File f:otherHtml){
+            progress.checkpoint();
             try(InputStream in=new BufferedInputStream(new FileInputStream(f))){
                 if(!TelegramExportHtml.recognized(in))continue;
             }
