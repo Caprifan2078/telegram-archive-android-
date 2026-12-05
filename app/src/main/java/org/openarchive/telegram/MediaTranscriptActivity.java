@@ -204,8 +204,9 @@ public final class MediaTranscriptActivity extends Activity {
                     }
                     ActivityManager am=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
                     ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
-                    if(am!=null){am.getMemoryInfo(info);long minimum=selected==SpeechModelFiles.GIGA?1100L:selected==SpeechModelFiles.BASE?750L:500L;
-                        if(info.lowMemory||info.availMem<minimum*1024*1024)throw new IOException("Недостаточно свободной памяти; закрой другие приложения или выбери Tiny");}
+                    if(am!=null){am.getMemoryInfo(info);
+                        if(!SpeechModelFiles.hasEnoughMemory(selected,info.availMem,info.lowMemory))
+                            throw new IOException("Недостаточно свободной памяти; закрой другие приложения или выбери Tiny");}
                     output=(String)Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class)
                         .invoke(null,this,source,selected.key,selectedLanguage,cancel,progress);
                 }
