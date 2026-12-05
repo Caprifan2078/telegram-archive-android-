@@ -276,7 +276,7 @@ public final class DeepAnalystActivity extends Activity {
         automaticChoice=AnalystAutoModel.chooseForFull(archiveChars,autoExperimental,deviceFit(),getNoBackupFilesDir());
         if(automaticChoice!=AnalystAutoModel.NONE)setSelectedModel(automaticChoice);
     }
-    private boolean autoUnavailable(){return autoModel&&archiveChars>=0&&automaticChoice==AnalystAutoModel.NONE;}
+    private boolean autoUnavailable(){return autoModel&&(archiveChars<0||automaticChoice==AnalystAutoModel.NONE);}
     private void showModelPicker(){showModelPicker(0);}
     private void showModelPicker(int mode){
         if(busy)return;
@@ -288,11 +288,11 @@ public final class DeepAnalystActivity extends Activity {
         choices.addView(text((archiveChars<0?"Объём архива рассчитывается":"В переписке "+AnalystTextScope.number(archiveChars)+" знаков")+"\n"+fit.summary(),13));
         choices.addView(text("Подбор зависит от размера чата и свободной памяти. Большие чаты читаются по частям.",12));
         if(archiveChars>=0)choices.addView(text("Для этого объёма: "+AnalystAutoModel.label(AnalystAutoModel.sizeCandidate(archiveChars)),14));
-        Button safeAuto=button((autoModel&&!autoExperimental?"✓ ":"")+"Автоподбор · точность");choices.addView(safeAuto);
+        Button safeAuto=button((autoModel&&!autoExperimental?"✓ ":"")+"Автоподбор · проверенные модели");choices.addView(safeAuto);
         safeAuto.setOnClickListener(v->{picker.dismiss();setAutomatic(false);});
         Button sizeAuto=button((autoModel&&autoExperimental?"✓ ":"")+"Автоподбор · по размеру чата");choices.addView(sizeAuto);
         sizeAuto.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Лёгкие модели для небольших чатов?")
-            .setMessage("До 10 000 знаков — Qwen3 0.6B INT4, до 100 000 — Qwen3 1.7B (экспериментальная), крупнее — Gemma 4 E2B. Обе Qwen могут ошибаться в смысле и авторстве. Для сложного анализа приоритет у Gemma. Если памяти недостаточно, останется точный поиск без ИИ.")
+            .setMessage("До 10 000 знаков — Qwen3 0.6B INT4, до 100 000 — Qwen3 1.7B (экспериментальная), крупнее — Gemma 4 E2B. Обе Qwen могут ошибаться в смысле и авторстве. Все эти модели экспериментальные: строгая проверка точности не пройдена. Если памяти недостаточно, останется поиск без ИИ.")
             .setNegativeButton("Отмена",null).setPositiveButton("Включить",(d,n)->{picker.dismiss();setAutomatic(true);}).show());
         String[] filters={"Основные модели","Подходят по памяти","Экспериментальные","Все модели","Резервные"};
         Button filter=button("Показать: "+filters[mode]+"  ▾");choices.addView(filter);
@@ -322,7 +322,7 @@ public final class DeepAnalystActivity extends Activity {
         picker.show();
     }
     private String customGroup(int i){
-        if(i==10)return "Основная · глубокий анализ";
+        if(i==10)return "Gemma · экспериментальная";
         if(i==1)return "Средняя · экспериментальная";
         if(i==8)return "Лёгкая · экспериментальная";
         if(i==2)return "Альтернатива Gemma · экспериментальная";
@@ -351,7 +351,7 @@ public final class DeepAnalystActivity extends Activity {
         status.setText(!runtime?"Доступен поиск без ИИ":present?"Модель готова к проверке":"Можно искать без ИИ или скачать модель");
         modelState.setText(!runtime?"Поиск без ИИ":selectedModel==AnalystModelCatalog.CUSTOM?"Выбери файл":AnalystTextScope.size(AnalystModelCatalog.MODELS[selectedModel].size)+(present?" · Скачана":" · Не скачана")+"\n"+AnalystTextScope.label(selectedModel,archiveChars));
         modelSelector.setText((autoModel?"Авто · ":"")+(autoUnavailable()?"Поиск без ИИ":selectedModel==AnalystModelCatalog.CUSTOM?"Своя модель":AnalystModelCatalog.MODELS[selectedModel].label)+"  ›");
-        if(autoState!=null)autoState.setText(!autoModel?"Ручной выбор":archiveChars<0?"Подбираю модель…":autoUnavailable()?"Нет подходящей модели по памяти. Поиск остаётся доступным.":AnalystAutoModel.range(selectedModel)+(autoExperimental?" · автоподбор по размеру":" · приоритет точности"));
+        if(autoState!=null)autoState.setText(!autoModel?"Ручной выбор":archiveChars<0?"Подбираю модель…":autoUnavailable()?(autoExperimental?"Нет подходящей модели по памяти. Поиск остаётся доступным.":"Нет модели с подтверждённой точностью. Доступен поиск без ИИ."):AnalystAutoModel.range(selectedModel)+(autoExperimental?" · автоподбор по размеру":" · приоритет точности"));
         modelSelector.setEnabled(!busy);install.setEnabled(runtime&&!busy&&selectedModel==AnalystModelCatalog.CUSTOM);remove.setEnabled(model.exists()&&!busy);updateAsk();
         install.setVisibility(selectedModel==AnalystModelCatalog.CUSTOM?android.view.View.VISIBLE:android.view.View.GONE);
         download.setVisibility(!autoUnavailable()&&selectedModel<AnalystModelCatalog.CUSTOM&&!present?android.view.View.VISIBLE:android.view.View.GONE);
@@ -1213,7 +1213,7 @@ public final class DeepAnalystActivity extends Activity {
                     if(!answer.isEmpty()&&cited.isEmpty())results.addView(text("Ответ не ссылается на конкретные сообщения.",14));
                     if(!unsupported)results.addView(text("Номера существуют в выборке; это не проверка смысла или истинности вывода.",13));
                     if(AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel)))results.addView(text("Экспериментальная модель: может ошибаться в авторстве, даже если номер цитаты существует.",14));
-                    if(AnalystModelCatalog.shortContext(selectedModel))results.addView(text("Быстрый режим: до 4 цитат; для подробного анализа выберите Gemma, если хватает памяти. Ответы Qwen могут ошибаться в определении автора.",13));
+                    if(AnalystModelCatalog.shortContext(selectedModel))results.addView(text("Быстрый режим: до 4 цитат. Все модели экспериментальные; проверь смысл ответа по оригиналам.",13));
                     if(!answer.isEmpty()){
                         TextView responseText=text(DeepChatContext.clip(answer,16000),15);
                         responseText.setTextIsSelectable(true);results.addView(responseText);
