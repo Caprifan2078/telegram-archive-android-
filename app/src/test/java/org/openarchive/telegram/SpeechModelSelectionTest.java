@@ -2,6 +2,27 @@ package org.openarchive.telegram;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public final class SpeechModelSelectionTest {
+    @Test public void installedModelMustFitCurrentMemoryBeforeItIsSelected(){
+        long mb=1024L*1024L;
+        assertSame(SpeechModelFiles.BASE,SpeechModelFiles.initialSelection(null,"ru",true,true,true,800L*mb));
+        assertSame(SpeechModelFiles.TINY,SpeechModelFiles.initialSelection(null,"ru",true,true,true,600L*mb));
+        assertSame(SpeechModelFiles.TINY,SpeechModelFiles.initialSelection(null,"ru",false,true,false,600L*mb));
+        assertSame(SpeechModelFiles.BASE,SpeechModelFiles.initialSelection(null,"en",true,true,true,800L*mb));
+        assertSame(SpeechModelFiles.TINY,SpeechModelFiles.initialSelection(null,"en",true,true,true,600L*mb));
+    }
+    @Test public void freshDefaultFitsMemoryAndLanguage(){
+        long mb=1024L*1024L;
+        assertSame(SpeechModelFiles.GIGA,SpeechModelFiles.initialSelection(null,"ru",false,false,false,1200L*mb));
+        assertSame(SpeechModelFiles.BASE,SpeechModelFiles.initialSelection(null,"ru",false,false,false,800L*mb));
+        assertSame(SpeechModelFiles.TINY,SpeechModelFiles.initialSelection(null,"ru",false,false,false,600L*mb));
+        assertSame(SpeechModelFiles.BASE,SpeechModelFiles.initialSelection(null,"en",false,false,false,1200L*mb));
+        assertSame(SpeechModelFiles.TINY,SpeechModelFiles.initialSelection(null,"en",false,false,false,600L*mb));
+    }
+    @Test public void explicitChoiceRemainsExplicitEvenWhenMemoryIsLow(){
+        long mb=1024L*1024L;
+        assertSame(SpeechModelFiles.GIGA,SpeechModelFiles.initialSelection("gigaam","en",true,true,true,300L*mb));
+        assertSame(SpeechModelFiles.BASE,SpeechModelFiles.initialSelection("base","ru",true,true,true,300L*mb));
+    }
     @Test public void existingChoiceAlwaysWins(){
         for(String lang:new String[]{"ru","auto"})
             for(String key:new String[]{"tiny","base","gigaam"})
