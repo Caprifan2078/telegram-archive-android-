@@ -1,11 +1,11 @@
-name: QA199 preserve independent block evidence
+name: QA201 large archive streaming and block retention
 on:
   push:
-    branches: [qa/qa199-preserve-block-evidence-20261205]
+    branches: [qa/qa201-stream-large-body-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa199-${{ github.ref }}
+  group: qa201-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   host:
@@ -23,6 +23,10 @@ jobs:
           java-version: '21'
       - name: Reproduce loss on parent then verify actual production session
         run: python3 qa/host_tests/check_block_notes.py
+      - name: Unicode stream boundaries and short reads
+        run: |
+          javac -encoding UTF-8 -d /tmp/stream-check app/src/main/java/org/openarchive/telegram/ScanBodyStream.java qa/host_tests/ScanBodyStreamHostCheck.java
+          java -cp /tmp/stream-check org.openarchive.telegram.ScanBodyStreamHostCheck
   android:
     needs: host
     if: github.event.repository.private == false
@@ -60,18 +64,18 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 420
           script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.FullChatModelScanIntegrationTest
-      - name: Confirm all five instrumentation cases ran
+      - name: Confirm all six instrumentation cases ran
         run: |
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           cases=[c for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml") for c in ET.parse(p).getroot().iter("testcase") if c.get("classname")=="org.openarchive.telegram.FullChatModelScanIntegrationTest"]
-          assert len(cases)==5, len(cases)
+          assert len(cases)==6, len(cases)
           assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa199-block-scan-results
+          name: qa201-stream-scan-results
           retention-days: 7
           path: |
             app/build/test-results/
