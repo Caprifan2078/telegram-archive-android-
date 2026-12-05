@@ -39,6 +39,14 @@ final class SpeechModelFiles {
         new long[]{240000000L,6000000L,4000000L,1000000L});
     /** Existing explicit selections and downloaded models take priority over a new default.
      * GigaAM led the 12-clip Russian pilot, not a universal accuracy guarantee. */
+    static Spec initialSelection(android.content.Context context,String preferred,String language){
+        android.app.ActivityManager manager=(android.app.ActivityManager)context.getSystemService(android.content.Context.ACTIVITY_SERVICE);
+        android.app.ActivityManager.MemoryInfo memory=new android.app.ActivityManager.MemoryInfo();
+        if(manager!=null)manager.getMemoryInfo(memory);
+        File root=context.getNoBackupFilesDir();
+        return initialSelection(preferred,language,present(root,GIGA),present(root,BASE),present(root,TINY),
+            manager!=null&&!memory.lowMemory&&memory.availMem>=1100L*1024*1024);
+    }
     static Spec initialSelection(String preferred,String language,boolean gigaPresent,boolean basePresent,
             boolean tinyPresent,boolean enoughMemory){
         if("gigaam".equals(preferred)||"base".equals(preferred)||"tiny".equals(preferred))return byKey(preferred);
