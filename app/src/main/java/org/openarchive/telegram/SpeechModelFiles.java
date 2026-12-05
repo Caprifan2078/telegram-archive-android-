@@ -37,6 +37,16 @@ final class SpeechModelFiles {
             "38fc7475443ea2a26f63211ca350f73ac50fff824ab7a3876ee2bd610c53bbc4",
             "602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c",null},
         new long[]{240000000L,6000000L,4000000L,1000000L});
+    /** Existing explicit selections and downloaded models take priority over a new default.
+     * GigaAM led the 12-clip Russian pilot, not a universal accuracy guarantee. */
+    static Spec initialSelection(String preferred,String language,boolean gigaPresent,boolean basePresent,
+            boolean tinyPresent,boolean enoughMemory){
+        if("gigaam".equals(preferred)||"base".equals(preferred)||"tiny".equals(preferred))return byKey(preferred);
+        if("ru".equals(language)&&gigaPresent)return GIGA;
+        if(basePresent)return BASE;
+        if(tinyPresent)return TINY;
+        return "ru".equals(language)&&enoughMemory?GIGA:BASE;
+    }
     static Spec byKey(String key){
         if("gigaam".equals(key))return GIGA;
         if("tiny".equals(key))return TINY;
