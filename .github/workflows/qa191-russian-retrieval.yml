@@ -42,6 +42,8 @@ jobs:
           grep -Fx 'Focused spelling regression: 13/18' "$old/result.txt"
           javac -encoding UTF-8 -d "$new" "$src"/AnalystRanker.java "$src"/AnalystRankFocus.java "$testfile"
           java -cp "$new" org.openarchive.telegram.AnalystFocusSpellingHostCheck
+      - name: Verify block note and sanitized diagnostic regressions
+        run: python3 qa/host_tests/check_block_notes.py
       - name: Verify compact excerpt regression
         run: |
           javac -encoding UTF-8 -d /tmp/excerpt-check app/src/main/java/org/openarchive/telegram/AnalystRanker.java app/src/main/java/org/openarchive/telegram/AnalystCompactExcerpt.java qa/host_tests/AnalystCompactExcerptHostCheck.java
