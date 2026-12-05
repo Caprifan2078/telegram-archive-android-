@@ -56,7 +56,9 @@ final class DeepChatContext {
                 int[] used=new int[BehaviorScan.LABELS.length];
                 for(BehaviorScan.Example e:report.evidence)if(used[e.category]++<2&&picked.size()<8)picked.put(e.source.id,e.source);
             }
+            boolean hasFts=!cancelled.get()&&hasFtsIndex(db);
             String method=behavior?"Полный проход по формулировкам + ограниченные цитаты":"Совпадения слов и локальных синонимов: ранние и поздние сообщения";
+            if(!hasFts&&!cancelled.get())method="Резервный буквальный поиск (индекс FTS отсутствует)"+(behavior?" + анализ формулировок":"");
             // Relationship templates often use abstract wording absent in actual messages.
             // Reserve a few candidate passages from curated topic cues, then search the question.
             int cueBefore=picked.size();
@@ -68,14 +70,18 @@ final class DeepChatContext {
                     if(cancelled.get()||picked.size()>=Math.min(10,cueBefore+4))break;
                     int before=picked.size();
                     try{
+                        if(!hasFts){missing.add(cue);continue;}
                         OfflineSynonymSearch.Plan plan=OfflineSynonymSearch.make(cue,false,false);
                         collect(db,plan.fts,1,picked,cancelled,false);
                         if(picked.size()<Math.min(10,cueBefore+4))collect(db,plan.fts,1,picked,cancelled,true);
                     }catch(IllegalArgumentException ignored){}
                     if(picked.size()==before)missing.add(cue);
                 }
-                if(picked.size()<Math.min(10,cueBefore+4)&&!missing.isEmpty()&&!cancelled.get())
+                if(picked.size()<Math.min(10,cueBefore+4)&&!missing.isEmpty()&&!cancelled.get()){
+                    int before=picked.size();
                     literalExtremes(db,missing,picked,Math.min(10,cueBefore+4),cancelled);
+                    if(picked.size()>before)method+=" + буквальный поиск тематических признаков";
+                }
             }
             if(picked.size()>cueBefore)method+=" + тематические признаки (не доказательство)";
             // First prefer the intersection, then backfill individual terms. Never treat
@@ -83,12 +89,12 @@ final class DeepChatContext {
             List<OfflineSynonymSearch.Plan> plans=OfflineSynonymSearch.analystPlans(question);
             // New ranked candidates reserve only six of the existing direct-hit slots.
             // Keep chronological and reply evidence; ranking is not proof of meaning.
-            List<Long> ranked=behavior||!useRanking?Collections.emptyList():collectRanked(db,question,picked,cancelled,total);
+            List<Long> ranked=behavior||!useRanking||!hasFts?Collections.emptyList():collectRanked(db,question,picked,cancelled,total);
             if(!ranked.isEmpty())method+=" + ограниченное ранжирование BM25";
             List<Long> middle=new ArrayList<>();
             boolean firstPlan=true;
             for(OfflineSynonymSearch.Plan plan:plans){
-                if(cancelled.get()||picked.size()>=MAX_DIRECT_HITS)break;
+                if(!hasFts||cancelled.get()||picked.size()>=MAX_DIRECT_HITS)break;
                 // Keep early and late matches, but reserve a bounded slice of
                 // the direct-hit budget for matches inside a long archive.
                 boolean distributed=firstPlan&&total>=64;
@@ -113,7 +119,22 @@ final class DeepChatContext {
             // Some Android FTS versions differ in handling expanded expressions.
             // Recover literal topic hits before resolving reply edges, rather than
             // immediately falling back to unrelated first/last messages.
-            if(picked.isEmpty()&&!cancelled.get()){
+            if(!hasFts&&!cancelled.get()){
+                // Topic cues may already occupy slots. Search actual question
+                // terms independently rather than treating those cues as enough.
+                LinkedHashSet<String> literalTerms=new LinkedHashSet<>();
+                for(OfflineSynonymSearch.Plan plan:plans)
+                    for(String term:plan.terms)
+                        if(term.length()>=3&&literalTerms.size()<8)literalTerms.add(term);
+                literalExtremes(db,new ArrayList<>(literalTerms),picked,MAX_DIRECT_HITS,cancelled);
+                LinkedHashSet<String> alternate=new LinkedHashSet<>();
+                for(OfflineSynonymSearch.Plan plan:plans)
+                    for(String term:plan.searchTerms)
+                        if(term.length()>=4&&!literalTerms.contains(term)&&alternate.size()<8)alternate.add(term);
+                if(picked.size()<MAX_DIRECT_HITS&&!cancelled.get())
+                    literalExtremes(db,new ArrayList<>(alternate),picked,MAX_DIRECT_HITS,cancelled);
+            }
+            if(hasFts&&picked.isEmpty()&&!cancelled.get()){
                 LinkedHashSet<String> terms=new LinkedHashSet<>();
                 for(OfflineSynonymSearch.Plan plan:plans)terms.addAll(plan.terms);
                 // FTS4 implementations can differ on parenthesized OR queries.
@@ -219,6 +240,9 @@ final class DeepChatContext {
             for(long id:linked)if(!priority.contains(id))priority.add(id);
             return new DeepChatContext(sources,total,facts.toString(),method,priority,!direct.isEmpty()||temporal&&!sources.isEmpty());
         }
+    }
+    private static boolean hasFtsIndex(SQLiteDatabase db){
+        try(Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages_fts' LIMIT 1",null)){return c.moveToFirst();}
     }
     // One scan for several rare cues, then indexed primary-key lookups.
     private static void literalExtremes(SQLiteDatabase db,List<String> terms,Map<Long,Source> picked,int cap,AtomicBoolean cancel){
