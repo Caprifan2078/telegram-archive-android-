@@ -18,6 +18,14 @@ public final class SpeechModelSelectionTest {
         assertSame(SpeechModelFiles.BASE,SpeechModelFiles.initialSelection(null,"en",false,false,false,1200L*mb));
         assertSame(SpeechModelFiles.TINY,SpeechModelFiles.initialSelection(null,"en",false,false,false,600L*mb));
     }
+    @Test public void memoryThresholdsAreInclusiveAndDoNotOverselect(){
+        long mb=1024L*1024L;
+        assertSame(SpeechModelFiles.TINY,SpeechModelFiles.initialSelection(null,"ru",true,true,true,500L*mb));
+        assertSame(SpeechModelFiles.TINY,SpeechModelFiles.initialSelection(null,"ru",true,true,true,749L*mb));
+        assertSame(SpeechModelFiles.BASE,SpeechModelFiles.initialSelection(null,"ru",true,true,true,750L*mb));
+        assertSame(SpeechModelFiles.BASE,SpeechModelFiles.initialSelection(null,"ru",true,true,true,1099L*mb));
+        assertSame(SpeechModelFiles.GIGA,SpeechModelFiles.initialSelection(null,"ru",true,true,true,1100L*mb));
+    }
     @Test public void explicitChoiceRemainsExplicitEvenWhenMemoryIsLow(){
         long mb=1024L*1024L;
         assertSame(SpeechModelFiles.GIGA,SpeechModelFiles.initialSelection("gigaam","en",true,true,true,300L*mb));
