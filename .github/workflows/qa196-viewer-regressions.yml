@@ -43,7 +43,7 @@ jobs:
           bash .github/scripts/generate-speech-fixtures.sh
       - name: Assemble and verify APK
         run: |
-          bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true
+          bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
           apk=app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
           python3 .github/scripts/check_local_ai_abis.py "$apk" --speech
@@ -71,6 +71,7 @@ jobs:
           name: qa197-${{ matrix.suite }}
           retention-days: 7
           path: |
+            app/build/test-results/
             app/build/outputs/androidTest-results/
             app/build/reports/androidTests/
             app/build/ui-audit/
