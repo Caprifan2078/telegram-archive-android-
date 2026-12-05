@@ -389,6 +389,22 @@ final class DeepChatContext {
     }
     private static void collect(SQLiteDatabase db,String match,int limit,Map<Long,Source> rows,AtomicBoolean cancel,boolean recent){
         try(Cursor c=db.rawQuery("SELECT m.id,m.author,m.date_text,substr(m.body,1,321) FROM messages_fts JOIN messages m ON m.id=messages_fts.docid WHERE messages_fts MATCH ? ORDER BY m.id "+(recent?"DESC":"ASC")+" LIMIT "+limit,new String[]{match})){add(c,rows,cancel);}
+        catch(android.database.sqlite.SQLiteException problem){
+            // A missing/incompatible FTS index must not prevent the existing
+            // bounded literal fallback. Never suppress corrupt DB or disk errors.
+            if(!recoverableFts(problem))throw problem;
+        }
+    }
+    private static boolean recoverableFts(android.database.sqlite.SQLiteException problem){
+        if(problem.getClass()!=android.database.sqlite.SQLiteException.class)return false;
+        String message=problem.getMessage();
+        if(message==null)return false;
+        String lower=message.toLowerCase(Locale.ROOT);
+        return lower.contains("no such table: messages_fts")
+            ||lower.contains("malformed match expression")
+            ||lower.contains("fts4: syntax error")
+            ||lower.contains("fts3: syntax error")
+            ||lower.contains("unable to use function match");
     }
     private static void add(Cursor c,Map<Long,Source> rows,AtomicBoolean cancel){
         while(!cancel.get()&&rows.size()<MAX_SOURCES&&c.moveToNext()){
@@ -526,9 +542,15 @@ final class DeepChatContext {
             if(preferred>0)ranked.add(0,ranked.remove(preferred));
         }
         int count=Math.min(4,ranked.size());
+        boolean dates=AnalystPromptDates.requested(question);
         for(int i=0;i<count;i++){
             Source row=ranked.get(i);
-            out.append("[#").append(row.id).append("] ").append(data(row.author,32)).append(" | ").append(data(excerpts.select(row.body,140),140)).append("\n");
+            String date=dates?AnalystPromptDates.header(row.date):"";
+            // Reserve date space from the same per-source budget. Keep original
+            // author and ID fields, and choose a relevant contiguous excerpt.
+            int budget=140-date.length();
+            out.append("[#").append(row.id).append("] ").append(data(row.author,32)).append(" | ")
+                .append(date).append(data(excerpts.select(row.body,budget),budget)).append("\n");
         }
         return out.append("Вопрос: ").append(data(AnalystFollowup.compactQuestion(question),180)).append("\nИтог:").toString();
     }
