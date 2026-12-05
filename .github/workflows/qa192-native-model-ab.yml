@@ -1,15 +1,52 @@
-name: QA198 native recheck of numeric evidence
+name: QA200 answer cue and native model recheck
 on:
   push:
-    branches: [qa/qa198-numeric-evidence-20261205]
+    branches: [qa/qa200-model-completion-cue-20261205]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: qa198-native-${{ github.ref }}
+  group: qa200-native-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  host:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Reproduce overwritten completion cues and verify corrected adapters
+        run: |
+          set -euo pipefail
+          src=app/src/main/java/org/openarchive/telegram
+          old="$RUNNER_TEMP/qa200-old"
+          new="$RUNNER_TEMP/qa200-new"
+          mkdir -p "$old" "$new"
+          for name in GemmaCitationContract AnalystShortPrompt AnalystChatTemplate; do
+            git show 588e0682db9d6de5ab8106171baa301d927ab7d3:"$src/$name.java" > "$old/$name.java"
+          done
+          testfile=qa/host_tests/AnalystPromptTailHostCheck.java
+          javac -encoding UTF-8 -d "$old" "$old"/*.java "$testfile"
+          set +e
+          java -cp "$old" org.openarchive.telegram.AnalystPromptTailHostCheck > "$old/result.txt" 2>&1
+          rc=$?
+          set -e
+          cat "$old/result.txt"
+          test "$rc" = 1
+          grep -Fx 'Completion cue regression: 0/15' "$old/result.txt"
+          javac -encoding UTF-8 -d "$new" "$src"/AnalystPromptTail.java "$src"/GemmaCitationContract.java "$src"/AnalystShortPrompt.java "$src"/AnalystChatTemplate.java "$testfile"
+          java -cp "$new" org.openarchive.telegram.AnalystPromptTailHostCheck
+      - name: Require independent block retention regression
+        run: python3 qa/host_tests/check_block_notes.py
   native_model:
+    needs: host
     if: github.event.repository.private == false && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Novel / ${{ matrix.model }}
     strategy:
@@ -77,7 +114,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: war-and-peace-native-model-qa198-${{ matrix.model }}
+          name: war-and-peace-native-model-qa200-${{ matrix.model }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
