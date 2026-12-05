@@ -117,7 +117,7 @@ public final class MediaTranscriptActivity extends Activity {
             startActivityForResult(intent,119);
         });
         download.setOnClickListener(v->confirmDownload(false));
-        recognize.setOnClickListener(v->{if(SpeechModelFiles.present(getNoBackupFilesDir(),spec))runTask(false,true);else confirmDownload(true);});
+        recognize.setOnClickListener(v->requestRecognition());
         refresh();
         if(TranscriptStore.valid(transcriptKey)){
             busy=true;refresh();
@@ -164,13 +164,27 @@ public final class MediaTranscriptActivity extends Activity {
         for(Button b:new Button[]{copy,save,analyst,edit})b.setEnabled(ready);
         save.setText(saved?"Сохранено":"В заметки");save.setEnabled(ready&&!saved);
     }
-    private void confirmDownload(boolean thenRecognize){
+    private void requestRecognition(){
+        if(busy||closed)return;
+        if(manuallyEdited){
+            final TranscriptStore.Entry approved=new TranscriptStore.Entry(transcript,resultModel,resultLanguage,true);
+            new FontDialog.Builder(this).setTitle("Заменить исправленный текст?")
+                .setMessage("Новая автоматическая расшифровка заменит ручные исправления только при успешном распознавании. Можно отменить и сохранить текущий текст.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Распознать заново",(d,n)->beginRecognition(approved)).show();
+        }else beginRecognition(null);
+    }
+    private void beginRecognition(TranscriptStore.Entry approved){
+        if(busy||closed)return;
+        if(SpeechModelFiles.present(getNoBackupFilesDir(),spec))runTask(false,true,approved);else confirmDownload(true,approved);
+    }
+    private void confirmDownload(boolean thenRecognize){confirmDownload(thenRecognize,null);}
+    private void confirmDownload(boolean thenRecognize,TranscriptStore.Entry approved){
         if(busy)return;
         new FontDialog.Builder(this).setTitle("Скачать "+spec.label+"?")
             .setMessage("Будут скачаны только публичные файлы модели с проверкой SHA-256. Лучше использовать Wi-Fi. Звуковая запись никуда не отправляется.")
-            .setNegativeButton("Отмена",null).setPositiveButton("Скачать",(d,n)->runTask(true,thenRecognize)).show();
+            .setNegativeButton("Отмена",null).setPositiveButton("Скачать",(d,n)->runTask(true,thenRecognize,approved)).show();
     }
-    private void runTask(boolean install,boolean transcribe){
+    private void runTask(boolean install,boolean transcribe,TranscriptStore.Entry approved){
         if(busy||closed||!runtimeAvailable()||(transcribe&&source==null))return;
         if(!ENGINE_BUSY.compareAndSet(false,true)){status.setText("Предыдущая операция ещё завершается.");return;}
         final SpeechModelFiles.Spec selected=spec;final String selectedLanguage=selected==SpeechModelFiles.GIGA?"ru":language;
@@ -198,7 +212,8 @@ public final class MediaTranscriptActivity extends Activity {
                 SpeechModelFiles.cancelled(cancel);
                 if(transcribe&&output!=null&&!output.trim().isEmpty()&&TranscriptStore.valid(transcriptKey)){
                     try(TranscriptStore store=new TranscriptStore(this)){
-                        store.put(transcriptKey,new TranscriptStore.Entry(output.trim(),selected.key,selectedLanguage,false));
+                        if(!store.putAutomatic(transcriptKey,new TranscriptStore.Entry(output.trim(),selected.key,selectedLanguage,false),approved))
+                            throw new IOException("Ручные исправления изменились. Открой расшифровку заново; сохранённый текст не заменён.");
                     }
                 }
             }catch(Exception|LinkageError|OutOfMemoryError problem){
