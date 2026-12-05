@@ -68,6 +68,23 @@ public final class MessageAnnotationAuditTest {
                 click(By.text(chat));
                 assertNotNull(device.wait(Until.findObject(By.text(body)),15000));
                 MessageDb.Item m=new MessageDb.Item();m.id=id;m.body=body;m.author="QA author";m.date="2026-01-01 10:00:00";
+                // Simulate an archive transition while a period-selection dialog is open.
+                scenario.onActivity(a->invoke(a,"selectPeriodBoundary",new Class<?>[]{MessageDb.Item.class,boolean.class},m,true));
+                scenario.onActivity(a->{
+                    try{
+                        java.lang.reflect.Field field=MainActivity.class.getDeclaredField("activeKey");
+                        field.setAccessible(true);field.set(a,key+"_other");
+                    }catch(Exception e){throw new AssertionError(e);}
+                });
+                click(By.text(java.util.regex.Pattern.compile("Отметить",java.util.regex.Pattern.CASE_INSENSITIVE|java.util.regex.Pattern.UNICODE_CASE)));
+                scenario.onActivity(a->{
+                    try{
+                        java.lang.reflect.Field field=MainActivity.class.getDeclaredField("activeKey");
+                        field.setAccessible(true);field.set(a,key);
+                        java.lang.reflect.Field pending=MainActivity.class.getDeclaredField("pendingPeriodStart");
+                        pending.setAccessible(true);assertNull("Stale boundary cannot bind to a different archive",pending.get(a));
+                    }catch(Exception e){throw new AssertionError(e);}
+                });
                 scenario.onActivity(a->invoke(a,"messageActions",new Class<?>[]{MessageDb.Item.class},m));
                 click(By.descContains("Добавить в избранное"));await(()->check.isFavorite(id));
                 scenario.onActivity(a->invoke(a,"messageActions",new Class<?>[]{MessageDb.Item.class},m));
