@@ -1373,6 +1373,8 @@ public class MainActivity extends Activity {
         }catch(java.io.IOException ignored){}
     }
     private void renderHelpPage(){
+        // Help has no media transport; never retain an orphaned video over it.
+        closeFloatingRound();stopPlayback();
         ++loadToken;
         list.removeAllViews();list.setBackgroundColor(BG);
         title.setText("Помощь · Telegram Archive");
@@ -8208,6 +8210,10 @@ public class MainActivity extends Activity {
         if(importing){toast("Импорт ещё идёт");return;}
         final long id=playingAttachment.messageId;
         final String origin=roundPlaybackArchive;
+        // Already inline: a nearby jump can reuse the tile without any surface move.
+        if(floatingPanel==null&&!home&&"chat".equals(screen)&&origin.equals(activeKey)){
+            jump(id,"");return;
+        }
         if(floatingPanel==null)floatInlineRoundIfReady();
         if(floatingPanel!=null){
             autoFloating=true;
@@ -8422,7 +8428,9 @@ public class MainActivity extends Activity {
                                 if(generation!=playbackGeneration||inlineHolder!=holder||isFinishing())return;
                                 if(!floatInlineRoundIfReady())stopPlayback();
                             });
-                        }else stopPlayback();
+                        }else if(floatingPanel!=null)handler.post(()->{
+                            if(generation==playbackGeneration&&activeTexture==null)closeFloatingRound();
+                        });else stopPlayback();
                     }
                     return true;
                 }
