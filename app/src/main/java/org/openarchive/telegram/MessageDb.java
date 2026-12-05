@@ -407,6 +407,10 @@ class MessageDb extends SQLiteOpenHelper {
     ChatQuestionAnalyst.Answer askChat(ChatQuestionAnalyst.Query query,java.util.concurrent.atomic.AtomicBoolean cancelled){
         ChatQuestionAnalyst.Accumulator answer=new ChatQuestionAnalyst.Accumulator(query);
         if(query.kind==ChatQuestionAnalyst.Kind.UNKNOWN)return answer.finish();
+        if(ChatQuestionAnalyst.lengthQuestion(query.kind)){
+            ChatQuestionAnalyst.scanLengths(getReadableDatabase(),answer,cancelled);
+            return cancelled.get()?null:answer.finish();
+        }
         try(Cursor rows=getReadableDatabase().rawQuery("SELECT id,author,date_text,body FROM messages ORDER BY id",null)){
             while(!cancelled.get()&&rows.moveToNext())
                 answer.add(rows.getLong(0),rows.getString(1),rows.getString(2),rows.getString(3));

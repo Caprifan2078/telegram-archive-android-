@@ -83,6 +83,40 @@ public class ChatQuestionAnalystIntegrationTest {
             assertEquals(4,db.totalMessages());
         }finally{db.close();ctx.deleteDatabase("telegram_"+key+".db");}
     }
+    @Test public void exactTextMetricsHandleOversizedBodyAndEmbeddedNul(){
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="metric_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(ctx,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            String body="😀"+"я".repeat(1100000)+(char)0+"конец";
+            long id=db.stage(sql,"Анна","2026-03-01 12:00",body,null,"");
+            db.stage(sql,"Борис","2026-03-01 12:01"," \t\n",null,"");
+            db.stage(sql,"Борис","2026-03-01 12:02","А"+(char)0+"Б",null,"");
+            db.publishStaged(sql);
+            AtomicBoolean cancel=new AtomicBoolean();
+            java.io.File file=ctx.getDatabasePath("telegram_"+key+".db");
+            long count=body.codePointCount(0,body.length());
+            for(String question:new String[]{"Сколько сообщений с текстом?","Средняя длина сообщения?","Самое длинное сообщение?"}){
+                ChatQuestionAnalyst.Query q=ChatQuestionAnalyst.parse(question);
+                ChatQuestionAnalyst.Answer actual=ChatQuestionAnalyst.readOnly(file,q,cancel);
+                assertNotNull(actual);
+                assertEquals(actual.text,db.askChat(q,cancel).text);
+                if(q.kind==ChatQuestionAnalyst.Kind.TEXT_COUNT)assertTrue(actual.text,actual.text.contains("2 из 3"));
+                else if(q.kind==ChatQuestionAnalyst.Kind.AVG_LENGTH)
+                    assertTrue(actual.text,actual.text.contains(String.format(java.util.Locale.ROOT,"%.1f",(count+3)/2.0)));
+                else{
+                    assertTrue(actual.text,actual.text.contains(count+" символов Unicode"));
+                    assertEquals(id,actual.sources.get(0).id);
+                    assertTrue(actual.sources.get(0).excerpt.startsWith("😀"));
+                    assertTrue(actual.sources.get(0).excerpt.length()<=282);
+                }
+            }
+            assertEquals(3,db.totalMessages());
+            cancel.set(true);
+            assertNull(db.askChat(ChatQuestionAnalyst.parse("Средняя длина сообщения?"),cancel));
+        }finally{db.close();ctx.deleteDatabase("telegram_"+key+".db");}
+    }
     @Test public void compoundAttributionUsesActualDatabaseAndDoesNotModifyIt(){
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="compound_"+UUID.randomUUID().toString().replace("-","");

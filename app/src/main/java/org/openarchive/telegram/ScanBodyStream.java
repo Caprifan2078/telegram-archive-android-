@@ -9,6 +9,23 @@ final class ScanBodyStream {
     static final int BYTE_SLICE=32768, CHAR_SLICE=8192;
     interface Bytes {byte[] read(long offset,int count)throws IOException;}
     interface Text {void accept(String part)throws Exception;}
+    /** Same semantics as String.trim().isEmpty() and codePointCount.
+     * Retain a short, surrogate-safe preview only; not the entire body. */
+    static final class Metrics implements Text {
+        boolean nonBlank;
+        long codePoints;
+        private final StringBuilder preview=new StringBuilder(282);
+        @Override public void accept(String part){
+            codePoints+=part.codePointCount(0,part.length());
+            for(int i=0;!nonBlank&&i<part.length();i++)if(part.charAt(i)>32)nonBlank=true;
+            if(preview.length()<281){
+                int end=Math.min(part.length(),282-preview.length());
+                if(end>0&&Character.isHighSurrogate(part.charAt(end-1)))end--;
+                preview.append(part,0,end);
+            }
+        }
+        String preview(){return preview.toString();}
+    }
     private ScanBodyStream(){}
     static long read(long size,Bytes bytes,Text sink)throws Exception{
         if(size<0)throw new IllegalArgumentException("Invalid body length");

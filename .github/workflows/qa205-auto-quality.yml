@@ -1,11 +1,11 @@
-name: QA205 automatic quality gate
+name: QA207 bounded deterministic text statistics
 on:
   push:
-    branches: [qa/qa205-honest-auto-routing-20261205]
+    branches: [qa/qa207-exact-length-stream-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa205-${{ github.ref }}
+  group: qa207-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   host:
@@ -43,6 +43,15 @@ jobs:
           test "$rc" = 1
           javac -encoding UTF-8 -d "$work/new" "$src/AnalystAutoModel.java" "$work/AnalystModelDownload.java" "$src/AnalystModelCatalog.java" "$src/AnalystDeviceFit.java" "$testfile"
           java -cp "$work/new" org.openarchive.telegram.AnalystAutoQualityHostCheck
+      - name: Verify bounded metrics on randomized Unicode text
+        run: |
+          javac -encoding UTF-8 -d /tmp/metric-check app/src/main/java/org/openarchive/telegram/ScanBodyStream.java qa/host_tests/ScanBodyMetricsHostCheck.java
+          java -cp /tmp/metric-check org.openarchive.telegram.ScanBodyMetricsHostCheck
+      - name: Preserve prior streaming and block tests
+        run: |
+          javac -encoding UTF-8 -d /tmp/stream-check app/src/main/java/org/openarchive/telegram/ScanBodyStream.java qa/host_tests/ScanBodyStreamHostCheck.java
+          java -cp /tmp/stream-check org.openarchive.telegram.ScanBodyStreamHostCheck
+          python3 qa/host_tests/check_block_notes.py
   android:
     needs: host
     if: github.event.repository.private == false
@@ -68,7 +77,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Actual offline analytics UI
+      - name: Actual exact-statistics and full-scan Android regressions
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -79,11 +88,25 @@ jobs:
           disk-size: 8192M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.DeepAnalystOfflineUiTest,org.openarchive.telegram.AnalystBackgroundSearchUiTest
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.ChatQuestionAnalystIntegrationTest,org.openarchive.telegram.FullChatModelScanIntegrationTest
+      - name: Require all ten actual instrumentation tests
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          expected={"org.openarchive.telegram.ChatQuestionAnalystIntegrationTest":4,"org.openarchive.telegram.FullChatModelScanIntegrationTest":6}
+          counts=dict.fromkeys(expected,0)
+          for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
+              for case in ET.parse(p).getroot().iter("testcase"):
+                  name=case.get("classname")
+                  if name in counts:
+                      assert not any(case.find(t) is not None for t in ("failure","error","skipped")), case.get("name")
+                      counts[name]+=1
+          assert counts==expected, counts
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa205-auto-quality-results
+          name: qa207-exact-length-results
           retention-days: 7
           path: |
             app/build/test-results/
