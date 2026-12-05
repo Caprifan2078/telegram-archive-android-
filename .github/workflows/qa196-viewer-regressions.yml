@@ -1,11 +1,11 @@
-name: QA197 performance dialog and media recheck
+name: QA204 integrated media regression
 on:
   push:
-    branches: [qa/qa197-performance-dialog-memory-20261205]
+    branches: [qa/qa204-media-integration-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa196-${{ github.ref }}
+  group: qa204-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   viewer:
@@ -15,9 +15,9 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
-        suite: [navigation, media, analyst_stress]
+        suite: [media]
     env:
       ORG_GRADLE_PROJECT_qaLocalModel: 'true'
       ORG_GRADLE_PROJECT_qaLocalSpeech: 'true'
@@ -47,6 +47,7 @@ jobs:
           apk=app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
           python3 .github/scripts/check_local_ai_abis.py "$apk" --speech
+          sha256sum "$apk" > apk-before-media.sha256
       - name: KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -64,11 +65,22 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 420
           script: bash .github/scripts/integrated-viewer-audit.sh ${{ matrix.suite }}
+      - name: Verify the exact APK tested by media regression
+        run: sha256sum -c apk-before-media.sha256
+      - name: Preserve exact tested emulator APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa204-media-tested-emulator-apk
+          retention-days: 7
+          path: |
+            app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
+            apk-before-media.sha256
       - name: Preserve reports and captures even on failure
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa197-${{ matrix.suite }}
+          name: qa204-${{ matrix.suite }}
           retention-days: 7
           path: |
             app/build/test-results/
