@@ -107,7 +107,10 @@ public final class FreshImportQueueRegressionTest {
                 scenario.onActivity(a->{
                     // Hold extraction after authentication. On the old shared
                     // worker this would also prevent loading the original chat.
-                    ((ExecutorService)field(a,"freshImportWorker")).execute(()->{
+                    ExecutorService importer;
+                    try{importer=(ExecutorService)field(a,"freshImportWorker");}
+                    catch(AssertionError legacy){importer=(ExecutorService)field(a,"worker");}
+                    importer.execute(()->{
                         reached.countDown();
                         try{release.await(90,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
                     });
