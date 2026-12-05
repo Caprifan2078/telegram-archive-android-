@@ -210,7 +210,7 @@ public class RoundRingContinuityTest {
                     View labels=(View)field(a1,"playerText");
                     assertTrue("Source navigation must be accessible by tapping the player title",labels.performClick());
                 }catch(Exception e){throw new AssertionError(e);}});
-                assertNotNull(device.wait(Until.findObject(By.text("Медиа — по названию чата")),15000));
+                assertNotNull(device.wait(Until.findObject(By.text("История сообщений")),15000));
                 long returnDeadline=SystemClock.uptimeMillis()+15000;AtomicBoolean returned=new AtomicBoolean();
                 while(!returned.get()&&SystemClock.uptimeMillis()<returnDeadline){
                     scenario.onActivity(a1->{try{
@@ -261,7 +261,7 @@ public class RoundRingContinuityTest {
                 awaitPlayer(scenario,true);
                 UiObject2 floating=device.wait(Until.findObject(By.descStartsWith("Плавающее видеосообщение")),5000);
                 assertNotNull(floating);floating.click();
-                assertNotNull(device.wait(Until.findObject(By.text("Медиа — по названию чата")),15000));
+                assertNotNull(device.wait(Until.findObject(By.text("История сообщений")),15000));
                 awaitPlayer(scenario,false);
                 scenario.onActivity(a1->{try{
                     assertSame("Floating round tap must return without recreating decoder",sameDecoder[0],field(a1,"player"));
