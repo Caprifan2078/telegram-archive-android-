@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: qa198-native-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   native_model:
     if: github.event.repository.private == false && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -34,7 +37,7 @@ jobs:
       - name: Assemble native inference build and test APK
         run: |
           for attempt in 1 2; do
-            if gradle --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true; then exit 0; fi
+            if gradle --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true; then exit 0; fi
             sleep 10
           done
           exit 1
