@@ -94,21 +94,30 @@ public final class PersonalizationAndMediaAuditTest {
                 JSONArray registry=new JSONArray(oldRegistry.toString());
                 registry.put(new JSONObject().put("key",key).put("name","QA images").put("tree",""));
                 registry.put(new JSONObject().put("key",other).put("name","QA other").put("tree",""));
-                set(a,"archives",registry);set(a,"pendingImageChatKey",other);
+                set(a,"archives",registry);set(a,"pendingImageChatKey",other);set(a,"pendingImageRequest",61);
                 ArrayList<String> chosen=new ArrayList<>();chosen.add("QA author");set(a,"pendingAvatarUsers",chosen);
                 call(a,"onActivityResult",new Class<?>[]{int.class,int.class,android.content.Intent.class},61,android.app.Activity.RESULT_CANCELED,null);
                 assertEquals("",get(a,"pendingImageChatKey"));
+                assertEquals(-1,get(a,"pendingImageRequest"));
                 assertTrue(((ArrayList<?>)get(a,"pendingAvatarUsers")).isEmpty());
                 // A late successful system-picker result without an origin must never use activeKey.
                 set(a,"activeKey",other);
                 call(a,"applyPersonalImage",new Class<?>[]{Uri.class,int.class},Uri.fromFile(image),60);
                 call(a,"applyPersonalImage",new Class<?>[]{Uri.class,int.class},Uri.fromFile(image),62);
-                set(a,"pendingImageChatKey",key);
+                set(a,"pendingImageChatKey",key);set(a,"pendingImageRequest",60);
+                // A stale callback of another picker type must neither consume nor redirect this request.
+                call(a,"onActivityResult",new Class<?>[]{int.class,int.class,android.content.Intent.class},62,android.app.Activity.RESULT_CANCELED,null);
+                assertEquals(key,get(a,"pendingImageChatKey"));
+                assertEquals(60,get(a,"pendingImageRequest"));
+                android.content.Intent late=new android.content.Intent().setData(Uri.fromFile(image));
+                call(a,"onActivityResult",new Class<?>[]{int.class,int.class,android.content.Intent.class},62,android.app.Activity.RESULT_OK,late);
+                assertEquals(key,get(a,"pendingImageChatKey"));
+                assertEquals(60,get(a,"pendingImageRequest"));
                 call(a,"applyPersonalImage",new Class<?>[]{Uri.class,int.class},Uri.fromFile(image),60);
                 assertEquals("",get(a,"pendingImageChatKey"));
-                set(a,"pendingImageChatKey",key);
+                set(a,"pendingImageChatKey",key);set(a,"pendingImageRequest",62);
                 call(a,"applyPersonalImage",new Class<?>[]{Uri.class,int.class},Uri.fromFile(image),62);
-                set(a,"pendingImageChatKey",key);ArrayList<String> authors=new ArrayList<>();authors.add("QA author");set(a,"pendingAvatarUsers",authors);
+                set(a,"pendingImageChatKey",key);set(a,"pendingImageRequest",61);ArrayList<String> authors=new ArrayList<>();authors.add("QA author");set(a,"pendingAvatarUsers",authors);
                 call(a,"applyPersonalImage",new Class<?>[]{Uri.class,int.class},Uri.fromFile(image),61);
             }catch(Exception e){throw new AssertionError(e);}});
             idle(a);
@@ -125,7 +134,7 @@ public final class PersonalizationAndMediaAuditTest {
             assertNotNull(PersonalImages.circularCached(a,prefs.getString(keys[2],""),40));
         }finally{
             idle(a);
-            inst.runOnMainSync(()->{try{set(a,"archives",oldRegistry);set(a,"activeKey",oldKey);set(a,"pendingImageChatKey","");}catch(Exception e){throw new AssertionError(e);}});
+            inst.runOnMainSync(()->{try{set(a,"archives",oldRegistry);set(a,"activeKey",oldKey);set(a,"pendingImageChatKey","");set(a,"pendingImageRequest",-1);}catch(Exception e){throw new AssertionError(e);}});
             SharedPreferences.Editor restore=prefs.edit();
             for(String pref:keys){
                 String file=prefs.getString(pref,"");
