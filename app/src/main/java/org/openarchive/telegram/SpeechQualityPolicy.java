@@ -10,6 +10,10 @@ import java.util.regex.Pattern;
 final class SpeechQualityPolicy {
     private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{N}]+");
     static final int TAIL_FRAMES=300, RETRY_TAIL_FRAMES=1000;
+    /** Punctuation-only output is not speech and must not become a transcript. */
+    static boolean hasLexicalContent(String text){
+        return text!=null&&WORD.matcher(text).find();
+    }
     static boolean repeatedLoop(String text){
         if(text==null||text.isEmpty())return false;
         // Bound both parsing and repetition detection independently of the model.

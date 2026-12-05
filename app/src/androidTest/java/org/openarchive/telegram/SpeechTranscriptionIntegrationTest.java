@@ -13,6 +13,10 @@ import java.util.function.Consumer;
 public class SpeechTranscriptionIntegrationTest {
     static final String RUSSIAN_REFERENCE="Привет. Это проверка голосового сообщения. Один, два, три.";
     static final String ENGLISH_REFERENCE="Hello. This is a voice message test. One, two, three.";
+    static void requireQuality(String label,String reference,String hypothesis){
+        SpeechBenchmarkMetrics.Score score=SpeechBenchmarkMetrics.score(reference,hypothesis);
+        assertTrue(label+" exceeds WER 35% or CER 25%: "+score.report(),score.wer()<=.35&&score.cer()<=.25);
+    }
     static void report(String model,String fixture,File file,String reference,String hypothesis,long elapsed)throws IOException{
         android.media.MediaMetadataRetriever metadata=new android.media.MediaMetadataRetriever();
         long duration;
@@ -46,6 +50,7 @@ public class SpeechTranscriptionIntegrationTest {
             assertNotNull(result);
             report("base","english.ogg",file,ENGLISH_REFERENCE,result,android.os.SystemClock.elapsedRealtime()-start);
             assertFalse("English recognition returned empty text",SpeechBenchmarkMetrics.normalized(result).isEmpty());
+            requireQuality("Base English",ENGLISH_REFERENCE,result);
         }finally{file.delete();}
     }
     private final Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -107,6 +112,7 @@ public class SpeechTranscriptionIntegrationTest {
             int hits=0;for(String expected:new String[]{"привет","провер","голос","сообщен","один","два","три"})if(lower.contains(expected))hits++;
             android.util.Log.i("SpeechBenchmark",spec.key+" elapsed_ms="+elapsed+" expected_terms="+hits+"/7");
             assertTrue("Real model must recognize at least two expected Russian terms; "+spec.key+" -> "+text,hits>=2);
+            requireQuality(spec.key+" Russian",RUSSIAN_REFERENCE,text);
         }finally{file.delete();}
     }
 

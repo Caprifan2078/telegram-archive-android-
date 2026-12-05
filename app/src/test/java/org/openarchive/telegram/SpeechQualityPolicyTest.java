@@ -2,6 +2,10 @@ package org.openarchive.telegram;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class SpeechQualityPolicyTest {
+    @Test public void punctuationOnlyIsNotSpeech(){
+        for(String text:new String[]{null,"","  ","…?! — ♪","\n[ ]"})assertFalse(SpeechQualityPolicy.hasLexicalContent(text));
+        for(String text:new String[]{"Да.","OK!","123","Ёж"})assertTrue(SpeechQualityPolicy.hasLexicalContent(text));
+    }
     @Test public void actualTinyFailureIsRejected(){
         assertTrue(SpeechQualityPolicy.repeatedLoop("и не это, это, это, это, это, это, это, это, это, это, это, это, это, это, это, это"));
     }
