@@ -290,6 +290,9 @@ public class MainActivity extends Activity {
         }
         loadAppearance();
         if(state!=null){
+            pendingImageChatKey=state.getString("ta_pending_image_chat","");
+            ArrayList<String> restoredAvatarUsers=state.getStringArrayList("ta_pending_avatar_users");
+            if(restoredAvatarUsers!=null)pendingAvatarUsers=restoredAvatarUsers;
             pendingPdfKey=state.getString("ta_pending_pdf_key");pendingPdfName=state.getString("ta_pending_pdf_name");pendingPdfMedia=state.getBoolean("ta_pending_pdf_media",true);
             home=state.getBoolean("ta_home",true);screen=state.getString("ta_screen","chat");
             savedFavoritesOnly=state.getBoolean("ta_saved_favorites",false);noteDraft=state.getString("ta_note_draft","");
@@ -356,6 +359,8 @@ public class MainActivity extends Activity {
         showPage();
     }
     @Override protected void onSaveInstanceState(Bundle state){
+        state.putString("ta_pending_image_chat",pendingImageChatKey);
+        state.putStringArrayList("ta_pending_avatar_users",new ArrayList<>(pendingAvatarUsers));
         state.putString("ta_pending_pdf_key",pendingPdfKey);state.putString("ta_pending_pdf_name",pendingPdfName);state.putBoolean("ta_pending_pdf_media",pendingPdfMedia);
         if("help".equals(screen)){
             state.putBoolean("ta_help_return_home",helpReturnHome);state.putString("ta_help_return_screen",helpReturnScreen);
@@ -6696,7 +6701,13 @@ public class MainActivity extends Activity {
             .setNegativeButton("Отмена",null)
             .create();
         dialog.setOnShowListener(ignored->{
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            FontDialog.decorate(dialog);
+            Button copyQuote=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            Button saveQuote=dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            copyQuote.setAllCaps(false);saveQuote.setAllCaps(false);
+            copyQuote.setContentDescription("Скопировать выделенную цитату");
+            saveQuote.setContentDescription("Сохранить цитату в заметки");
+            copyQuote.setOnClickListener(v->{
                 String selected=selectedQuoteText(excerpt);
                 if(selected.isEmpty()){toast("Выдели текст для цитаты");return;}
                 String formatted=QuoteFormatter.format(selected,m.author,m.date,quoteArchiveName);
@@ -6705,19 +6716,27 @@ public class MainActivity extends Activity {
                 manager.setPrimaryClip(android.content.ClipData.newPlainText("Цитата из Telegram Archive",formatted));
                 dialog.dismiss();toast("Цитата скопирована");
             });
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            saveQuote.setOnClickListener(v->{
                 String selected=selectedQuoteText(excerpt);
                 if(selected.isEmpty()){toast("Выдели текст для цитаты");return;}
                 final String archive=quoteArchive;
                 if(!canOpenQuoteArchive(archive)){toast("Исходная переписка больше недоступна");return;}
                 final String formatted=QuoteFormatter.format(selected,m.author,m.date,quoteArchiveName);
+                saveQuote.setEnabled(false);copyQuote.setEnabled(false);
                 worker.execute(()->{
                     try{
                         savedStore.addQuote(formatted,archive,m.id);
-                        runOnUiThread(()->toast("Цитата сохранена в заметках · исходник доступен по ссылке"));
-                    }catch(Exception failure){runOnUiThread(()->toast("Не удалось сохранить цитату"));}
+                        runOnUiThread(()->{
+                            if(isDestroyed()||isFinishing())return;
+                            if(dialog.isShowing())dialog.dismiss();
+                            toast("Цитата сохранена в заметках · исходник доступен по ссылке");
+                        });
+                    }catch(Exception failure){runOnUiThread(()->{
+                        if(isDestroyed()||isFinishing()||!dialog.isShowing())return;
+                        saveQuote.setEnabled(true);copyQuote.setEnabled(true);
+                        toast("Не удалось сохранить цитату. Повтори попытку");
+                    });}
                 });
-                dialog.dismiss();
             });
         });
         dialog.show();
