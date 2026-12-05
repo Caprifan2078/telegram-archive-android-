@@ -348,7 +348,7 @@ public final class DeepAnalystActivity extends Activity {
         boolean runtime=runtimeAvailable(),present=AnalystModelCatalog.installed(model,selectedModel);
         modelCard.setVisibility(runtime?android.view.View.VISIBLE:android.view.View.GONE);
         question.setEnabled(!busy);
-        status.setText(!runtime?"Доступен поиск без ИИ":present?"Модель готова к проверке":"Можно искать без ИИ или скачать модель");
+        status.setText(!runtime||autoUnavailable()?"Доступен поиск без ИИ":present?"Модель готова к проверке":"Можно искать без ИИ или скачать модель");
         modelState.setText(!runtime?"Поиск без ИИ":selectedModel==AnalystModelCatalog.CUSTOM?"Выбери файл":AnalystTextScope.size(AnalystModelCatalog.MODELS[selectedModel].size)+(present?" · Скачана":" · Не скачана")+"\n"+AnalystTextScope.label(selectedModel,archiveChars));
         modelSelector.setText((autoModel?"Авто · ":"")+(autoUnavailable()?"Поиск без ИИ":selectedModel==AnalystModelCatalog.CUSTOM?"Своя модель":AnalystModelCatalog.MODELS[selectedModel].label)+"  ›");
         if(autoState!=null)autoState.setText(!autoModel?"Ручной выбор":archiveChars<0?"Подбираю модель…":autoUnavailable()?(autoExperimental?"Нет подходящей модели по памяти. Поиск остаётся доступным.":"Нет модели с подтверждённой точностью. Доступен поиск без ИИ."):AnalystAutoModel.range(selectedModel)+(autoExperimental?" · автоподбор по размеру":" · приоритет точности"));
@@ -359,7 +359,7 @@ public final class DeepAnalystActivity extends Activity {
         stop.setVisibility(busy?android.view.View.VISIBLE:android.view.View.GONE);
         progress.setVisibility(downloading?android.view.View.VISIBLE:android.view.View.GONE);
         download.setEnabled(runtime&&!busy&&selectedModel<AnalystModelCatalog.CUSTOM&&checkSelfPermission(android.Manifest.permission.INTERNET)==android.content.pm.PackageManager.PERMISSION_GRANTED);
-        scan.setEnabled(!busy);full.setEnabled(runtime&&!busy&&compareArchive==null&&(autoModel||present));stop.setEnabled(busy);
+        scan.setEnabled(!busy);full.setEnabled(runtime&&!busy&&compareArchive==null&&(!autoUnavailable()||autoModel&&autoExperimental&&archiveChars>=0)&&(autoModel||present));stop.setEnabled(busy);
         if(visionAction!=null){visionAction.setVisibility(runtime?android.view.View.VISIBLE:android.view.View.GONE);visionAction.setEnabled(runtime&&!busy&&!AnalystBackgroundService.running());}
         if(speechSummaryAction!=null)speechSummaryAction.setEnabled(runtime&&!busy&&!AnalystBackgroundService.running());
         modelCheck.setVisibility(runtime&&present?android.view.View.VISIBLE:android.view.View.GONE);modelCheck.setEnabled(runtime&&present&&!busy);
@@ -434,7 +434,7 @@ public final class DeepAnalystActivity extends Activity {
         ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(question.getWindowToken(),0);
         java.util.ArrayList<String> labels=new java.util.ArrayList<>(),kinds=new java.util.ArrayList<>();
         labels.add("Найти сообщения");kinds.add(AnalystBackgroundService.SEARCH);
-        if(runtimeAvailable()&&AnalystModelCatalog.installed(model,selectedModel)){
+        if(!autoUnavailable()&&runtimeAvailable()&&AnalystModelCatalog.installed(model,selectedModel)){
             labels.add("Ответить нейросетью");kinds.add(AnalystBackgroundService.ANSWER);
             if(compareArchive==null){labels.add("Прочитать весь чат по частям");kinds.add(AnalystBackgroundService.FULL);}
         }
