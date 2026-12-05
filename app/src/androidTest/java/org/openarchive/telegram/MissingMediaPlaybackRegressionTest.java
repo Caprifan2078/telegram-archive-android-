@@ -35,6 +35,16 @@ public class MissingMediaPlaybackRegressionTest {
         Field f=MainActivity.class.getDeclaredField(field);
         f.setAccessible(true);f.set(a,value);
     }
+    /** Production round playback requires a registered origin, not merely a
+     * temporary DocumentFolder. Use the same identity contract as real imports. */
+    private static void registerFixtureArchive(MainActivity a,String key,File folder)throws Exception{
+        org.json.JSONArray original=(org.json.JSONArray)get(a,"archives");
+        org.json.JSONArray registry=new org.json.JSONArray(original.toString());
+        registry.put(new org.json.JSONObject().put("key",key).put("name","Synthetic media")
+            .put("tree","local:"+folder.getAbsolutePath()));
+        set(a,"archives",registry);set(a,"activeKey",key);
+        set(a,"folder",new DocumentFolder(a.getContentResolver(),folder));
+    }
     private static MessageDb.Attachment missing(String kind){
         MessageDb.Attachment a=new MessageDb.Attachment();
         a.kind=kind;a.author="Synthetic";a.date="2026-01-01";
@@ -270,6 +280,7 @@ public class MissingMediaPlaybackRegressionTest {
         MainActivity a=activity.getActivity();String key=UUID.randomUUID().toString();
         File folder=new File(a.getCacheDir(),"floating-resume-"+key);assertTrue(folder.mkdirs());
         File file=new File(folder,"round.mp4");copyAsset("short-round.mp4",file);
+        Object oldRegistry=get(a,"archives"),oldKey=get(a,"activeKey"),oldFolder=get(a,"folder");
         java.util.concurrent.CountDownLatch started=new java.util.concurrent.CountDownLatch(2);
         java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.ExecutorService pool=(java.util.concurrent.ExecutorService)get(a,"mediaWorker");
@@ -280,8 +291,8 @@ public class MissingMediaPlaybackRegressionTest {
             assertTrue("Media workers were not blocked",started.await(5,java.util.concurrent.TimeUnit.SECONDS));
             InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
                 try{
-                    set(a,"folder",new DocumentFolder(a.getContentResolver(),folder));
-                    set(a,"activeKey","synthetic-floating-"+key);set(a,"floatingStart",2000);
+                    registerFixtureArchive(a,"synthetic-floating-"+key,folder);
+                    set(a,"floatingStart",2000);
                     MessageDb.Attachment note=new MessageDb.Attachment();note.kind="round";note.path="round.mp4";note.author="Synthetic";
                     Method show=MainActivity.class.getDeclaredMethod("showFloatingRound",MessageDb.Attachment.class);
                     show.setAccessible(true);show.invoke(a,note);
@@ -312,7 +323,8 @@ public class MissingMediaPlaybackRegressionTest {
         }finally{
             release.countDown();
             InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
-                try{Method close=MainActivity.class.getDeclaredMethod("closeFloatingRound");close.setAccessible(true);close.invoke(a);}
+                try{Method close=MainActivity.class.getDeclaredMethod("closeFloatingRound");close.setAccessible(true);close.invoke(a);
+                    set(a,"archives",oldRegistry);set(a,"activeKey",oldKey);set(a,"folder",oldFolder);}
                 catch(Exception e){throw new AssertionError(e);}
             });
             ArchiveFileImport.deleteTree(folder);
@@ -330,7 +342,7 @@ public class MissingMediaPlaybackRegressionTest {
         MainActivity a=activity.getActivity();String key=UUID.randomUUID().toString().replace("-","");
         File folder=new File(a.getCacheDir(),"adjacent-"+key);assertTrue(folder.mkdirs());
         copyAsset("short-round.mp4",new File(folder,"two.mp4"));
-        MessageDb oldDb=(MessageDb)get(a,"db");Object oldFolder=get(a,"folder"),oldKey=get(a,"activeKey");
+        MessageDb oldDb=(MessageDb)get(a,"db");Object oldFolder=get(a,"folder"),oldKey=get(a,"activeKey"),oldRegistry=get(a,"archives");
         MessageDb first=seededRoundChat(a,"next_a_"+key),second=seededRoundChat(a,"next_b_"+key);
         MessageDb.Attachment current=first.attachmentsForMessage(1).get(0);
         java.util.concurrent.ExecutorService executor=(java.util.concurrent.ExecutorService)get(a,"worker");
@@ -341,8 +353,9 @@ public class MissingMediaPlaybackRegressionTest {
             assertTrue("Background worker not blocked",started.await(5,java.util.concurrent.TimeUnit.SECONDS));
             InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
                 try{
-                    set(a,"db",first);set(a,"activeKey","next_a_"+key);
-                    set(a,"folder",new DocumentFolder(a.getContentResolver(),folder));set(a,"playingAttachment",current);
+                    registerFixtureArchive(a,"next_b_"+key,folder);
+                    registerFixtureArchive(a,"next_a_"+key,folder);
+                    set(a,"db",first);set(a,"playingAttachment",current);set(a,"roundPlaybackArchive","next_a_"+key);
                     Method next=MainActivity.class.getDeclaredMethod("playAdjacent",boolean.class);
                     next.setAccessible(true);next.invoke(a,true);
                     if(action!=0){
@@ -369,7 +382,7 @@ public class MissingMediaPlaybackRegressionTest {
                 try{
                     Method close=MainActivity.class.getDeclaredMethod("closeFloatingRound");close.setAccessible(true);close.invoke(a);
                     Method stop=MainActivity.class.getDeclaredMethod("stopPlayback");stop.setAccessible(true);stop.invoke(a);
-                    set(a,"db",oldDb);set(a,"folder",oldFolder);set(a,"activeKey",oldKey);
+                    set(a,"db",oldDb);set(a,"folder",oldFolder);set(a,"activeKey",oldKey);set(a,"archives",oldRegistry);
                 }catch(Exception ex){throw new AssertionError(ex);}
             });
             first.close();second.close();a.deleteDatabase("telegram_next_a_"+key+".db");a.deleteDatabase("telegram_next_b_"+key+".db");
