@@ -487,8 +487,12 @@ public final class DeepAnalystActivity extends Activity {
     }
     private void rememberAnalysis(String q,String title,String answer,java.util.List<DeepChatContext.Source> sources,
             java.util.Map<Long,DualAnalystContext.Link> links,boolean modelAnswer){
+        rememberAnalysis(q,title,answer,sources,links,modelAnswer,"");
+    }
+    private void rememberAnalysis(String q,String title,String answer,java.util.List<DeepChatContext.Source> sources,
+            java.util.Map<Long,DualAnalystContext.Link> links,boolean modelAnswer,String reviewWarning){
         if(sessionHistory==null||historyButton==null)return;
-        if(sessionHistory.add(archive,compareArchive,q,title,answer,sources,links,modelAnswer))refreshHistoryButton();
+        if(sessionHistory.add(archive,compareArchive,q,title,answer,sources,links,modelAnswer,reviewWarning))refreshHistoryButton();
     }
     private void refreshHistoryButton(){
         int count=sessionHistory.snapshot(archive,compareArchive).size();
@@ -514,6 +518,7 @@ public final class DeepAnalystActivity extends Activity {
         if(isFinishing()||isDestroyed()||!sessionHistory.matches(archive,compareArchive))return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(8));
         body.addView(text(entry.title,18));
+        if(!entry.reviewWarning.isEmpty())body.addView(text(entry.reviewWarning,14));
         TextView prompt=text(entry.question,14);prompt.setTextIsSelectable(true);body.addView(prompt);
         TextView answer=text(entry.answer,15);answer.setTextIsSelectable(true);body.addView(answer);
         body.addView(text("История хранится только до закрытия экрана. Ответ не считается новым доказательством.",12));
@@ -1218,12 +1223,22 @@ public final class DeepAnalystActivity extends Activity {
                     if(incomplete)results.addView(text("Не все части запроса получили ссылки на источники.",14));
                     if(missingSide)results.addView(text("Нет ссылок на обе переписки. Сравнение не подтверждено.",14));
                     if(unknown)results.addView(text("Ответ содержит неизвестные номера источников.",14));
-                    if(suspectQuotes>0)results.addView(text("Проверь цитаты: "+suspectQuotes+" фрагм. в кавычках не найдены дословно в соответствующих выдержках. Возможны сокращение, пересказ или ошибка модели.",14));
+                    java.util.List<String> reviewWarnings=new java.util.ArrayList<>();
+                    if(repeated)reviewWarnings.add("Модель повторила список реплик.");
+                    if(incomplete)reviewWarnings.add("Не все части вопроса подтверждены ссылками.");
+                    if(missingSide)reviewWarnings.add("Нет подтверждения по обеим перепискам.");
+                    if(unknown)reviewWarnings.add("Есть неизвестные номера источников.");
+                    if(cited.isEmpty())reviewWarnings.add("Нет ссылок на конкретные сообщения.");
+                    if(suspectQuotes>0){
+                        String warning="Проверь цитаты: "+suspectQuotes+" фрагм. в кавычках не найдены дословно в соответствующих выдержках. Возможны сокращение, пересказ или ошибка модели.";
+                        reviewWarnings.add(warning);results.addView(text(warning,14));
+                    }
                     if(!numericWarnings.isEmpty()){
                         java.util.List<String> values=new java.util.ArrayList<>(numericWarnings);
                         String preview=String.join(", ",values.subList(0,Math.min(6,values.size())));
                         if(values.size()>6)preview+=" и ещё "+(values.size()-6);
-                        results.addView(text("Проверь числа и даты: "+preview+". Они не найдены в соответствующих процитированных выдержках. Возможны вычисления, иной формат или ошибка модели.",14));
+                        String warning="Проверь числа и даты: "+preview+". Они не найдены в соответствующих процитированных выдержках. Возможны вычисления, иной формат или ошибка модели.";
+                        reviewWarnings.add(warning);results.addView(text(warning,14));
                     }
                     if(!answer.isEmpty()&&cited.isEmpty())results.addView(text("Ответ не ссылается на конкретные сообщения.",14));
                     if(!unsupported)results.addView(text("Номера существуют в выборке; это не проверка смысла или истинности вывода.",13));
@@ -1238,7 +1253,8 @@ public final class DeepAnalystActivity extends Activity {
                     appendSourcePreview(sentSources,cited,dual==null?java.util.Collections.emptyMap():dual.links,true);
                     if(!sentSources.isEmpty()&&!answer.isEmpty())appendFollowup(archive,compareArchive,q);
                     if(!answer.isEmpty())rememberAnalysis(q,unsupported?"Ответ требует проверки":"Ответ модели",answer,
-                        sentSources,dual==null?java.util.Collections.emptyMap():dual.links,true);
+                        sentSources,dual==null?java.util.Collections.emptyMap():dual.links,true,
+                        reviewWarnings.isEmpty()?(unsupported?"Ответ требует проверки по оригиналу.":"Номера существуют в выборке; смысл и истинность вывода не проверены."):String.join("\n",reviewWarnings));
                     if(unsupported){
                         Button retry=button("Все найденные источники без ИИ");results.addView(retry);
                         retry.setOnClickListener(v->{if(!busy)findEvidence(q);});

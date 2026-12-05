@@ -13,13 +13,18 @@ import java.util.Set;
 final class AnalystSessionHistory {
     static final int CAPACITY=8, MAX_ANSWER=16000, MAX_SOURCES=128;
     static final class Entry {
-        final String question,title,answer;
+        final String question,title,answer,reviewWarning;
         final List<DeepChatContext.Source> sources;
         final Map<Long,DualAnalystContext.Link> links;
         final boolean modelAnswer, answerTruncated;
         final int inputSourceCount, missingCitations;
         Entry(String question,String title,String answer,List<DeepChatContext.Source> sources,
                 Map<Long,DualAnalystContext.Link> links,boolean modelAnswer){
+            this(question,title,answer,sources,links,modelAnswer,"");
+        }
+        Entry(String question,String title,String answer,List<DeepChatContext.Source> sources,
+                Map<Long,DualAnalystContext.Link> links,boolean modelAnswer,String reviewWarning){
+            this.reviewWarning=modelAnswer?AnalystNoteLimit.clip(reviewWarning==null?"":reviewWarning,1200):"";
             this.question=question;this.title=title;this.answer=AnalystNoteLimit.clip(answer,MAX_ANSWER);
             answerTruncated=answer!=null&&answer.length()>MAX_ANSWER;
             inputSourceCount=sources.size();
@@ -54,8 +59,12 @@ final class AnalystSessionHistory {
     boolean matches(String a,String b){return archive!=null&&Objects.equals(archive,a)&&Objects.equals(compare,b);}
     boolean add(String a,String b,String q,String title,String answer,List<DeepChatContext.Source> sources,
             Map<Long,DualAnalystContext.Link> links,boolean modelAnswer){
+        return add(a,b,q,title,answer,sources,links,modelAnswer,"");
+    }
+    boolean add(String a,String b,String q,String title,String answer,List<DeepChatContext.Source> sources,
+            Map<Long,DualAnalystContext.Link> links,boolean modelAnswer,String reviewWarning){
         if(!matches(a,b)||q==null||q.trim().isEmpty())return false;
-        entries.add(0,new Entry(DeepChatContext.clip(q,360),title,answer,sources,links,modelAnswer));
+        entries.add(0,new Entry(DeepChatContext.clip(q,360),title,answer,sources,links,modelAnswer,reviewWarning));
         if(entries.size()>CAPACITY)entries.remove(entries.size()-1);
         return true;
     }
