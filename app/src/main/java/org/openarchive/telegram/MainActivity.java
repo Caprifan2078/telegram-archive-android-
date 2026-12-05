@@ -508,6 +508,7 @@ public class MainActivity extends Activity {
             }).show();
     }
     private void pickPersonalImage(int request){
+        if(pendingImageChatKey.isEmpty())pendingImageChatKey=activeKey;
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -528,9 +529,12 @@ public class MainActivity extends Activity {
                 }).show();
             return;
         }
+        final MessageDb source=db;final String archive=activeKey;final int token=loadToken;
+        if(source==null)return;
         worker.execute(()->{
-            List<String> authors=db.participants();
+            List<String> authors=source.participants();
             runOnUiThread(()->{
+                if(!sameScreenRequest(source,archive,token))return;
                 String[] names=authors.toArray(new String[0]);boolean[] selected=new boolean[names.length];
                 new FontDialog.Builder(this).setTitle("Аватары участников")
                     .setMultiChoiceItems(names,selected,(d,i,enabled)->selected[i]=enabled)
@@ -539,24 +543,30 @@ public class MainActivity extends Activity {
                         ArrayList<String> chosen=new ArrayList<>();
                         for(int i=0;i<selected.length;i++)if(selected[i])chosen.add(names[i]);
                         if(chosen.isEmpty()){toast("Выбери хотя бы одного участника");return;}
-                        pendingAvatarUsers=chosen;pickPersonalImage(61);
+                        if(!sameScreenRequest(source,archive,token)){toast("Переписка изменилась");return;}
+                        pendingAvatarUsers=chosen;pendingImageChatKey=archive;pickPersonalImage(61);
                     }).show();
             });
         });
     }
     private ArrayList<String> pendingAvatarUsers=new ArrayList<>();
     private void applyPersonalImage(Uri uri,int request){
-        ArrayList<String> chosen=new ArrayList<>(pendingAvatarUsers);
-        String targetChat=pendingImageChatKey.isEmpty()?activeKey:pendingImageChatKey;
+        final ArrayList<String> chosen=new ArrayList<>(pendingAvatarUsers);
+        final String targetChat=pendingImageChatKey.isEmpty()?activeKey:pendingImageChatKey;
+        // Consume picker state before posting work. A later selection must not
+        // change the destination or be cleared by the earlier completion.
+        pendingImageChatKey="";pendingAvatarUsers.clear();
+        if(!canOpenQuoteArchive(targetChat)){toast("Переписка больше недоступна");return;}
+        if(request==61&&chosen.isEmpty()){toast("Участники не выбраны");return;}
         worker.execute(()->{
             try{
                 String filename=PersonalImages.save(this,uri,UUID.randomUUID().toString().replace("-",""));
                 SharedPreferences.Editor editor=getPreferences(MODE_PRIVATE).edit();
                 if(request==60)editor.putString(PersonalImages.wallpaperKey(targetChat),filename);
                 else if(request==62)editor.putString(PersonalImages.chatAvatarKey(targetChat),filename);
-                else for(String name:chosen)editor.putString(PersonalImages.avatarKey(activeKey,name),filename);
+                else for(String name:chosen)editor.putString(PersonalImages.avatarKey(targetChat,name),filename);
                 if(!editor.commit())throw new IOException("Не удалось сохранить настройки");
-                runOnUiThread(()->{pendingAvatarUsers.clear();pendingImageChatKey="";showPage();toast("Изображение сохранено локально");});
+                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){showPage();toast("Изображение сохранено локально");}});
             }catch(Exception error){runOnUiThread(()->toast("Не удалось сохранить фото: "+error.getMessage()));}
         });
     }
@@ -3730,7 +3740,11 @@ public class MainActivity extends Activity {
             return;
         }
         if(request==WRAPPED_PNG_REQUEST&&result==RESULT_OK&&data!=null&&data.getData()!=null){exportWrappedTo(data.getData());return;}
-        if((request==60||request==61||request==62)&&result==RESULT_OK&&data!=null&&data.getData()!=null){applyPersonalImage(data.getData(),request);return;}
+        if(request==60||request==61||request==62){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null)applyPersonalImage(data.getData(),request);
+            else {pendingImageChatKey="";pendingAvatarUsers.clear();}
+            return;
+        }
         if(request==44&&result==RESULT_OK&&data!=null&&data.getData()!=null){dryRunSelected(data.getData());return;}
         if(request==43&&result==RESULT_OK&&data!=null&&data.getData()!=null){verifyBackup(data.getData());return;}
         if(request==41&&(result!=RESULT_OK||data==null||data.getData()==null)){
@@ -6663,6 +6677,7 @@ public class MainActivity extends Activity {
         if(m.body==null||m.body.trim().isEmpty()){
             toast("У сообщения нет текста, который можно процитировать");return;
         }
+        final String quoteArchive=activeKey,quoteArchiveName=activeName;
         LinearLayout content=column();content.setPadding(px(18),px(5),px(18),px(8));
         TextView hint=text("Зажми текст и выдели нужные слова маркерами. Без выделения цитируется всё сообщение. Копирование помещает текст в системный буфер обмена.",13,SUB);
         hint.setPadding(0,0,0,px(12));content.addView(hint);
@@ -6684,7 +6699,7 @@ public class MainActivity extends Activity {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
                 String selected=selectedQuoteText(excerpt);
                 if(selected.isEmpty()){toast("Выдели текст для цитаты");return;}
-                String formatted=QuoteFormatter.format(selected,m.author,m.date,activeName);
+                String formatted=QuoteFormatter.format(selected,m.author,m.date,quoteArchiveName);
                 android.content.ClipboardManager manager=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
                 if(manager==null){toast("Буфер обмена недоступен");return;}
                 manager.setPrimaryClip(android.content.ClipData.newPlainText("Цитата из Telegram Archive",formatted));
@@ -6693,8 +6708,9 @@ public class MainActivity extends Activity {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
                 String selected=selectedQuoteText(excerpt);
                 if(selected.isEmpty()){toast("Выдели текст для цитаты");return;}
-                final String archive=activeKey;
-                final String formatted=QuoteFormatter.format(selected,m.author,m.date,activeName);
+                final String archive=quoteArchive;
+                if(!canOpenQuoteArchive(archive)){toast("Исходная переписка больше недоступна");return;}
+                final String formatted=QuoteFormatter.format(selected,m.author,m.date,quoteArchiveName);
                 worker.execute(()->{
                     try{
                         savedStore.addQuote(formatted,archive,m.id);
