@@ -29,6 +29,7 @@ public class GigaAmSpeechIntegrationTest {
             int hits=0;for(String expected:new String[]{"привет","провер","голос","сообщен","один","два","три"})if(lower.contains(expected))hits++;
             android.util.Log.i("SpeechBenchmark","gigaam elapsed_ms="+(android.os.SystemClock.elapsedRealtime()-start)+" expected_terms="+hits+"/7");
             assertTrue("GigaAM must meet original recognition threshold: "+result,hits>=2);
+            SpeechTranscriptionIntegrationTest.requireQuality("GigaAM Russian",SpeechTranscriptionIntegrationTest.RUSSIAN_REFERENCE,result);
         }finally{file.delete();}
     }
 }
