@@ -42,6 +42,28 @@ public class SmoothChatSeekRegressionTest {
                 UiObject2 chat=device.wait(Until.findObject(By.textContains("Smooth QA")),15000);assertNotNull(chat);chat.click();
                 assertNotNull(device.wait(Until.findObject(By.text("SMOOTH_1")),15000));
                 scenario.onActivity(a->{try{
+                    View rail=(View)field(a,"verticalTimeline");
+                    float dp=a.getResources().getDisplayMetrics().density;
+                    assertTrue("Chat timeline hit target must be at least 48dp",rail.getWidth()>=Math.round(48*dp));
+                    android.view.accessibility.AccessibilityNodeInfo node=rail.createAccessibilityNodeInfo();
+                    assertNotNull("TalkBack must expose the absolute timeline range",node.getRangeInfo());
+                    assertEquals(1000f,node.getRangeInfo().getMax(),0f);
+                    node.recycle();
+                    int before=(int)field(a,"loadToken");
+                    long t=android.os.SystemClock.uptimeMillis();
+                    MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,rail.getWidth()/2f,rail.getHeight()/2f,0);
+                    MotionEvent cancel=MotionEvent.obtain(t,t+20,MotionEvent.ACTION_CANCEL,rail.getWidth()/2f,rail.getHeight()/2f,0);
+                    try{
+                        rail.dispatchTouchEvent(down);
+                        assertEquals(View.VISIBLE,((View)field(a,"chatFastLabel")).getVisibility());
+                        assertEquals(before,field(a,"loadToken"));
+                        rail.dispatchTouchEvent(cancel);
+                        assertEquals(View.GONE,((View)field(a,"chatFastLabel")).getVisibility());
+                        assertEquals("Cancelled drag must not seek",before,field(a,"loadToken"));
+                    }finally{down.recycle();cancel.recycle();}
+                }catch(Exception e){throw new AssertionError(e);}});
+                device.executeShellCommand("screencap -p /sdcard/Download/qa211-chat-rail.png");
+                scenario.onActivity(a->{try{
                     // Simulate a previously accumulated history window. The actual scrubber
                     // receives touch events and must issue a single bounded page request.
                     set(a,"autoLoaded",400);
