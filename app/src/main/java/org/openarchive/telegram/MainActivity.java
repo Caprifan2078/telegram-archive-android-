@@ -96,6 +96,8 @@ public class MainActivity extends Activity {
     private int relationshipPageIndex=0;
     private boolean historyEventsExpanded=false;
     private boolean savedFavoritesOnly=false;private String noteDraft="";private EditText noteInput;
+    private static final int SAVED_NOTE_PAGE=50;
+    private int savedNotesOffset=0;
     private String chronologySection="overview";
     private String cinemaReturnScreen="chat";
     // Read-only side-by-side workspaces. The first archive is always the active chat.
@@ -296,6 +298,7 @@ public class MainActivity extends Activity {
             pendingPdfKey=state.getString("ta_pending_pdf_key");pendingPdfName=state.getString("ta_pending_pdf_name");pendingPdfMedia=state.getBoolean("ta_pending_pdf_media",true);
             home=state.getBoolean("ta_home",true);screen=state.getString("ta_screen","chat");
             savedFavoritesOnly=state.getBoolean("ta_saved_favorites",false);noteDraft=state.getString("ta_note_draft","");
+            savedNotesOffset=Math.max(0,state.getInt("ta_saved_notes_offset",0));
             if("help".equals(screen)){
                 helpReturnHome=state.getBoolean("ta_help_return_home",true);
                 helpReturnScreen=state.getString("ta_help_return_screen","chat");
@@ -369,6 +372,7 @@ public class MainActivity extends Activity {
         if(!home&&"chat".equals(screen))saveReadingProgress();
         state.putBoolean("ta_home",home);state.putString("ta_screen",screen);
         state.putBoolean("ta_saved_favorites",savedFavoritesOnly);
+        state.putInt("ta_saved_notes_offset",savedNotesOffset);
         state.putString("ta_note_draft",noteInput!=null?noteInput.getText().toString():noteDraft);
         state.putString("ta_search_query",q);state.putString("ta_search_author",byAuthor);
         state.putBoolean("ta_search_deep",deep);state.putBoolean("ta_search_media",onlyMedia);
@@ -2392,6 +2396,20 @@ public class MainActivity extends Activity {
             });
         });
     }
+    private void addSavedNotesPager(int offset,int count){
+        LinearLayout pager=row();pager.setGravity(Gravity.CENTER_VERTICAL);
+        pager.setPadding(px(4),px(6),px(4),px(6));
+        Button newer=btn("← Новее"),older=btn("Старее →");
+        newer.setContentDescription("Более новые заметки");older.setContentDescription("Более старые заметки");
+        newer.setEnabled(offset>0);older.setEnabled((long)offset+SAVED_NOTE_PAGE<count);
+        newer.setOnClickListener(v->{savedNotesOffset=Math.max(0,offset-SAVED_NOTE_PAGE);renderSaved();});
+        older.setOnClickListener(v->{savedNotesOffset=offset+SAVED_NOTE_PAGE;renderSaved();});
+        pager.addView(newer,p(-2,48));
+        TextView position=text((offset+1)+"–"+Math.min(count,offset+SAVED_NOTE_PAGE)+" / "+count,12,SUB);
+        position.setGravity(Gravity.CENTER);
+        pager.addView(position,new LinearLayout.LayoutParams(0,-2,1));
+        pager.addView(older,p(-2,48));list.addView(pager,p(-1,-2));
+    }
     private void renderSaved(){
         // Drawer can open Notes directly from Media, where the RecyclerView overlays
         // and hides ScrollView. Always restore the correct viewport/chrome explicitly.
@@ -2440,7 +2458,7 @@ public class MainActivity extends Activity {
             send.setEnabled(false);worker.execute(()->{try{savedStore.add(value,null,null,null);runOnUiThread(()->{
                 if(input.getText().toString().trim().equals(value))input.setText("");
                 if(noteDraft.trim().equals(value))noteDraft="";send.setEnabled(true);
-                if("saved".equals(screen)&&!savedFavoritesOnly&&!isFinishing())renderSaved();
+                if("saved".equals(screen)&&!savedFavoritesOnly&&!isFinishing()){savedNotesOffset=0;renderSaved();}
             });}catch(Exception error){runOnUiThread(()->{send.setEnabled(true);toast("Не удалось сохранить заметку");});}});});
         }
         scroll.post(()->{if("saved".equals(screen))scroll.scrollTo(0,0);});
@@ -2457,8 +2475,16 @@ public class MainActivity extends Activity {
         emptyHint.setPadding(0,px(7),0,0);emptyState.addView(emptyHint,p(-1,-2));
         final int savedToken=loadToken;
         if(!savedFavoritesOnly){
-        worker.execute(()->{List<SavedStore.Note> notes=savedStore.recent(150);runOnUiThread(()->{if(savedToken!=loadToken||!screen.equals("saved"))return;
+        final int requestedOffset=savedNotesOffset;
+        worker.execute(()->{
+            final int count=savedStore.count();
+            final int offset=Math.min(requestedOffset,count==0?0:((count-1)/SAVED_NOTE_PAGE)*SAVED_NOTE_PAGE);
+            final List<SavedStore.Note> notes=savedStore.page(offset,SAVED_NOTE_PAGE);
+            runOnUiThread(()->{
+            if(savedToken!=loadToken||!screen.equals("saved")||savedFavoritesOnly||isDestroyed()||isFinishing())return;
+            savedNotesOffset=offset;
             if(!notes.isEmpty())list.removeView(emptyState);
+            if(count>0)addSavedNotesPager(offset,count);
             for(SavedStore.Note n:notes){
                 TextView text=text((n.body==null?"":n.body)+(n.fileName!=null?"\n📎 "+n.fileName:""),15,FG);
                 text.setPadding(px(14),px(12),px(14),px(12));text.setBackground(shape(PANEL,12));
@@ -2481,6 +2507,7 @@ public class MainActivity extends Activity {
                 }catch(Exception ignored){toast("Не удалось открыть файл. Проверь полную резервную копию.");}});
                 else if(n.fileName!=null)text.setOnClickListener(v->toast("Вложение отсутствует: для переноса нужна полная резервная копия"));
             }
+            if(count>SAVED_NOTE_PAGE)addSavedNotesPager(offset,count);
         });});
         return;
         }
@@ -3768,7 +3795,7 @@ public class MainActivity extends Activity {
             Uri uri=data.getData();
             try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
             String label=uri.getLastPathSegment();String mime=getContentResolver().getType(uri);
-            worker.execute(()->{savedStore.add("",label,uri.toString(),mime);runOnUiThread(()->{if("saved".equals(screen)&&!isFinishing())renderSaved();});});return;
+            worker.execute(()->{savedStore.add("",label,uri.toString(),mime);runOnUiThread(()->{if("saved".equals(screen)&&!isFinishing()){savedNotesOffset=0;renderSaved();}});});return;
         }
         if(request==64&&result==RESULT_OK&&data!=null&&data.getData()!=null){
             Uri selected=data.getData();
