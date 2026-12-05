@@ -88,7 +88,7 @@ public final class PersonalizationAndMediaAuditTest {
         try(FileOutputStream out=new FileOutputStream(image)){assertTrue(sample.compress(Bitmap.CompressFormat.PNG,100,out));}
         sample.recycle();
         String[] keys={PersonalImages.wallpaperKey(key),PersonalImages.chatAvatarKey(key),
-            PersonalImages.avatarKey(key,"QA author"),PersonalImages.avatarKey(other,"QA author")};
+            PersonalImages.avatarKey(key,"QA author"),PersonalImages.avatarKey(other,"QA author"),PersonalImages.wallpaperKey(other),PersonalImages.chatAvatarKey(other)};
         try{
             inst.runOnMainSync(()->{try{
                 JSONArray registry=new JSONArray(oldRegistry.toString());
@@ -99,6 +99,10 @@ public final class PersonalizationAndMediaAuditTest {
                 call(a,"onActivityResult",new Class<?>[]{int.class,int.class,android.content.Intent.class},61,android.app.Activity.RESULT_CANCELED,null);
                 assertEquals("",get(a,"pendingImageChatKey"));
                 assertTrue(((ArrayList<?>)get(a,"pendingAvatarUsers")).isEmpty());
+                // A late successful system-picker result without an origin must never use activeKey.
+                set(a,"activeKey",other);
+                call(a,"applyPersonalImage",new Class<?>[]{Uri.class,int.class},Uri.fromFile(image),60);
+                call(a,"applyPersonalImage",new Class<?>[]{Uri.class,int.class},Uri.fromFile(image),62);
                 set(a,"pendingImageChatKey",key);
                 call(a,"applyPersonalImage",new Class<?>[]{Uri.class,int.class},Uri.fromFile(image),60);
                 assertEquals("",get(a,"pendingImageChatKey"));
@@ -115,6 +119,8 @@ public final class PersonalizationAndMediaAuditTest {
                 assertTrue(new File(new File(a.getFilesDir(),"personal_images"),file).isFile());
             }
             assertFalse("Foreign participant must not be modified",prefs.contains(keys[3]));
+            assertFalse("Orphan picker must not overwrite active chat wallpaper",prefs.contains(keys[4]));
+            assertFalse("Orphan picker must not overwrite active chat avatar",prefs.contains(keys[5]));
             assertNotNull(PersonalImages.wallpaper(a,prefs,key,Color.BLACK));
             assertNotNull(PersonalImages.circularCached(a,prefs.getString(keys[2],""),40));
         }finally{
