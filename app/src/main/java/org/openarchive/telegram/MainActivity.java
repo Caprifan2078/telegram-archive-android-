@@ -2741,11 +2741,13 @@ public class MainActivity extends Activity {
             FrameLayout oldPanel=floatingPanel;
             floatingPanel=null;autoFloating=false;
             autoFloatSourceHolder=null;autoFloatSourcePoster=null;autoFloatSourceOverlay=null;
-            stopPlayback();
-            root.removeView(oldPanel);
-            sourcePoster.setVisibility(View.VISIBLE);
-            sourceOverlay.setVisibility(View.VISIBLE);
-            startRoundPlayback(attachment,sourceHolder,sourcePoster,sourceOverlay,resumeMs,resumePlaying);
+            if(transferPreparedRound(sourceHolder)){
+                root.removeView(oldPanel);syncRoundDock();
+            }else{
+                stopPlayback();root.removeView(oldPanel);syncRoundDock();
+                sourcePoster.setVisibility(View.VISIBLE);sourceOverlay.setVisibility(View.VISIBLE);
+                startRoundPlayback(attachment,sourceHolder,sourcePoster,sourceOverlay,resumeMs,resumePlaying);
+            }
             return;
         }
         if(player==null||inlineHolder==null||!roundDecoderPrepared)return;
@@ -2770,7 +2772,12 @@ public class MainActivity extends Activity {
         if(player!=null&&roundDecoderPrepared)try{position=Math.max(0,player.getCurrentPosition());playing=player.isPlaying();}
         catch(IllegalStateException unprepared){/* keep transport intent */}
         FrameLayout origin=inlineHolder;MessageDb.Attachment attachment=playingAttachment;
-        showFloatingRound(attachment,position,playing);
+        if(roundDecoderPrepared&&player!=null&&activeTexture!=null){
+            FrameLayout destination=buildFloatingRound(attachment);
+            if(!transferPreparedRound(destination)){
+                closeFloatingRound();showFloatingRound(attachment,position,playing);
+            }
+        }else showFloatingRound(attachment,position,playing);
         autoFloatSourceHolder=origin;autoFloatSourcePoster=controls.preview;autoFloatSourceOverlay=controls.overlay;
         autoFloating=true;return true;
     }
@@ -8159,6 +8166,7 @@ public class MainActivity extends Activity {
         ++playbackGeneration; // invalidate any unresolved media callbacks from the previous tab
         roundDecoderPrepared=false;
         roundPlayRequested=false;
+        roundWatchdog=null;roundFrameSeen=false;
         if(progressUpdater!=null){handler.removeCallbacks(progressUpdater);progressUpdater=null;}
         if(playerStrip!=null)playerStrip.setVisibility(View.GONE);
         if(activeAudioButton!=null)activeAudioButton.setText("▶");
@@ -8209,6 +8217,78 @@ public class MainActivity extends Activity {
         else jump(id,"");
         scheduleFloatingCheck();
     }
+    private void onRoundFrame(){
+        roundFrameSeen=true;
+        RoundControls live=activeRound;
+        if(live==null)return;
+        if(live.preview.getVisibility()!=View.INVISIBLE)live.preview.setVisibility(View.INVISIBLE);
+        try{live.overlay.setVisibility(player!=null&&player.isPlaying()?View.GONE:View.VISIBLE);}
+        catch(Exception ignored){live.overlay.setVisibility(View.VISIBLE);}
+    }
+    private void failRoundPlayback(Uri uri){
+        FrameLayout failed=inlineHolder;RoundControls controls=activeRound;
+        boolean floating=floatingPanel!=null;
+        if(floating)closeFloatingRound();else stopPlayback();
+        if(!floating&&failed!=null&&controls!=null){
+            controls.overlay.setText("▶ Открыть в плеере");
+            controls.overlay.setTextSize(16);controls.overlay.setVisibility(View.VISIBLE);
+            failed.setOnClickListener(v->openRoundUri(uri));
+        }
+    }
+    /** Switch output surfaces on the same prepared MediaPlayer; do not seek,
+     * restart the decoder, or modify its pause/speed intent. */
+    private boolean transferPreparedRound(FrameLayout target){
+        if(!roundDecoderPrepared||player==null||activeTexture==null||target==null||
+            !(target.getTag() instanceof RoundControls)||!target.isAttachedToWindow())return false;
+        final MediaPlayer decoder=player;final int generation=playbackGeneration;
+        final TextureView previous=activeTexture;
+        final RoundControls old=activeRound,next=(RoundControls)target.getTag();
+        if(old==next)return true;
+        if(old!=null){
+            old.preview.setVisibility(View.VISIBLE);old.overlay.setVisibility(View.VISIBLE);
+            if(old.seek!=null){old.seek.setEnabled(false);old.seek.setVisibility(View.GONE);}
+            old.dragging=false;
+        }
+        inlineHolder=target;activeRound=next;
+        if(next.timer!=null)next.timer.setTag(null);
+        next.preview.setVisibility(View.VISIBLE);next.overlay.setVisibility(View.VISIBLE);
+        if(next.seek!=null){next.seek.setEnabled(true);next.seek.setVisibility(View.VISIBLE);}
+        final TextureView texture=new TextureView(this);activeTexture=texture;
+        roundWatchdog=new RoundPlaybackWatchdog();roundFrameSeen=false;
+        texture.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
+            private boolean current(){return generation==playbackGeneration&&player==decoder&&activeTexture==texture;}
+            @Override public void onSurfaceTextureAvailable(SurfaceTexture surface,int w,int h){
+                if(!current())return;
+                try{
+                    Surface output=new Surface(surface);
+                    try{decoder.setSurface(output);}finally{output.release();}
+                    updateRoundTransform(texture,decoder,w,h);
+                    next.preview.bringToFront();next.overlay.bringToFront();if(next.seek!=null)next.seek.bringToFront();
+                }catch(RuntimeException failure){
+                    if(floatingPanel!=null)closeFloatingRound();else stopPlayback();
+                    toast("Не удалось перенести видеосообщение");
+                }
+            }
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface,int w,int h){
+                if(current())updateRoundTransform(texture,decoder,w,h);
+            }
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface){
+                if(current()){
+                    activeTexture=null;
+                    handler.post(()->{
+                        if(generation!=playbackGeneration||inlineHolder!=target||isFinishing())return;
+                        if(!floatInlineRoundIfReady()){if(floatingPanel!=null)closeFloatingRound();else stopPlayback();}
+                    });
+                }
+                return true;
+            }
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture surface){if(current())onRoundFrame();}
+        });
+        target.addView(texture,1,new FrameLayout.LayoutParams(-1,-1));
+        next.preview.bringToFront();next.overlay.bringToFront();if(next.seek!=null)next.seek.bringToFront();
+        if(previous.getParent() instanceof ViewGroup)((ViewGroup)previous.getParent()).removeView(previous);
+        return true;
+    }
     private void updateRoundTransform(TextureView texture,MediaPlayer mp,int w,int h){
         if(w<=0||h<=0)return;
         try{
@@ -8243,8 +8323,7 @@ public class MainActivity extends Activity {
             inlineHolder=holder;
             TextureView texture=new TextureView(this);activeTexture=texture;
             overlay.bringToFront();
-            final boolean[] decodedFrame={false};
-            final RoundPlaybackWatchdog guard=new RoundPlaybackWatchdog();
+            roundFrameSeen=false;roundWatchdog=new RoundPlaybackWatchdog();
             // Clear feedback instead of an endless silent spinner if a device codec freezes.
             final Runnable[] diagnose={null};
             texture.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
@@ -8275,17 +8354,13 @@ public class MainActivity extends Activity {
                             if(playerPause!=null)playerPause.setText(mp.isPlaying()?"❚❚":"▶");
                             diagnose[0]=new Runnable(){
                                 @Override public void run(){
-                                    if(generation!=playbackGeneration||player!=mp||activeTexture!=texture)return;
+                                    if(generation!=playbackGeneration||player!=mp||roundWatchdog==null)return;
                                     try{
-                                        RoundPlaybackWatchdog.State health=guard.observe(
-                                            SystemClock.uptimeMillis(),mp.getCurrentPosition(),mp.isPlaying(),decodedFrame[0]);
+                                        RoundPlaybackWatchdog.State health=roundWatchdog.observe(
+                                            SystemClock.uptimeMillis(),mp.getCurrentPosition(),mp.isPlaying(),roundFrameSeen);
                                         if(health!=RoundPlaybackWatchdog.State.OK){
                                             // Do not alter the source MP4; offer the independent VideoView player.
-                                            stopPlayback();
-                                            overlay.setText("▶ Открыть в плеере");
-                                            overlay.setTextSize(16);
-                                            overlay.setVisibility(View.VISIBLE);
-                                            holder.setOnClickListener(v->openRoundUri(uri));
+                                            failRoundPlayback(uri);
                                             toast(health==RoundPlaybackWatchdog.State.FIRST_FRAME_TIMEOUT?
                                                 "Кружок не показывает кадры. Попробуй полноэкранный плеер.":
                                                 "Видео остановилось. Нажми, чтобы открыть в плеере.");
@@ -8293,9 +8368,7 @@ public class MainActivity extends Activity {
                                         }
                                         handler.postDelayed(this,600);
                                     }catch(Exception e){
-                                        stopPlayback();overlay.setText("▶ Открыть в плеере");
-                                        overlay.setVisibility(View.VISIBLE);
-                                        holder.setOnClickListener(v->openRoundUri(uri));
+                                        failRoundPlayback(uri);
                                     }
                                 }
                             };
@@ -8309,11 +8382,12 @@ public class MainActivity extends Activity {
                                         try{
                                             int current=Math.max(0,mp.getCurrentPosition());
                                             int length=Math.max(1,mp.getDuration());
-                                            if(!controls.dragging){
-                                                if(controls.seek!=null)
-                                                    controls.seek.setProgress(Math.min(1000,Math.round(1000f*current/length)));
+                                            RoundControls live=activeRound;
+                                            if(live!=null&&!live.dragging){
+                                                if(live.seek!=null)
+                                                    live.seek.setProgress(Math.min(1000,Math.round(1000f*current/length)));
                                                 String elapsed=formatTime(current/1000)+" / "+formatTime(length/1000);
-                                                if(controls.timer!=null)controls.timer.setText(elapsed);
+                                                if(live.timer!=null)live.timer.setText(elapsed);
                                                 if(playerTime!=null)playerTime.setText(elapsed);
                                             }
                                             handler.postDelayed(this,250);
@@ -8326,15 +8400,11 @@ public class MainActivity extends Activity {
                         p.setOnErrorListener((mp,what,extra)->{
                             if(mp!=player||generation!=playbackGeneration)return true;
                             toast("Не удалось воспроизвести видео-сообщение. Удержи для полного экрана.");
-                            stopPlayback();overlay.setText("▶ Открыть в плеере");
-                            overlay.setVisibility(View.VISIBLE);
-                            holder.setOnClickListener(v->openRoundUri(uri));return true;
+                            failRoundPlayback(uri);return true;
                         });
                         p.prepareAsync();
                     }catch(Exception e){
-                        stopPlayback();overlay.setText("▶ Открыть в плеере");
-                        overlay.setVisibility(View.VISIBLE);
-                        holder.setOnClickListener(v->openRoundUri(uri));toast("Ошибка воспроизведения MP4");
+                        failRoundPlayback(uri);toast("Ошибка воспроизведения MP4");
                     }
                 }
                 @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface,int w,int h){
@@ -8358,11 +8428,7 @@ public class MainActivity extends Activity {
                 }
                 @Override public void onSurfaceTextureUpdated(SurfaceTexture surface){
                     if(generation!=playbackGeneration||activeTexture!=texture)return;
-                    decodedFrame[0]=true;
-                    if(poster.getVisibility()!=View.INVISIBLE)poster.setVisibility(View.INVISIBLE);
-                    try{if(player!=null&&player.isPlaying())overlay.setVisibility(View.GONE);
-                        else overlay.setVisibility(View.VISIBLE);}
-                    catch(Exception ignored){overlay.setVisibility(View.VISIBLE);}
+                    onRoundFrame();
                 }
             });
             holder.addView(texture,1,new FrameLayout.LayoutParams(-1,-1));
@@ -8371,7 +8437,7 @@ public class MainActivity extends Activity {
             // A missing original is common in Telegram exports without media.
             // Never leave a fake "playing" strip when no decoder exists.
             if(generation==playbackGeneration){
-                stopPlayback();
+                if(floatingPanel!=null)closeFloatingRound();else stopPlayback();
                 overlay.setText("⚠ Нет файла");
                 overlay.setTextSize(14);
                 overlay.setVisibility(View.VISIBLE);
@@ -9317,6 +9383,11 @@ public class MainActivity extends Activity {
     }
     private void showFloatingRound(MessageDb.Attachment a,int resume,boolean playing){
         closeFloatingRound();
+        FrameLayout round=buildFloatingRound(a);
+        RoundControls controls=(RoundControls)round.getTag();
+        startRoundPlayback(a,round,controls.preview,controls.overlay,resume,playing);
+    }
+    private FrameLayout buildFloatingRound(MessageDb.Attachment a){
         final FrameLayout panel=new FrameLayout(this);floatingPanel=panel;
         int widthDp=Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
         final int diameter=ChatControlSizing.floatingRound(widthDp,false);
@@ -9364,8 +9435,7 @@ public class MainActivity extends Activity {
                 }return false;
             }
         });
-        // Playback may resolve asynchronously; the media generation check drops stale callbacks.
-        startRoundPlayback(a,round,preview,play,resume,playing);
+        return round;
     }
 
     @Override protected void onPause(){
