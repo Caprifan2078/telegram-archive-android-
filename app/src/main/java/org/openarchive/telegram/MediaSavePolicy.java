@@ -47,6 +47,12 @@ final class MediaSavePolicy {
             case "wav": mime="audio/wav";break;
             case "tgs": mime="application/x-tgsticker";break;
             case "txt": mime="text/plain";break;
+            case "pdf": mime="application/pdf";break;
+            case "docx": mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document";break;
+            case "xlsx": mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";break;
+            case "pptx": mime="application/vnd.openxmlformats-officedocument.presentationml.presentation";break;
+            case "zip": mime="application/zip";break;
+            case "epub": mime="application/epub+zip";break;
             default: mime="application/octet-stream";
         }
         String type=kind==null?"":kind.toLowerCase(Locale.ROOT);
@@ -59,7 +65,7 @@ final class MediaSavePolicy {
             else if(type.equals("voice")||type.equals("audio"))dest=Destination.MUSIC;
         }
         // Missing original extension must not cause a fake format or an invalid Gallery entry.
-        if(mime.equals("application/octet-stream")||mime.equals("application/x-tgsticker"))dest=Destination.DOWNLOADS;
+        if(mime.startsWith("application/"))dest=Destination.DOWNLOADS;
         return new Spec(name,mime,dest);
     }
     static boolean isActualMp3(Spec spec){return "audio/mpeg".equals(spec.mime);}
