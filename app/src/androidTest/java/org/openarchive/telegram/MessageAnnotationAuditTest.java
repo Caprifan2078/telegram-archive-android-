@@ -72,6 +72,10 @@ public final class MessageAnnotationAuditTest {
                 click(By.descContains("Добавить в избранное"));await(()->check.isFavorite(id));
                 scenario.onActivity(a->invoke(a,"messageActions",new Class<?>[]{MessageDb.Item.class},m));
                 click(By.descContains("Закрепить сообщение"));await(()->check.isPinned(id));
+                scenario.onActivity(a->invoke(a,"messageActions",new Class<?>[]{MessageDb.Item.class},m));
+                click(By.descContains("Цветовая метка"));click(By.text("Синяя"));
+                await(()->check.messageMark(id)==MessageMark.BLUE);
+                assertNotNull(device.wait(Until.findObject(By.desc("Цветовая метка: Синяя")),10000));
                 // Select a fragment via Android's accessibility text selection, not a string mock.
                 scenario.onActivity(a->invoke(a,"quoteMessage",new Class<?>[]{MessageDb.Item.class},m));
                 assertNotNull(device.wait(Until.findObject(By.text(body)),10000));
@@ -112,6 +116,11 @@ public final class MessageAnnotationAuditTest {
                 await(()->!prefs.getBoolean("hidden_chat_"+key,true));
                 assertNotNull(device.wait(Until.findObject(By.text(chat)),10000));
                 click(By.text(chat));assertNotNull(device.wait(Until.findObject(By.text(body)),15000));
+                assertNotNull(device.wait(Until.findObject(By.desc("Цветовая метка: Синяя")),10000));
+                scenario.onActivity(a->invoke(a,"messageActions",new Class<?>[]{MessageDb.Item.class},m));
+                click(By.descContains("Изменить цветовую метку"));click(By.text("Без метки"));
+                await(()->check.messageMark(id)==MessageMark.NONE);
+                assertTrue(device.wait(Until.gone(By.desc("Цветовая метка: Синяя")),10000));
                 // Confirm original text and rows are unchanged by local annotation.
                 assertEquals(2,check.totalMessages());assertTrue(check.hasMessage(id));assertTrue(check.isPinned(id));assertTrue(check.isFavorite(id));
                 scenario.onActivity(a->invoke(a,"messageActions",new Class<?>[]{MessageDb.Item.class},m));
