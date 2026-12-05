@@ -1,11 +1,11 @@
-name: QA211 physical UI control and import self-audit
+name: QA212 cancellation and cumulative stability audit
 on:
   push:
-    branches: [qa/qa211-touch-targets-20261205]
+    branches: [qa/qa212-import-cancellation-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa211-${{ github.ref }}
+  group: qa212-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   host:
@@ -31,6 +31,10 @@ jobs:
         run: |
           javac -encoding UTF-8 -d /tmp/touch-check app/src/main/java/org/openarchive/telegram/ChatControlSizing.java qa/host_tests/ChatControlSizingHostCheck.java
           java -cp /tmp/touch-check org.openarchive.telegram.ChatControlSizingHostCheck
+      - name: Stress cancellation and worker isolation
+        run: |
+          javac -encoding UTF-8 -d /tmp/cancel-check app/src/main/java/org/openarchive/telegram/ImportCancellation.java qa/host_tests/ImportCancellationHostCheck.java
+          java -cp /tmp/cancel-check org.openarchive.telegram.ImportCancellationHostCheck
   android:
     needs: host
     if: github.event.repository.private == false
@@ -75,7 +79,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa211-self-audit-results
+          name: qa212-stability-audit-results
           retention-days: 7
           path: |
             app/build/test-results/
