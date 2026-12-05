@@ -146,6 +146,7 @@ public class MainActivity extends Activity {
     private FreshImport freshImport;
     private volatile boolean freshImportDestroyed;
     private String freshImportProgress="";
+    private boolean freshBatchAutoOpen;
     private static final class FreshImport {
         final Uri source;final int startToken;final boolean fromHome;
         String label="",extension="";
@@ -3724,6 +3725,7 @@ public class MainActivity extends Activity {
             freshImportQueue.addLast(source);added++;
         }
         if(added==0)return;
+        freshBatchAutoOpen=freshImport==null&&freshImportQueue.size()==1;
         if(freshImport!=null)renderFreshImportProgress();else startNextFreshImport();
     }
     private void renderFreshImportProgress(){
@@ -3747,10 +3749,14 @@ public class MainActivity extends Activity {
         freshImport=job;freshImportProgress="Проверяю файл…";renderFreshImportProgress();
         freshImportWorker.execute(()->{
             try{
-                String name=displayDocumentName(uri);
+                String name=null;
+                try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+                    if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);
+                }catch(Exception ignored){}
+                if(name==null&&"file".equals(uri.getScheme()))name=uri.getLastPathSegment();
                 if(name==null||name.trim().isEmpty())name="Выбранный файл";
                 String lower=name.toLowerCase(Locale.ROOT);
-                final String label=name;
+                final String label=clip(name.replaceAll("[\\p{Cc}\\p{Cf}]"," "),120);
                 final String extension=lower.endsWith(".html")||lower.endsWith(".htm")?"html":ArchiveFileImport.detectFormat(this,uri,label);
                 runOnUiThread(()->{
                     if(freshImport!=job||freshImportDestroyed||isFinishing())return;
@@ -3759,7 +3765,7 @@ public class MainActivity extends Activity {
                         AlertDialog dialog=new FontDialog.Builder(this).setTitle("Импорт HTML Telegram")
                             .setMessage("Сообщения откроются как обычная переписка. Для медиа выбери полный экспорт Telegram.")
                             .setNegativeButton("Отмена",null)
-                            .setPositiveButton("Импортировать",(d,w)->importCompressed(uri,extension,label,null)).create();
+                            .setPositiveButton("Импортировать",null).create();
                         final boolean[] started={false};
                         dialog.setOnShowListener(d->{
                             FontDialog.decorate(dialog);
@@ -3875,7 +3881,7 @@ public class MainActivity extends Activity {
                         o.put("tree","local:"+root.getAbsolutePath());archives.put(o);saveRegistry();
                         // A single import initiated on the unchanged home screen
                         // may open as before; never hijack an ongoing conversation.
-                        boolean open=job.fromHome&&home&&job.startToken==loadToken&&freshImportQueue.isEmpty();
+                        boolean open=freshBatchAutoOpen&&job.fromHome&&home&&job.startToken==loadToken&&freshImportQueue.isEmpty();
                         if(open)activateArchive(key);
                         else if(home&&"chat".equals(screen))renderHome();
                         toast("Импорт завершён: "+label);
@@ -3900,7 +3906,7 @@ public class MainActivity extends Activity {
                     final boolean[] retry={false};
                     AlertDialog.Builder failure=new FontDialog.Builder(this)
                         .setTitle(auth?"Пароль не подошёл":decoded?"Переписка не прочитана":"Не удалось распаковать архив")
-                        .setMessage("Формат: "+extension.toUpperCase(Locale.ROOT)+"\\n"+message+"\\nИсходный файл не изменён.")
+                        .setMessage("Формат: "+extension.toUpperCase(Locale.ROOT)+"\n"+message+"\nИсходный файл не изменён.")
                         .setNegativeButton("Пропустить",null);
                     if(!decoded&&!"html".equals(extension))
                         failure.setPositiveButton(auth?"Другой пароль":"Ввести пароль",(d,w)->{retry[0]=true;confirmArchiveImport(source,extension,label);});
