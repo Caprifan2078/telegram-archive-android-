@@ -77,7 +77,7 @@ final class ArchiveFileImport {
         final long priorTotal;
         final int priorCount;
         final File storage;
-        long nextSpaceCheck=0, remainingSpace=0;
+        long nextSpaceCheck=0, remainingSpace=0, lastProgress=0;
         Budget(long priorTotal,int priorCount,File storage){this.priorTotal=priorTotal;this.priorCount=priorCount;this.storage=storage;}
         int sevenZDeclared=-1,sevenZHtml=-1,sevenZHtmlCandidates=-1;
         String sevenZReadMode="";
@@ -228,8 +228,11 @@ final class ArchiveFileImport {
         return target;
     }
     private static void emit(Budget budget,Progress progress){
-        if(budget.count==1||budget.count%100==0)
-            progress.update("Распаковываю: "+budget.count+" файлов · "+(budget.total/1048576)+" МБ");
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(budget.lastProgress==0||now-budget.lastProgress>=750){
+            budget.lastProgress=now;
+            progress.update("Распаковываю: "+budget.count+" записей · "+(budget.total/1048576)+" МБ");
+        }
     }
     private static void extractZip(Context ctx,Uri uri,File root,Budget budget,Progress progress) throws Exception{
         try(InputStream source=ctx.getContentResolver().openInputStream(uri)){
@@ -259,8 +262,20 @@ final class ArchiveFileImport {
             }
         }
     }
+    private static boolean zipPasswordHint(Context ctx,Uri uri){
+        // A pipe or unusual provider retains the original streaming fallback.
+        try{
+            android.os.ParcelFileDescriptor descriptor=ctx.getContentResolver().openFileDescriptor(uri,"r");
+            if(descriptor==null)return false;
+            try(FileInputStream input=new android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor)){
+                return ZipPasswordProbe.encrypted(input.getChannel());
+            }
+        }catch(IOException|RuntimeException unavailable){return false;}
+    }
     private static void extractZipWithPassword(Context ctx,Uri uri,File root,char[] password,
             Budget budget,Progress progress)throws Exception{
+        if((password==null||password.length==0)&&zipPasswordHint(ctx,uri))
+            throw new PasswordRequired("ZIP защищён паролем. Введи пароль от архива.");
         // Each reader gets its own password copy; no retry depends on a reader's internal buffer.
         char[] attempt=password==null?null:password.clone();
         try{
@@ -358,7 +373,7 @@ final class ArchiveFileImport {
                 // Iteration exposes metadata only; extract(name) assigns the configured password.
                 // Still stream into our own checked output path, never call extract(Path).
                 try(InputStream in=reader.extract(entry.getName()).getInputStream();OutputStream out=new BufferedOutputStream(new FileOutputStream(target))){
-                    int n;while((n=in.read(buf))!=-1){written+=n;if(written>size)throw new IOException("Размер ZIP не совпадает");budget.add(n,written);out.write(buf,0,n);}
+                    int n;while((n=in.read(buf))!=-1){written+=n;if(written>size)throw new IOException("Размер ZIP не совпадает");budget.add(n,written);out.write(buf,0,n);emit(budget,progress);}
                 }
                 if(written!=size)throw new IOException("Файл ZIP распакован не полностью");
                 emit(budget,progress);
@@ -393,7 +408,7 @@ final class ArchiveFileImport {
                     try(OutputStream out=new BufferedOutputStream(new FileOutputStream(target))){
                         int count;while((count=zip.read(bytes))!=-1){
                             written+=count;budget.add(count,written);
-                            out.write(bytes,0,count);
+                            out.write(bytes,0,count);emit(budget,progress);
                         }
                     }
                     emit(budget,progress);
@@ -446,7 +461,7 @@ final class ArchiveFileImport {
                         int n;
                         while((n=input.read(buffer))!=-1){
                             written+=n;budget.add(n,written);
-                            output.write(buffer,0,n);
+                            output.write(buffer,0,n);emit(budget,progress);
                         }
                     }
                     emit(budget,progress);
@@ -553,7 +568,7 @@ final class ArchiveFileImport {
                     int count;while((count=archive.read(bytes))!=-1){
                         written+=count;
                         if(written>entry.getSize())throw new IOException("Размер распакованного файла 7z превышает объявленный");
-                        budget.add(count,written);out.write(bytes,0,count);
+                        budget.add(count,written);out.write(bytes,0,count);emit(budget,progress);
                     }
                 }
                 if(written!=entry.getSize())throw new IOException("Файл 7z распакован не полностью");
