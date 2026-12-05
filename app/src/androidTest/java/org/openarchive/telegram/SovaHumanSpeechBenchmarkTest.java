@@ -1,0 +1,101 @@
+package org.openarchive.telegram;
+
+import android.content.Context;
+import android.net.Uri;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import java.io.*;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import static org.junit.Assert.*;
+
+/** Fixed public test split; never log raw speech or hypotheses. */
+public final class SovaHumanSpeechBenchmarkTest {
+    private static final String DIR="qa-human-speech/";
+    private static final int COUNT=12;
+    private static final String REVISION="d9197eacfb0afff29d90a2d4e7d0d98a5dfb54bc";
+    private final Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
+    private final android.content.res.AssetManager assets=InstrumentationRegistry.getInstrumentation().getContext().getAssets();
+
+    @Test public void tinyHumanRussian()throws Exception{benchmark(SpeechModelFiles.TINY);}
+    @Test public void baseHumanRussian()throws Exception{benchmark(SpeechModelFiles.BASE);}
+    @Test public void gigaAmHumanRussian()throws Exception{benchmark(SpeechModelFiles.GIGA);}
+
+    private JSONArray manifest()throws Exception{
+        try(InputStream in=assets.open(DIR+"manifest.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[4096];int n;
+            while((n=in.read(buf))!=-1){if(out.size()+n>65536)throw new IOException("Oversized benchmark manifest");out.write(buf,0,n);}
+            JSONObject m=new JSONObject(out.toString("UTF-8"));
+            assertEquals("bond005/sova_rudevices",m.getString("dataset"));
+            assertEquals(REVISION,m.getString("revision"));
+            assertEquals("test",m.getString("split"));
+            assertEquals(COUNT,m.getJSONArray("samples").length());
+            return m.getJSONArray("samples");
+        }
+    }
+
+    private void benchmark(SpeechModelFiles.Spec spec)throws Exception{
+        JSONArray entries=manifest();
+        AtomicBoolean cancel=new AtomicBoolean();
+        SpeechModelFiles.install(target.getNoBackupFilesDir(),spec,cancel,ignored->{});
+        java.lang.reflect.Method method=Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",
+            Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class);
+        int words=0,errors=0,chars=0,charErrors=0,failures=0,passed=0,completed=0;
+        long durationSamples=0,elapsed=0;
+        HashSet<Integer> rows=new HashSet<>();
+        HashSet<String> hashes=new HashSet<>();
+        for(int i=0;i<entries.length();i++){
+            JSONObject row=entries.getJSONObject(i);
+            String name=String.format(Locale.ROOT,"sample-%03d.wav",i);
+            assertEquals(name,row.getString("name"));
+            assertTrue("Duplicate corpus row",rows.add(row.getInt("row")));
+            String hash=row.getString("sha256");
+            assertTrue("Duplicate recording",hashes.add(hash));
+            String reference=row.getString("reference");
+            assertTrue("Missing reference",SpeechBenchmarkMetrics.normalized(reference).split(" ").length>=4);
+            long samples=row.getLong("samples");
+            assertTrue("Unexpected duration",samples>=16000&&samples<=160000);
+            File file=File.createTempFile("human-speech-",".wav",target.getCacheDir());
+            try{
+                try(InputStream in=assets.open(DIR+name);OutputStream out=new FileOutputStream(file)){
+                    byte[] buf=new byte[8192];int n;long size=0;
+                    while((n=in.read(buf))!=-1){size+=n;if(size>400000)throw new IOException("Oversized audio");out.write(buf,0,n);}
+                }
+                assertEquals("Fixture checksum mismatch",hash,SpeechModelFiles.hash(file,cancel));
+                String output="";
+                long started=android.os.SystemClock.elapsedRealtime();
+                boolean failed=false;
+                try{
+                    String decoded=(String)method.invoke(null,target,Uri.fromFile(file),spec.key,"ru",cancel,(Consumer<String>)ignored->{});
+                    if(decoded!=null)output=decoded;
+                    if(SpeechBenchmarkMetrics.normalized(output).isEmpty()||SpeechQualityPolicy.repeatedLoop(output)){
+                        output="";failed=true;
+                    }
+                }catch(java.lang.reflect.InvocationTargetException exception){
+                    Throwable cause=exception.getCause();
+                    if(cause instanceof InterruptedIOException||cause instanceof InterruptedException)throw (Exception)cause;
+                    if(cause instanceof Error)throw new AssertionError("Native inference error: "+cause.getClass().getSimpleName());
+                    failed=true;
+                    android.util.Log.i("SovaSpeechQA","model="+spec.key+" sample="+i+" error_type="+(cause==null?"unknown":cause.getClass().getSimpleName()));
+                }
+                elapsed+=android.os.SystemClock.elapsedRealtime()-started;
+                durationSamples+=samples;
+                if(failed)failures++;else completed++;
+                SpeechBenchmarkMetrics.Score score=SpeechBenchmarkMetrics.score(reference,output);
+                words+=score.words;errors+=score.wordErrors;chars+=score.chars;charErrors+=score.charErrors;
+                if(!failed&&score.wer()<=.35&&score.cer()<=.25)passed++;
+                android.util.Log.i("SovaSpeechQA","model="+spec.key+" sample="+i+" failed="+failed+" "+score.report());
+            }finally{file.delete();}
+        }
+        assertEquals(COUNT,completed+failures);
+        android.util.Log.i("SovaSpeechQA",String.format(Locale.ROOT,
+            "summary model=%s attempted=%d completed=%d failed=%d quality_pass=%d micro_wer=%.4f (%d/%d) micro_cer=%.4f (%d/%d) rtf=%.4f",
+            spec.key,COUNT,completed,failures,passed,(double)errors/words,errors,words,(double)charErrors/chars,charErrors,chars,elapsed*16.0/durationSamples));
+        // Diagnostic coverage only: the separate strict quality gate remains unchanged.
+        assertTrue("All human speech inferences failed for "+spec.key,completed>0);
+    }
+}
