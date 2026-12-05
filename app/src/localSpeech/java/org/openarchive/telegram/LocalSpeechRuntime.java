@@ -18,6 +18,29 @@ public final class LocalSpeechRuntime {
         SpeechModelFiles.Spec spec=SpeechModelFiles.byKey(modelKey);
         File dir=SpeechModelFiles.verify(context.getNoBackupFilesDir(),spec,cancel);
         SpeechModelFiles.cancelled(cancel);
+        try{
+            return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.TAIL_FRAMES);
+        }catch(DecoderLoop first){
+            // Retry the same selected Whisper model with a different end-of-audio
+            // padding, only for a detected repetition failure. Never store partial
+            // output, switch models silently, or retry cancellation/IO errors.
+            SpeechModelFiles.cancelled(cancel);
+            if(spec==SpeechModelFiles.GIGA)throw first;
+            progress.accept("Повторы в ответе модели. Повторяю распознавание с другим окончанием звука…");
+            try{
+                return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.RETRY_TAIL_FRAMES);
+            }catch(DecoderLoop second){
+                second.addSuppressed(first);throw second;
+            }
+        }
+    }
+    private static final class DecoderLoop extends IOException {
+        DecoderLoop(String stamp){super("Распознавание зациклилось на "+stamp+
+            ". Попробуй другую модель или язык; ненадёжный текст не сохранён.");}
+    }
+    private static String recognizeAttempt(Context context,Uri uri,SpeechModelFiles.Spec spec,File dir,
+            String language,AtomicBoolean cancel,Consumer<String> progress,int tailFrames)throws Exception{
+        SpeechModelFiles.cancelled(cancel);
         OfflineModelConfig model=new OfflineModelConfig();
         if(spec==SpeechModelFiles.GIGA){
             com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig transducer=new com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig();
@@ -31,7 +54,7 @@ public final class LocalSpeechRuntime {
             whisper.setEncoder(new File(dir,spec.names[0]).getAbsolutePath());
             whisper.setDecoder(new File(dir,spec.names[1]).getAbsolutePath());
             whisper.setLanguage("ru".equals(language)?"ru":"");whisper.setTask("transcribe");
-            whisper.setTailPaddings(SpeechQualityPolicy.TAIL_FRAMES);
+            whisper.setTailPaddings(tailFrames);
             model.setWhisper(whisper);model.setTokens(new File(dir,spec.names[2]).getAbsolutePath());
             model.setModelType("whisper");
         }
@@ -61,7 +84,7 @@ public final class LocalSpeechRuntime {
                     SpeechModelFiles.cancelled(cancel);
                     String result=recognizer.getResult(stream).getText().trim();
                     if(SpeechQualityPolicy.repeatedLoop(result))
-                        throw new IOException("Распознавание зациклилось на "+stamp+". Попробуй другую модель или язык; ненадёжный текст не сохранён.");
+                        throw new DecoderLoop(stamp);
                     if(!result.isEmpty()){
                         if(text.length()+result.length()+20>32000)throw new IOException("Слишком длинная расшифровка; раздели запись");
                         if(text.length()>0)text.append("\n\n");
