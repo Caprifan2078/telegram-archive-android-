@@ -192,6 +192,17 @@ public class MainActivity extends Activity {
     private boolean homeRoundDocked;
     private VerticalTimeline verticalTimeline;
     private TextView chatFastLabel;
+    private TextView chatDateBadge;
+    // Keep dates attached to row identity, including prepended/evicted windows.
+    // Weak keys ensure discarded rows do not retain their messages.
+    private final Map<View,String> chatRowDays=new java.util.WeakHashMap<>();
+    private boolean chatDateReady,chatDateFramePending,chatDateShown;
+    private String chatBadgeDay;
+    private final Runnable chatDateFrame=()->updateFloatingChatDate();
+    private final Runnable chatDateHide=()->fadeFloatingChatDate();
+    private ValueAnimator chatJumpAnimator,nearbyFocusAnimator;
+    private View nearbyFocusRow;
+    private long chatJumpRequest;
     private final int[] participantColors={0xff315c79,0xff665184,0xff326c65,0xff75513f,0xff5d607f,0xff724d68,0xff52683a,0xff426884};
     private LinearLayout base,list,filterBar,bottomNav,searchArea,toolArea,savedComposer;
     private LinearLayout importProgressPanel;private TextView importProgressText;private Button cancelImportButton;
@@ -1466,6 +1477,9 @@ public class MainActivity extends Activity {
     }
     /** Direct route renderers bypass showPage(), so clear both gallery overlays together. */
     private void hideGalleryOverlay(){
+        resetFloatingChatDate();
+        cancelChatJumpMotion();
+        clearNearbyFocus();
         if(mediaRecycler!=null)mediaRecycler.setVisibility(View.GONE);
         if(mediaFastScroller!=null)mediaFastScroller.setVisibility(View.GONE);
         if(mediaFastLabel!=null)mediaFastLabel.setVisibility(View.GONE);
@@ -3111,6 +3125,7 @@ public class MainActivity extends Activity {
             @Override public boolean dispatchTouchEvent(MotionEvent event){
                 int action=event.getActionMasked();
                 if(action==MotionEvent.ACTION_DOWN){
+                    cancelChatJumpMotion();
                     gestureStartY=event.getY();startedAtTop=getScrollY()<=px(24);
                 }
                 boolean handled=super.dispatchTouchEvent(event);
@@ -3122,11 +3137,14 @@ public class MainActivity extends Activity {
         };
         scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);
         scroll.setOnScrollChangeListener((View.OnScrollChangeListener)(v,x,y,ox,oy)->{
-            if(!home&&!loadingMore){
+            if(!home&&!loadingMore&&chatJumpAnimator==null){
                 if("chat".equals(screen)&&ChatWindowPolicy.shouldPrepend(chatOffset,y,scroll.getHeight(),y-oy))prependMessages();
                 else if(("chat".equals(screen)||"search".equals(screen))&&ChatWindowPolicy.shouldAppend(getOffset(),"chat".equals(screen)?autoLoaded:searchLoaded,total,y,scroll.getHeight(),list.getHeight(),y-oy))appendMessages();
             }
-            if(!home&&"chat".equals(screen)){scheduleFloatingCheck();scheduleReadingSave();}
+            if(!home&&"chat".equals(screen)){
+                if(y!=oy)scheduleFloatingChatDate();
+                scheduleFloatingCheck();scheduleReadingSave();
+            }
         });
         scrollHost=new FrameLayout(this);
         base.addView(scrollHost,new LinearLayout.LayoutParams(-1,0,1));
@@ -3179,6 +3197,18 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams chatFastLabelParams=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.CENTER_VERTICAL);
         chatFastLabelParams.rightMargin=px(ChatControlSizing.GUTTER);
         scrollHost.addView(chatFastLabel,chatFastLabelParams);
+        chatDateBadge=text("",12,FG);
+        chatDateBadge.setGravity(Gravity.CENTER);
+        chatDateBadge.setPadding(px(12),px(6),px(12),px(6));
+        chatDateBadge.setBackground(outlined(PANEL,18,false));
+        chatDateBadge.setMaxLines(2);chatDateBadge.setEllipsize(TextUtils.TruncateAt.END);
+        chatDateBadge.setMaxWidth(Math.max(px(120),getResources().getDisplayMetrics().widthPixels-px(96)));
+        chatDateBadge.setVisibility(View.GONE);
+        chatDateBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        chatDateBadge.setClickable(false);chatDateBadge.setFocusable(false);
+        FrameLayout.LayoutParams dateBounds=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        dateBounds.topMargin=px(7);dateBounds.rightMargin=px(24);
+        scrollHost.addView(chatDateBadge,dateBounds);
         list=column();list.setPadding(px(3),px(6),px(3),px(14));scroll.addView(list);
         LinearLayout bottom=row();bottom.setGravity(Gravity.CENTER_VERTICAL);
         bottomPager=bottom;base.addView(bottom,p(-1,52));
@@ -3209,6 +3239,7 @@ public class MainActivity extends Activity {
         });
     }
     private void refreshTabs(){
+        if(home||!"chat".equals(screen)){resetFloatingChatDate();cancelChatJumpMotion();clearNearbyFocus();}
         bottomNav.setVisibility(View.GONE);
         for(int i=0;i<bottomNav.getChildCount();i++){
             TextView t=(TextView)bottomNav.getChildAt(i);boolean selected=screen.equals(t.getTag())||("favorites".equals(screen)&&"media".equals(t.getTag()));
@@ -4016,6 +4047,9 @@ public class MainActivity extends Activity {
     private int getLimit(){return screen.equals("media")?MEDIA_PAGE:PAGE;}
     private void setOffset(int x){switch(screen){case "media":mediaOffset=x;break;case "search":searchOffset=x;break;case "favorites":favOffset=x;break;default:chatOffset=x;}}
     private void showPage(){
+        resetFloatingChatDate();
+        cancelChatJumpMotion();
+        clearNearbyFocus();
         lastAppliedJumpId=-1;
         if(chatFastLabel!=null)chatFastLabel.setVisibility(View.GONE);
         // Every destination (cinema, chronology and combined timelines included)
@@ -4081,7 +4115,10 @@ public class MainActivity extends Activity {
             mediaAdapter.reset();
         }
         loadingMore="chat".equals(tab)||"search".equals(tab);
-        backPage.setEnabled(false);nextPage.setEnabled(false);status.setVisibility(View.VISIBLE);status.setText("Загружаю…");
+        backPage.setEnabled(false);nextPage.setEnabled(false);
+        // An in-chat context jump must not resize the viewport via a transient status strip.
+        status.setVisibility("chat".equals(tab)&&highlightId>0&&archive.equals(renderedReadingArchive)?View.GONE:View.VISIBLE);
+        status.setText("Загружаю…");
         worker.execute(()->{
             try{
                 if(token!=loadToken)return;
@@ -4243,7 +4280,7 @@ public class MainActivity extends Activity {
                             "search".equals(tab)?(search.isEmpty()?"Введите слово или фразу":("Сообщений: "+count+"  ·  Точных вхождений «"+clip(search,28)+"»: "+stats.literalOccurrences+(deepMode?"":"  ·  Быстрый поиск учитывает начала слов"))):
                             "favorites".equals(tab)?"Твои избранные сообщения": "История · удерживай сообщение для действий");
                 });
-            }catch(Exception e){runOnUiThread(()->{if(sameScreenRequest(source,archive,token)){loadingMore=false;status.setText("Не удалось прочитать базу: "+e.getMessage());}});}
+            }catch(Exception e){runOnUiThread(()->{if(sameScreenRequest(source,archive,token)){loadingMore=false;status.setVisibility(View.VISIBLE);status.setText("Не удалось прочитать базу: "+e.getMessage());}});}
         });
     }
     /** Analytics is a read-only, anonymous-by-default view of the current chat DB. */
@@ -5151,6 +5188,68 @@ public class MainActivity extends Activity {
         java.util.regex.Matcher m=CLOCK_PATTERN.matcher(s);
         return m.find()?m.group(1):clip(s,22);
     }
+    private static final java.time.format.DateTimeFormatter FLOATING_CHAT_DATE_FORMAT=
+        java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy, EEEE",Locale.forLanguageTag("ru-RU"));
+    private String floatingDateLabel(String day){
+        if(day==null||day.isEmpty())return "Дата неизвестна";
+        try{
+            ChatTrends.Moment moment=ChatTrends.parse(day);
+            if(moment!=null)return moment.day.format(FLOATING_CHAT_DATE_FORMAT);
+        }catch(Exception ignored){}
+        return day;
+    }
+    private boolean floatingChatDateAllowed(){
+        return chatDateReady&&!home&&"chat".equals(screen)&&activeKey.equals(renderedReadingArchive)
+            &&scroll!=null&&scroll.isShown()&&chatDateBadge!=null&&list!=null;
+    }
+    private void resetFloatingChatDate(){
+        chatDateReady=false;chatDateShown=false;chatBadgeDay=null;
+        if(scroll!=null)scroll.removeCallbacks(chatDateFrame);
+        chatDateFramePending=false;handler.removeCallbacks(chatDateHide);
+        if(chatDateBadge!=null){chatDateBadge.animate().cancel();chatDateBadge.setAlpha(1f);chatDateBadge.setVisibility(View.GONE);}
+    }
+    private void scheduleFloatingChatDate(){
+        if(!floatingChatDateAllowed()||chatDateFramePending)return;
+        chatDateFramePending=true;scroll.postOnAnimation(chatDateFrame);
+    }
+    private void updateFloatingChatDate(){
+        chatDateFramePending=false;
+        if(!floatingChatDateAllowed())return;
+        int y=scroll.getScrollY(),end=y+scroll.getHeight();
+        // Rows are laid out monotonically; skip non-message separators after binary search.
+        int lo=0,hi=list.getChildCount();
+        while(lo<hi){
+            int mid=lo+(hi-lo)/2;
+            if(list.getChildAt(mid).getBottom()<=y)lo=mid+1;else hi=mid;
+        }
+        String date=null;
+        for(int i=lo;i<list.getChildCount();i++){
+            View child=list.getChildAt(i);
+            if(child.getTop()>=end)break;
+            if(child.getHeight()>0&&child.getBottom()>y&&child.getTag() instanceof Long){
+                date=chatRowDays.get(child);if(date!=null)break;
+            }
+        }
+        if(date==null){fadeFloatingChatDate();return;}
+        if(!date.equals(chatBadgeDay)){chatBadgeDay=date;chatDateBadge.setText(floatingDateLabel(date));}
+        if(!chatDateShown){
+            chatDateShown=true;chatDateBadge.animate().cancel();
+            if(chatDateBadge.getVisibility()!=View.VISIBLE){chatDateBadge.setAlpha(0f);chatDateBadge.setVisibility(View.VISIBLE);}
+            int duration=motionDuration(140);
+            if(duration==0)chatDateBadge.setAlpha(1f);
+            else chatDateBadge.animate().alpha(1f).setDuration(duration).setInterpolator(new DecelerateInterpolator()).start();
+        }
+        handler.removeCallbacks(chatDateHide);handler.postDelayed(chatDateHide,1350);
+    }
+    private void fadeFloatingChatDate(){
+        if(chatDateBadge==null||!chatDateShown)return;
+        chatDateShown=false;chatDateBadge.animate().cancel();
+        int duration=motionDuration(160);
+        if(duration==0){chatDateBadge.setVisibility(View.GONE);chatDateBadge.setAlpha(1f);return;}
+        chatDateBadge.animate().alpha(0f).setDuration(duration).withEndAction(()->{
+            if(!chatDateShown){chatDateBadge.setVisibility(View.GONE);chatDateBadge.setAlpha(1f);}
+        }).start();
+    }
     private void dateSeparator(String date){
         String label=date.isEmpty()?"Дата неизвестна":date;
         try{
@@ -5181,6 +5280,7 @@ public class MainActivity extends Activity {
             boolean continued=!results&&previousSender!=null&&previousSender.equalsIgnoreCase(sender);
             boolean own=!mine.isEmpty()&&mine.equalsIgnoreCase(sender);
             LinearLayout line=row();line.setTag(Long.valueOf(m.id));line.setGravity(own?Gravity.RIGHT:Gravity.LEFT);
+            if(!results&&"chat".equals(screen))chatRowDays.put(line,date);
             LinearLayout.LayoutParams linep=p(-1,-2);
             linep.setMargins(px(2),continued?0:px(3),px(2),continued?px(1):px(3));
             list.addView(line,linep);
@@ -5294,6 +5394,7 @@ public class MainActivity extends Activity {
             previousSender=sender;
         }
         lastRenderedDay=last;
+        if(!append&&!results&&"chat".equals(screen)&&!home)chatDateReady=true;
         // Layout can recreate the source without a scroll callback; check the return
         // after the new chat tiles have attached rather than holding a stale bubble.
         if((autoFloating||(playingAttachment!=null&&"round".equals(playingAttachment.kind)))
@@ -5325,10 +5426,17 @@ public class MainActivity extends Activity {
                     int inset=Math.min(px(12),Math.max(0,available-target.getHeight()));
                     scroll.scrollTo(0,Math.max(0,target.getTop()-inset));
                     lastAppliedJumpId=id;
-                    if(targetBubble!=null)targetBubble.postDelayed(()->{
-                        if(renderedToken==loadToken&&target.getParent()==list)
-                            pulseMessage(target,targetBubble,color,id);
-                    },190);
+                    // Distant jumps resolve to the final measured row before fading in.
+                    // Do not animate through thousands of unrelated messages.
+                    int arrival=motionDuration(190);
+                    if(arrival>0){
+                        list.animate().cancel();list.setTranslationY(0f);list.setAlpha(.82f);
+                        list.animate().alpha(1f).setDuration(arrival).setInterpolator(new DecelerateInterpolator()).start();
+                    }
+                    scheduleFloatingChatDate();
+                    // Begin fading immediately so a superseding jump cannot strand
+                    // a previously highlighted bubble in its accent color.
+                    if(targetBubble!=null)pulseMessage(target,targetBubble,color,id);
                 }else scroll.scrollTo(0,0);
                 return true;
             }
@@ -5344,13 +5452,15 @@ public class MainActivity extends Activity {
     private void pulseMessage(View row,View bubble,int background,long id){
         if(highlightId!=id||!"chat".equals(screen)||home||row.getParent()!=list)return;
         final int token=loadToken;
+        final long request=chatJumpRequest;
+        final android.graphics.drawable.Drawable rowGlow=row.getBackground();
         android.graphics.drawable.Drawable drawable=bubble.getBackground();
         final GradientDrawable bg=drawable instanceof GradientDrawable?(GradientDrawable)drawable:null;
         final Runnable clear=()->{
             if(token!=loadToken||row.getParent()!=list)return;
-            row.setBackground(null);
+            if(row.getBackground()==rowGlow)row.setBackground(null);
             if(bg!=null)bg.setColors(new int[]{background,background});
-            if(highlightId==id)highlightId=-1;
+            if(request==chatJumpRequest&&highlightId==id)highlightId=-1;
         };
         int duration=motionDuration(1750);
         // Keep a short static focus cue under reduced motion, including transparent round tiles.
@@ -5362,6 +5472,7 @@ public class MainActivity extends Activity {
             if(row.getParent()!=list||token!=loadToken)return;
             float t=(float)animation.getAnimatedValue();
             int color=mixColors(start,background,t);bg.setColors(new int[]{color,color});
+            if(rowGlow!=null&&row.getBackground()==rowGlow)rowGlow.setAlpha(Math.round(255*(1f-t)));
         });
         animator.start();
         handler.postDelayed(clear,duration+100);
@@ -7636,7 +7747,75 @@ public class MainActivity extends Activity {
             default:return "Загрузки";
         }
     }
+    private void cancelChatJumpMotion(){
+        if(chatJumpAnimator!=null){
+            ValueAnimator old=chatJumpAnimator;chatJumpAnimator=null;old.cancel();
+        }
+    }
+    private void clearNearbyFocus(){
+        if(nearbyFocusAnimator!=null){nearbyFocusAnimator.cancel();nearbyFocusAnimator=null;}
+        if(nearbyFocusRow!=null){nearbyFocusRow.setBackground(null);nearbyFocusRow=null;}
+    }
+    private boolean jumpWithinVisibleWindow(long id,String source){
+        if(home||loadingMore||!"chat".equals(screen)||!activeKey.equals(renderedReadingArchive))return false;
+        View target=renderedMessageViews.get(id);
+        if(target==null||target.getParent()!=list||target.getHeight()<=0||scroll.getHeight()<=0)return false;
+        int available=Math.max(0,scroll.getHeight()-scroll.getPaddingTop()-scroll.getPaddingBottom());
+        int inset=Math.min(px(12),Math.max(0,available-target.getHeight()));
+        int end=Math.max(0,Math.min(target.getTop()-inset,Math.max(0,list.getHeight()-available)));
+        int start=scroll.getScrollY();
+        // Nearby targets move in-place. Far targets use a bounded page and fade.
+        if(Math.abs((long)end-start)>Math.max(px(96),available))return false;
+        pendingRestoreId=-1;returnScreen=source;highlightId=id;lastAppliedJumpId=id;
+        status.setText("");status.setVisibility(View.GONE);
+        cancelChatJumpMotion();clearNearbyFocus();
+        final long request=chatJumpRequest;final int token=loadToken;
+        int duration=motionDuration(230);
+        if(duration==0||start==end){scroll.scrollTo(0,end);scheduleFloatingChatDate();}
+        else{
+            ValueAnimator movement=ValueAnimator.ofInt(start,end);chatJumpAnimator=movement;
+            movement.setDuration(duration);movement.setInterpolator(new DecelerateInterpolator());
+            movement.addUpdateListener(a->{
+                if(chatJumpAnimator==movement&&request==chatJumpRequest&&token==loadToken&&target.getParent()==list)
+                    scroll.scrollTo(0,(int)a.getAnimatedValue());
+            });
+            movement.addListener(new android.animation.AnimatorListenerAdapter(){
+                @Override public void onAnimationEnd(android.animation.Animator a){
+                    if(chatJumpAnimator==movement){chatJumpAnimator=null;scheduleFloatingChatDate();scheduleReadingSave();}
+                }
+            });
+            movement.start();
+        }
+        nearbyFocusRow=target;
+        final GradientDrawable glow=shape(0x443ad0fc,12);target.setBackground(glow);
+        int focusDuration=motionDuration(1250);
+        if(focusDuration==0){
+            handler.postDelayed(()->{
+                if(request==chatJumpRequest&&target==nearbyFocusRow){clearNearbyFocus();if(highlightId==id)highlightId=-1;}
+            },1000);
+        }else{
+            ValueAnimator focus=ValueAnimator.ofInt(255,0);nearbyFocusAnimator=focus;
+            focus.setDuration(focusDuration);focus.setInterpolator(new DecelerateInterpolator());
+            focus.addUpdateListener(a->{
+                if(request==chatJumpRequest&&target==nearbyFocusRow&&target.getBackground()==glow)
+                    glow.setAlpha((int)a.getAnimatedValue());
+            });
+            focus.addListener(new android.animation.AnimatorListenerAdapter(){
+                @Override public void onAnimationEnd(android.animation.Animator a){
+                    if(nearbyFocusAnimator==focus){nearbyFocusAnimator=null;
+                        if(target==nearbyFocusRow){if(target.getBackground()==glow)target.setBackground(null);nearbyFocusRow=null;}
+                        if(request==chatJumpRequest&&highlightId==id)highlightId=-1;
+                    }
+                }
+            });focus.start();
+        }
+        scheduleFloatingChatDate();
+        return true;
+    }
     private void jump(long id,String source){
+        final long request=++chatJumpRequest;
+        cancelChatJumpMotion();clearNearbyFocus();
+        if(jumpWithinVisibleWindow(id,source))return;
         status.setText("Перехожу к сообщению…");
         final String requestedArchive=activeKey;
         final MessageDb requestedDb=db;
@@ -7651,7 +7830,7 @@ public class MainActivity extends Activity {
             // A search/reply/media jump must not rotate the pinned-message
             // selector. Only explicit pinned controls should select another pin.
             runOnUiThread(()->{
-                if(!requestedArchive.equals(activeKey)||db!=requestedDb||isFinishing()||requestedToken!=loadToken||!requestedScreen.equals(screen))return;
+                if(request!=chatJumpRequest||!requestedArchive.equals(activeKey)||db!=requestedDb||isFinishing()||requestedToken!=loadToken||!requestedScreen.equals(screen))return;
                 if(at<0){toast("Сообщение не найдено");if("chat".equals(screen)&&list.getChildCount()==0){returnScreen=source;showPage();}return;}
                 home=false;autoLoaded=PAGE;
                 if(resultScroll>=0)searchReturnScroll=resultScroll;
@@ -9171,6 +9350,7 @@ public class MainActivity extends Activity {
         }
     }
     @Override protected void onDestroy(){
+        resetFloatingChatDate();cancelChatJumpMotion();clearNearbyFocus();
         freshImportDestroyed=true;freshImportQueue.clear();
         if(freshImport!=null){freshImport.cancellation.cancel();if(freshImport.dialog!=null)freshImport.dialog.dismiss();}
         freshImportWorker.shutdown();
