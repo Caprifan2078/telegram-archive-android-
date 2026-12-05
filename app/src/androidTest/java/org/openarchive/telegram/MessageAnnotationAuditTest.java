@@ -84,20 +84,20 @@ public final class MessageAnnotationAuditTest {
                     if(node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION,args)){selected=true;break;}
                 }
                 assertTrue("Selectable quote dialog must support actual Android selection",selected);
-                click(By.text("В заметки"));
+                click(By.desc("Сохранить цитату в заметки"));
                 await(()->saved.recent(100).stream().anyMatch(n->key.equals(n.originArchive)&&n.originMessageId==id&&n.body.startsWith("│ ФРАГМЕНТ\n")));
                 scenario.onActivity(a->invoke(a,"createRelationshipEventDialog",new Class<?>[]{MessageDb.Item.class},m));
                 assertNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText")),10000));
                 java.util.List<UiObject2> fields=device.findObjects(By.clazz("android.widget.EditText"));
                 assertTrue(fields.size()>=2);fields.get(0).setText("QA event");fields.get(1).setText("QA event note");
-                click(By.text("Сохранить"));
+                click(By.text(java.util.regex.Pattern.compile("Сохранить",java.util.regex.Pattern.CASE_INSENSITIVE|java.util.regex.Pattern.UNICODE_CASE)));
                 await(()->check.relationshipEvents().stream().anyMatch(e->"QA event".equals(e.title)&&e.anchorId==id&&"QA event note".equals(e.note)));
                 scenario.onActivity(a->invoke(a,"createPeriodDialog",new Class<?>[]{ConversationPeriods.Boundary.class,ConversationPeriods.Boundary.class},
                     new ConversationPeriods.Boundary(id,7),new ConversationPeriods.Boundary(end,5)));
                 assertNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText")),10000));
                 fields=device.findObjects(By.clazz("android.widget.EditText"));
                 assertTrue(fields.size()>=2);fields.get(0).setText("QA thematic stage");fields.get(1).setText("QA stage note");
-                click(By.text("Сохранить"));
+                click(By.text(java.util.regex.Pattern.compile("Сохранить",java.util.regex.Pattern.CASE_INSENSITIVE|java.util.regex.Pattern.UNICODE_CASE)));
                 await(()->check.periods().stream().anyMatch(p->"QA thematic stage".equals(p.name)&&p.start.messageId==id&&p.start.offset==7&&p.end.messageId==end&&p.end.offset==5));
                 scenario.onActivity(a->invoke(a,"renderSaved",new Class<?>[]{}));
                 UiObject2 input=device.wait(Until.findObject(By.desc("Новая личная заметка")),10000);
