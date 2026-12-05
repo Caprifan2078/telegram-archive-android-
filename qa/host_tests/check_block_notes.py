@@ -11,7 +11,7 @@ SRC = ROOT / "app/src/main/java/org/openarchive/telegram"
 PACKAGE = "org.openarchive.telegram"
 NAMES = ["FullChatModelScan", "AnalystNoteResult", "AnalystNoteLimit", "AnalystMicroNotes",
          "AnalystExpandedNotes", "AnalystPartEvidence", "AnalystFollowup", "AnalystScanPrompt",
-         "AnalystScanLayout", "ScanPromptMemo"]
+         "AnalystScanLayout", "ScanPromptMemo", "ScanBodyStream"]
 BASE = "505b2718628e9b1fe24252cc3dd1ed1550aa0c34"
 STUBS = {
     "android/database/Cursor.java": """package android.database;
