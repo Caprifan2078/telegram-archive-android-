@@ -38,6 +38,24 @@ public class AnalystRankedRetrievalTest {
             }
         }finally{db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));}
     }
+    @Test public void compactPromptReservesNumericTopicEvidenceWithoutGrowingSourceCount(){
+        java.util.List<DeepChatContext.Source> rows=new java.util.ArrayList<>();
+        String[] bodies={"Китти вышла замуж за старика, княжна Марья прочла письмо.",
+            "В 1814 году был сильный мороз.",
+            "Княжна Марья вышла замуж в 18140 году.",
+            "Другие обстоятельства.",
+            "Осенью 1814-го года Николай женился на княжне Марье."};
+        for(int i=0;i<bodies.length;i++)rows.add(new DeepChatContext.Source(i+1,"Роман","",bodies[i]));
+        DeepChatContext context=new DeepChatContext(rows,5,"","",java.util.Arrays.asList(1L,2L,3L,4L,5L),true);
+        String prompt=context.compactPrompt("За кого вышла замуж княжна Марья в 1814 году?",false);
+        assertTrue(prompt,DeepChatContext.sentSource(prompt,5));
+        assertFalse(prompt,DeepChatContext.sentSource(prompt,4));
+        assertTrue(prompt,DeepChatContext.sentSource(prompt,1));
+        assertTrue(prompt,prompt.length()<=1000);
+        String ordinary=context.compactPrompt("За кого вышла замуж княжна Марья?",false);
+        assertFalse(ordinary,DeepChatContext.sentSource(ordinary,5));
+        assertTrue(ordinary,DeepChatContext.sentSource(ordinary,4));
+    }
     @Test public void compareProductionRetrievalOnFullNovel()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         Context test=InstrumentationRegistry.getInstrumentation().getContext();
@@ -74,6 +92,7 @@ public class AnalystRankedRetrievalTest {
                 if(old)baseline++;if(next)ranked++;
                 android.util.Log.i("NovelRankAB","question="+item[0]+" baseline="+old+" hybrid="+next+
                     " ms_before="+elapsedA+" ms_after="+elapsedB+" budget=12");
+                android.util.Log.i("NovelRankAB","compact_reference="+b.compactPrompt(item[0],false).contains(item[1])+" question="+item[0]);
                 assertTrue(a.sources.size()<=DeepChatContext.MAX_SOURCES);
                 assertTrue(b.sources.size()<=DeepChatContext.MAX_SOURCES);
             }
