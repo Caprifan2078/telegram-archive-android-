@@ -1,0 +1,72 @@
+name: QA231 SOVA human Russian speech diagnostic
+on:
+  push:
+    branches: [qa/qa231-human-speech-20261205]
+permissions:
+  contents: read
+concurrency:
+  group: qa231-sova-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Verify native speech dependency
+        run: bash .github/scripts/fetch-speech-runtime.sh
+      - name: Prepare pinned public human speech corpus
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sova-env"
+          "$RUNNER_TEMP/sova-env/bin/pip" install --disable-pip-version-check pyarrow==19.0.1
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+          "$RUNNER_TEMP/sova-env/bin/python" .github/scripts/prepare-human-speech.py
+          test -s app/src/androidTest/assets/qa-human-speech/manifest.json
+      - name: Compile full runtime build and instrumentation
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaLocalModel=true -PqaLocalSpeech=true -PqaProtectedArchiveInstrumentation=true
+      - name: Verify x86_64 runtime ELF inventory
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk')
+          [[ "${#apks[@]}" == 1 ]]
+          bash .github/scripts/verify-full-native.sh "${apks[0]}" app/libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar x86_64
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Human Russian speech benchmark, 36 actual attempts
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 4096M
+          disk-size: 8192M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: bash .github/scripts/qa231-sova-audit.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa231-sova-metrics-only
+          path: app/build/sova-speech-audit/metrics.txt
+          retention-days: 14
