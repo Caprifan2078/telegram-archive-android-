@@ -1,11 +1,11 @@
-name: QA217 comprehensive function audit and single Full APK
+name: QA218 comprehensive function audit and single Full APK
 on:
   push:
-    branches: [qa/qa217-full-function-audit-20261205]
+    branches: [qa/qa218-audit-repair-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa217-${{ github.ref }}
+  group: qa218-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   host:
@@ -25,14 +25,10 @@ jobs:
           javac -encoding UTF-8 -d /tmp/visual-check app/src/main/java/org/openarchive/telegram/ChatControlSizing.java qa/host_tests/VisualMediaSizingHostCheck.java qa/host_tests/ChatControlSizingHostCheck.java
           java -cp /tmp/visual-check org.openarchive.telegram.VisualMediaSizingHostCheck
           java -cp /tmp/visual-check org.openarchive.telegram.ChatControlSizingHostCheck
-  audit:
+  prepare:
     needs: host
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,11 +47,53 @@ jobs:
         run: |
           bash .github/scripts/generate-zip-codec-probe.sh
           bash .github/scripts/generate-external-7zip.sh
+      - name: Prepare Android dependencies and JVM tests before parallel runners
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
+      - name: Save shared dependency cache for this exact revision
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa218-android-dependencies-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa218-jvm-results
+          path: app/build/test-results/
+          retention-days: 14
+  audit:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Independent encrypted fixtures
+        run: |
+          bash .github/scripts/generate-zip-codec-probe.sh
+          bash .github/scripts/generate-external-7zip.sh
+      - name: Restore prepared dependency cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa218-android-dependencies-${{ github.sha }}
       - name: Build app and instrumentation
         run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true
-      - name: JVM suite
-        if: matrix.shard == 0
-        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -78,7 +116,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa217-audit-shard-${{ matrix.shard }}
+          name: qa218-audit-shard-${{ matrix.shard }}
           path: |
             app/build/test-results/
             app/build/outputs/androidTest-results/
@@ -106,20 +144,20 @@ jobs:
       - name: Verify native speech dependency
         run: bash .github/scripts/fetch-speech-runtime.sh
       - name: Build one full phone candidate
-        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa -PqaArm64Only=true -PqaRoundManualCandidate=true -PqaLocalModel=true -PqaLocalSpeech=true -PqaVersionCode=217 -PqaVersionName=0.52
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa -PqaArm64Only=true -PqaRoundManualCandidate=true -PqaLocalModel=true -PqaLocalSpeech=true -PqaVersionCode=218 -PqaVersionName=0.52
       - name: Validate APK manifest, signature and native libraries
         run: |
           set -euo pipefail
           mkdir -p handoff
           mapfile -t apks < <(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk')
           [[ "${#apks[@]}" == 1 ]]
-          apk="handoff/Telegram-Archive-Viewer-QA217-Full-arm64.apk"
+          apk="handoff/Telegram-Archive-Viewer-QA218-Full-arm64.apk"
           cp "${apks[0]}" "$apk"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs "$apk" > handoff/signature.txt
           "$tools/aapt" dump badging "$apk" > handoff/badging.txt
-          grep -F "package: name='org.openarchive.telegram.qa.roundaudit20261205' versionCode='217'" handoff/badging.txt
-          grep -F "versionName='0.52-qa217-full'" handoff/badging.txt
+          grep -F "package: name='org.openarchive.telegram.qa.roundaudit21820261205' versionCode='218'" handoff/badging.txt
+          grep -F "versionName='0.52-qa218-full'" handoff/badging.txt
           grep -F "native-code: 'arm64-v8a'" handoff/badging.txt
           unzip -Z1 "$apk" > handoff/apk-entries.txt
           for lib in liblitertlm_jni.so libonnxruntime.so libsherpa-onnx-jni.so; do
@@ -129,7 +167,7 @@ jobs:
           printf 'Source commit: %s\nOne full APK; model runtimes included, external model weights not embedded.\nDebug-signed separate package, not an update to old APK.\n' "$GITHUB_SHA" > handoff/BUILD.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Telegram-Archive-Viewer-QA217-Full-arm64
+          name: Telegram-Archive-Viewer-QA218-Full-arm64
           path: handoff/
           retention-days: 14
           if-no-files-found: error
