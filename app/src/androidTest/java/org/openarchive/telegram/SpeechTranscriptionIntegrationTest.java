@@ -88,7 +88,19 @@ public class SpeechTranscriptionIntegrationTest {
         File file=fixture(name);
         try{
             long started=android.os.SystemClock.elapsedRealtime();
-            String text=(String)recognize.invoke(null,target,Uri.fromFile(file),spec.key,"ru",cancel,(Consumer<String>)ignored->{});
+            java.util.List<String> progress=new java.util.ArrayList<>();
+            String text;
+            try{
+                text=(String)recognize.invoke(null,target,Uri.fromFile(file),spec.key,"ru",cancel,(Consumer<String>)progress::add);
+            }catch(java.lang.reflect.InvocationTargetException failure){
+                android.util.Log.i("SpeechBenchmark",spec.key+" failure after progress="+progress);
+                if(failure.getCause() instanceof Exception)throw (Exception)failure.getCause();
+                throw failure;
+            }
+            long retries=progress.stream().filter(s->s.startsWith("Повторы в ответе")).count();
+            assertTrue("At most one recovery attempt",retries<=1);
+            assertFalse("Loop output must never be accepted",SpeechQualityPolicy.repeatedLoop(text));
+            android.util.Log.i("SpeechBenchmark",spec.key+" recovery_attempts="+retries);
             long elapsed=android.os.SystemClock.elapsedRealtime()-started;
             assertNotNull(text);report(spec.key,name,file,RUSSIAN_REFERENCE,text,elapsed);
             String lower=text.toLowerCase(Locale.ROOT);
