@@ -44,6 +44,10 @@ public class WarAndPeaceModelRegressionTest {
         assertTrue(exactFact("За Николая Ростова [#45].","(?:за )?никола[йя] ростов[а]?"));
         // Run the actual new grader on Android BEFORE spending time downloading weights.
         assertEquals("федор долохов",NovelBenchmarkGrade.fold(" \tФёдор\u00a0Долохов\u2003 "));
+        assertEquals("пьер",NovelBenchmarkGrade.fold("Пье́р"));
+        assertEquals("николай",NovelBenchmarkGrade.fold("Никола́й"));
+        assertTrue(NovelBenchmarkGrade.grade("Платон [#17]","[#17] Плато́н Каратаев","платон","платон.{0,40}каратаев").pass());
+        assertFalse(NovelBenchmarkGrade.grade("Не Платон [#17]","[#17] Плато́н Каратаев","платон","платон.{0,40}каратаев").pass());
         assertTrue(NovelBenchmarkGrade.grade("17:45 [#901]","[#901] Аня | Встреча в 17:45.","17:45","встреча в 17:45").pass());
         assertTrue(NovelBenchmarkGrade.grade("Время: 17:45 [#901]","[#901] Аня | Встреча в 17:45.","17:45","встреча в 17:45").pass());
         assertFalse(NovelBenchmarkGrade.grade("Ответ: не 17:45, а 09:30 [#901]","[#901] Аня | Встреча в 17:45.","17:45","встреча в 17:45").pass());
