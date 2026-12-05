@@ -76,7 +76,28 @@ public class MediaUpgradeRegressionTest {
                         else assertTrue(labels.contains("Открыть вложение"));
                         assertTrue(labels.contains("Перейти к сообщению"));
                         assertTrue(labels.contains("Добавить в коллекцию"));
-                        if("file".equals(fixture[0]))assertEquals(6,labels.size());
+                        // QA189 added provenance as a distinct, useful action.
+                        // Assert the whole menu contract, not just its old length.
+                        java.util.Set<String> expected=new java.util.LinkedHashSet<>(java.util.Arrays.asList(
+                            "Перейти к сообщению","Реквизиты вложения","Изменить отметку «Избранное»",
+                            "Сохранить в Загрузки","Выбрать несколько файлов","Добавить в коллекцию"));
+                        if("round".equals(fixture[0])){
+                            expected.add("Плавающий кружок");
+                            expected.add("Полный экран / PiP");
+                            expected.add("Внешний плеер");
+                            expected.add("Разобрать медиа локальным ИИ");
+                            expected.add("Сохранить в галерею");
+                            java.lang.reflect.Method speech=MainActivity.class.getDeclaredMethod("speechRuntimeBundled");
+                            speech.setAccessible(true);
+                            expected.add(Boolean.TRUE.equals(speech.invoke(activity))?"Расшифровать звук локально":"Сохранённая расшифровка");
+                        }else{
+                            expected.add("Открыть вложение");
+                            if("image".equals(fixture[0])){
+                                expected.add("Разобрать медиа локальным ИИ");
+                                expected.add("Сохранить в галерею");
+                            }
+                        }
+                        assertEquals("Unexpected menu contract for "+fixture[0],expected,new java.util.LinkedHashSet<>(labels));
                     }catch(Exception e){throw new AssertionError(e);}
                     finally{if(dialog!=null)dialog.dismiss();}
                 });
