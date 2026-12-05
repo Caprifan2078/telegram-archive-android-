@@ -71,6 +71,7 @@ def build(source, output):
             break
     output.mkdir(parents=True, exist_ok=True)
     records = []
+    seen_hashes = set()
     for index in order:
         if index not in selected:
             continue
@@ -79,10 +80,14 @@ def build(source, output):
         if converted is None:
             continue
         wav, samples = converted
+        digest = hashlib.sha256(wav).hexdigest()
+        if digest in seen_hashes:
+            continue
+        seen_hashes.add(digest)
         name = f"sample-{len(records):03d}.wav"
         (output / name).write_bytes(wav)
         records.append(dict(name=name, row=index, reference=reference, samples=samples,
-                            sha256=hashlib.sha256(wav).hexdigest(),
+                            sha256=digest,
                             source_sha256=hashlib.sha256(raw).hexdigest()))
         if len(records) == COUNT:
             break
