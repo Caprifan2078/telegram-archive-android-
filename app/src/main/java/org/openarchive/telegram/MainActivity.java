@@ -5283,6 +5283,20 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams linep=p(-1,-2);
             linep.setMargins(px(2),continued?0:px(3),px(2),continued?px(1):px(3));
             list.addView(line,linep);
+            if(m.collapsed&&!results&&"chat".equals(screen)){
+                final MessageDb source=db;final String archive=activeKey;final int token=loadToken;
+                TextView placeholder=text("Сообщение скрыто · "+clock(m.date)+" · Показать",12,SUB);
+                placeholder.setGravity(Gravity.CENTER);
+                placeholder.setPadding(px(12),px(9),px(12),px(9));
+                placeholder.setBackground(outlined(PANEL,12,false));
+                placeholder.setContentDescription("Скрытое сообщение. Показать сообщение");
+                placeholder.setOnClickListener(v->setReaderMessageCollapsed(source,archive,token,m.id,false));
+                line.setGravity(Gravity.CENTER);line.addView(placeholder,p(-2,-2));
+                renderedMessageViews.put(m.id,line);
+                if(m.id==highlightId){focus=line;glowId=m.id;highlightId=-1;}
+                previousSender=null;
+                continue;
+            }
             if(!own){
                 if(continued){
                     // Keep message text aligned with the first bubble in the group.
@@ -5497,6 +5511,17 @@ public class MainActivity extends Activity {
             boolean pin=source.togglePinned(m.id);
             runOnUiThread(()->{if(sameScreenRequest(source,key,token)){toast(pin?"Закреплено":"Откреплено");renderPinnedBar();}});
         }));
+        if(!outOfChat){
+            boolean collapsed=source.isMessageCollapsed(m.id);
+            actions.add(collapsed?"Показать сообщение":"Скрыть сообщение в переписке");
+            handlers.add(()->{
+                if(collapsed){setReaderMessageCollapsed(source,key,token,m.id,false);return;}
+                new FontDialog.Builder(this).setTitle("Скрыть сообщение в переписке")
+                    .setMessage("В ленте останется компактная строка для восстановления. Оригинал, поиск, медиатека, избранное и экспорт не изменятся. Это не защита конфиденциальности.")
+                    .setNegativeButton("Отмена",null)
+                    .setPositiveButton("Скрыть",(d,w)->setReaderMessageCollapsed(source,key,token,m.id,true)).show();
+            });
+        }
         actions.add(source.messageMark(m.id)==MessageMark.NONE?"Цветовая метка…":"Изменить цветовую метку…");
         handlers.add(()->chooseMessageMark(source,key,m));
         actions.add("◷ Отметить начало периода");handlers.add(()->selectPeriodBoundary(m,true));
@@ -5518,6 +5543,26 @@ public class MainActivity extends Activity {
             .setItems(actions.toArray(new String[0]),(dialog,which)->{
                 if(sameScreenRequest(source,key,token))handlers.get(which).run();
             }).setNegativeButton("Закрыть",null).show();
+    }
+    private void setReaderMessageCollapsed(MessageDb source,String archive,int token,long id,boolean collapsed){
+        if(!sameScreenRequest(source,archive,token)||!"chat".equals(screen)||importing)return;
+        worker.execute(()->{
+            boolean saved=false;
+            try{saved=source.setMessageCollapsed(id,collapsed);}catch(RuntimeException ignored){}
+            final boolean success=saved;
+            runOnUiThread(()->{
+                if(!sameScreenRequest(source,archive,token)||!"chat".equals(screen))return;
+                if(!success){toast("Не удалось изменить видимость сообщения");return;}
+                // Stop a collapsed message's own player, but never a foreign round.
+                if(collapsed&&playingAttachment!=null&&playingAttachment.messageId==id&&
+                    (!"round".equals(playingAttachment.kind)||archive.equals(roundPlaybackArchive))){
+                    closeFloatingRound();stopPlayback();
+                }
+                rememberChatPositionForReturn();
+                highlightId=-1;showPage();
+                toast(collapsed?"Сообщение скрыто в ленте":"Сообщение восстановлено");
+            });
+        });
     }
     private void updateMessageMarkLabel(TextView label,int mark){
         mark=MessageMark.normalize(mark);
