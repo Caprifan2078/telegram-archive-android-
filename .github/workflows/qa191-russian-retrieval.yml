@@ -1,7 +1,7 @@
 name: QA191 Russian retrieval and full novel host replay
 on:
   push:
-    branches: [qa/qa191-russian-stress-retrieval-20261204, qa/multi-yo-search-20261205, qa/qa195-stressed-excerpts-20261205]
+    branches: [qa/qa191-russian-stress-retrieval-20261204, qa/multi-yo-search-20261205, qa/qa195-stressed-excerpts-20261205, qa/qa198-numeric-evidence-20261205]
 permissions:
   contents: read
 concurrency:
@@ -78,14 +78,14 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 420
           script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceCorpusRegressionTest,org.openarchive.telegram.AnalystRankedRetrievalTest; result=$?; adb logcat -d -s TG_ARCHIVE_BENCH:I NovelRankAB:I '*:S' > novel-android-log.txt; cat novel-android-log.txt; exit "$result"
-      - name: Verify all four instrumentation cases executed
+      - name: Verify all instrumentation cases executed
         run: |
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           cases=[]
           for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
               cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname") in ("org.openarchive.telegram.WarAndPeaceCorpusRegressionTest","org.openarchive.telegram.AnalystRankedRetrievalTest")]
-          assert len(cases)==4, len(cases)
+          assert len(cases)==(5 if '${{ github.ref }}' == 'refs/heads/qa/qa198-numeric-evidence-20261205' else 4), len(cases)
           assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
           assert "recall12 baseline=" in pathlib.Path("novel-android-log.txt").read_text()
           PY
