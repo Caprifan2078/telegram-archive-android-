@@ -515,6 +515,10 @@ final class DeepChatContext {
         out.append("Укажи [#число] для каждого вывода. Выборка неполная.\nИсточники:\n");
         List<Source> ranked=compactSources();
         AnalystCompactExcerpt excerpts=new AnalystCompactExcerpt(question);
+        List<String> bodies=new ArrayList<>();
+        for(Source source:ranked)bodies.add(source.body);
+        int preferred=excerpts.numericPriority(bodies,140);
+        if(preferred>0)ranked.add(0,ranked.remove(preferred));
         int count=Math.min(4,ranked.size());
         for(int i=0;i<count;i++){
             Source row=ranked.get(i);
