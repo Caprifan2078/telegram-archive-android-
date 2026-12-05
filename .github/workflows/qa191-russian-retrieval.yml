@@ -1,11 +1,11 @@
-name: QA191 Russian retrieval and full novel host replay
+name: QA202 shared Russian normalization and focus regression
 on:
   push:
-    branches: [qa/qa191-russian-stress-retrieval-20261204, qa/multi-yo-search-20261205, qa/qa195-stressed-excerpts-20261205, qa/qa198-numeric-evidence-20261205]
+    branches: [qa/qa202-unify-russian-anchors-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa191-${{ github.ref }}
+  group: qa202-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   corpus:
@@ -15,11 +15,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - name: Reproduce focus spelling failure then verify shared normalization
+        run: |
+          set -euo pipefail
+          src=app/src/main/java/org/openarchive/telegram
+          old="$RUNNER_TEMP/qa202-old"
+          new="$RUNNER_TEMP/qa202-new"
+          mkdir -p "$old" "$new"
+          for name in AnalystRanker AnalystRankFocus; do
+            git show 328ee78bae52f44b82050f0089f8e41d8a5df11a:"$src/$name.java" > "$old/$name.java"
+          done
+          testfile=qa/host_tests/AnalystFocusSpellingHostCheck.java
+          javac -encoding UTF-8 -d "$old" "$old"/*.java "$testfile"
+          set +e
+          java -cp "$old" org.openarchive.telegram.AnalystFocusSpellingHostCheck > "$old/result.txt" 2>&1
+          rc=$?
+          set -e
+          cat "$old/result.txt"
+          test "$rc" = 1
+          grep -Fx 'Focused spelling regression: 13/18' "$old/result.txt"
+          javac -encoding UTF-8 -d "$new" "$src"/AnalystRanker.java "$src"/AnalystRankFocus.java "$testfile"
+          java -cp "$new" org.openarchive.telegram.AnalystFocusSpellingHostCheck
       - name: Verify compact excerpt regression
         run: |
           javac -encoding UTF-8 -d /tmp/excerpt-check app/src/main/java/org/openarchive/telegram/AnalystRanker.java app/src/main/java/org/openarchive/telegram/AnalystCompactExcerpt.java qa/host_tests/AnalystCompactExcerptHostCheck.java
@@ -33,9 +55,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa191-host-retrieval
+          name: qa202-host-retrieval
           path: novel-host-rank.txt
   android-retrieval:
+    needs: corpus
     if: github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -55,7 +78,7 @@ jobs:
       - name: SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Build offline APK and test APK
-        run: gradle --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
       - name: Confirm no Internet permission in offline APK
         run: |
           set -euo pipefail
@@ -85,7 +108,7 @@ jobs:
           cases=[]
           for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
               cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname") in ("org.openarchive.telegram.WarAndPeaceCorpusRegressionTest","org.openarchive.telegram.AnalystRankedRetrievalTest")]
-          assert len(cases)==(5 if '${{ github.ref }}' == 'refs/heads/qa/qa198-numeric-evidence-20261205' else 4), len(cases)
+          assert len(cases)==5, len(cases)
           assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
           assert "recall12 baseline=" in pathlib.Path("novel-android-log.txt").read_text()
           PY
@@ -93,9 +116,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: war-and-peace-android-qa191
+          name: war-and-peace-android-qa202
           retention-days: 7
           path: |
+            app/build/test-results/
             app/build/outputs/androidTest-results/
             app/build/reports/androidTests/
             novel-android-log.txt
