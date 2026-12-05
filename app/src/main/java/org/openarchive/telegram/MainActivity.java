@@ -8268,6 +8268,9 @@ public class MainActivity extends Activity {
             decoder.start();
             if(!roundPlayRequested)decoder.pause();else applyMediaSpeed(decoder);
             if(playerPause!=null)playerPause.setText(roundPlayRequested?"❚❚":"▶");
+            roundDecoderPrepared=true;
+            if(activeRound!=null&&activeRound.seek!=null)activeRound.seek.setEnabled(true);
+            scheduleFloatingCheck();
         }catch(IllegalStateException failure){
             if(floatingPanel!=null)closeFloatingRound();else stopPlayback();
         }
@@ -8416,8 +8419,7 @@ public class MainActivity extends Activity {
                         p.setDataSource(MainActivity.this,uri);p.setLooping(true);
                         p.setOnPreparedListener(mp->{
                             if(mp!=player||generation!=playbackGeneration)return;
-                            roundDecoderPrepared=true;
-                            if(controls!=null&&controls.seek!=null)controls.seek.setEnabled(true);
+                            // Keep transport in preparing state until the initial seek completes.
                             updateRoundTransform(texture,mp,w,h);
                             // A prepared decoder is not proof a frame has been rendered.
                             // Keep the thumbnail above black/empty video surfaces until
@@ -8442,6 +8444,7 @@ public class MainActivity extends Activity {
                                     toast("Не удалось восстановить позицию видео");
                                 }
                             }else finishRoundInitialSeek(mp);
+                            if(mp!=player||generation!=playbackGeneration)return;
                             diagnose[0]=new Runnable(){
                                 @Override public void run(){
                                     if(generation!=playbackGeneration||player!=mp||roundWatchdog==null)return;
@@ -8470,7 +8473,7 @@ public class MainActivity extends Activity {
                                     @Override public void run(){
                                         if(player!=mp)return;
                                         try{
-                                            int current=Math.max(0,mp.getCurrentPosition());
+                                            int current=roundPendingResumeMs>=0?roundPendingResumeMs:Math.max(0,mp.getCurrentPosition());
                                             int length=Math.max(1,mp.getDuration());
                                             RoundControls live=activeRound;
                                             if(live!=null&&!live.dragging){
