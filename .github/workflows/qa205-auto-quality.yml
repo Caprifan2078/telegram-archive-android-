@@ -1,11 +1,11 @@
-name: QA213 chat motion and cumulative stability audit
+name: QA214 round origin and decoder continuity audit
 on:
   push:
-    branches: [qa/qa213-chat-motion-floating-date-20261205]
+    branches: [qa/qa214-round-origin-return-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa213-${{ github.ref }}
+  group: qa214-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   host:
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa213-stability-audit-results
+          name: qa214-stability-audit-results
           retention-days: 7
           path: |
             app/build/test-results/

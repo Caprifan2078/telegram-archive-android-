@@ -61,6 +61,8 @@ public final class FloatingRoundReattachRegressionTest {
                 MessageDb.Attachment active=new MessageDb.Attachment();
                 active.id=92;active.messageId=43;active.kind="round";active.path="same.mp4";
                 write(a,"playingAttachment",active);
+                write(a,"roundPlaybackArchive",read(a,"activeKey"));
+                write(a,"renderedReadingArchive",read(a,"activeKey"));
                 write(a,"autoFloating",true);
                 write(a,"autoFloatSourceHolder",new FrameLayout(a)); // detached after chat rebuild
                 Method rebind=MainActivity.class.getDeclaredMethod("rebindAutoFloatingSourceIfNeeded");
