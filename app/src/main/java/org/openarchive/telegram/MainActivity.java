@@ -253,6 +253,8 @@ public class MainActivity extends Activity {
     private float mediaPlaybackSpeed=1f;
     private Button playerSpeed;
     private String roundPlaybackArchive="";
+    private RoundPlaybackWatchdog roundWatchdog;
+    private boolean roundFrameSeen;
     // Remember the original message tile when a playing round video floats away.
     // It must be restored when the user scrolls back, not left as a grey placeholder.
     private FrameLayout autoFloatSourceHolder;
@@ -2700,6 +2702,7 @@ public class MainActivity extends Activity {
     /** Chat pagination can detach and rebuild the original source while a video floats. */
     private void rebindAutoFloatingSourceIfNeeded(){
         if(!autoFloating||playingAttachment==null||!"round".equals(playingAttachment.kind)
+            ||!activeKey.equals(roundPlaybackArchive)||!activeKey.equals(renderedReadingArchive)
             ||autoFloatSourceHolder!=null&&autoFloatSourceHolder.isAttachedToWindow())return;
         View message=renderedMessageViews.get(playingAttachment.messageId);
         FrameLayout rebuilt=findRoundHolderForAttachment(message,playingAttachment.id);
@@ -2719,7 +2722,8 @@ public class MainActivity extends Activity {
 
         if(floatingPanel!=null){
             // Auto-floating is reversible; a manually opened bubble stays where it is.
-            if(!autoFloating||autoFloatSourceHolder==null||!autoFloatSourceHolder.isAttachedToWindow()||player==null||!roundDecoderPrepared)return;
+            if(!autoFloating||!activeKey.equals(roundPlaybackArchive)||!activeKey.equals(renderedReadingArchive)
+                ||autoFloatSourceHolder==null||!autoFloatSourceHolder.isAttachedToWindow()||player==null||!roundDecoderPrepared)return;
             int[] tile=new int[2];
             autoFloatSourceHolder.getLocationOnScreen(tile);
             if(!RoundPlaybackTarget.isMostlyVisible(tile[1],
@@ -2808,8 +2812,11 @@ public class MainActivity extends Activity {
         if(importing){toast("Импорт ещё идёт");return;}
         JSONObject choice=null;for(int i=0;i<archives.length();i++){JSONObject o=archives.optJSONObject(i);if(o!=null&&key.equals(o.optString("key")))choice=o;}
         if(choice==null)return;
-        boolean keepRound=floatingPanel!=null&&key.equals(roundPlaybackArchive)&&key.equals(activeKey);
+        if(floatingPanel==null)floatInlineRoundIfReady();
+        boolean keepRound=floatingPanel!=null&&roundSourceAllowed()&&
+            (roundDecoderPrepared||key.equals(roundPlaybackArchive));
         if(!keepRound){closeFloatingRound();stopPlayback();}
+        else {autoFloatSourceHolder=null;autoFloatSourcePoster=null;autoFloatSourceOverlay=null;}
         ++loadToken;clearMediaSelection();activeKey=key;activeName=choice.optString("name","Архив");analyticsSelectedAuthor="";analyticsCalendarYear=0;analyticsCompareFirst="";analyticsCompareSecond="";lastAnalytics=null;
         lastVisibleMessage=-1;lastVisibleTop=0;
         saveRegistry();
@@ -3102,6 +3109,9 @@ public class MainActivity extends Activity {
         playerLabels.addView(playerText,p(-1,-2));
         playerTime=text("",11,SUB);playerTime.setSingleLine(true);playerTime.setEllipsize(TextUtils.TruncateAt.END);
         playerLabels.addView(playerTime,p(-1,-2));
+        playerLabels.setOnClickListener(v->returnToPlayingRound());
+        playerText.setOnClickListener(v->returnToPlayingRound());
+        playerTime.setOnClickListener(v->returnToPlayingRound());
         playerStrip.addView(playerLabels,new LinearLayout.LayoutParams(0,-2,1));
         Button prev=transportButton("⏮","Предыдущее медиа",false);playerStrip.addView(prev,p(36,44));prev.setOnClickListener(v->playAdjacent(false));
         playerPause=transportButton("❚❚","Пауза или продолжить",true);playerStrip.addView(playerPause,p(42,44));playerPause.setOnClickListener(v->toggleActivePlayback());
@@ -4059,7 +4069,7 @@ public class MainActivity extends Activity {
         if(!"chat".equals(screen)&&list!=null)
             list.setPadding(px(3),px(6),px(3),px(14)); // do not inherit long-chat scrubber gutter
         // Floating video is chat-only; never leave a detached grey surface over other pages.
-        if((!"chat".equals(screen)||!activeKey.equals(roundPlaybackArchive))&&floatingPanel!=null)closeFloatingRound();
+        if((!"chat".equals(screen)||!roundSourceAllowed())&&floatingPanel!=null)closeFloatingRound();
         if(home&&"chat".equals(screen)&&isChatHidden(roundPlaybackArchive)&&
             !getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false)){
             closeFloatingRound();stopPlayback();
@@ -7307,6 +7317,11 @@ public class MainActivity extends Activity {
         holder.setOnClickListener(v->{
             // Playback never changes inline round dimensions.
             // Replace an earlier floating video rather than leaving its stale window visible.
+            if(floatingPanel!=null&&activeKey.equals(roundPlaybackArchive)&&playingAttachment!=null
+                &&playingAttachment.id==a.id&&playingAttachment.messageId==a.messageId){
+                autoFloating=true;autoFloatSourceHolder=holder;autoFloatSourcePoster=preview;autoFloatSourceOverlay=overlay;
+                checkAutoFloat();return;
+            }
             if(floatingPanel!=null)closeFloatingRound();
             startRoundPlayback(a,holder,preview,overlay);
         });
@@ -8173,6 +8188,27 @@ public class MainActivity extends Activity {
         }
         playingPath="";roundPlaybackArchive="";
     }
+    private boolean roundSourceAllowed(){
+        return playingAttachment!=null&&"round".equals(playingAttachment.kind)
+            &&roundPlaybackArchive!=null&&!roundPlaybackArchive.isEmpty()
+            &&canOpenQuoteArchive(roundPlaybackArchive)
+            &&(!isChatHidden(roundPlaybackArchive)||getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false));
+    }
+    private void returnToPlayingRound(){
+        if(playingAttachment==null||!"round".equals(playingAttachment.kind))return;
+        if(!roundSourceAllowed()){closeFloatingRound();stopPlayback();toast("Исходная переписка недоступна");return;}
+        if(importing){toast("Импорт ещё идёт");return;}
+        final long id=playingAttachment.messageId;
+        final String origin=roundPlaybackArchive;
+        if(floatingPanel==null)floatInlineRoundIfReady();
+        if(floatingPanel!=null){
+            autoFloating=true;
+            autoFloatSourceHolder=null;autoFloatSourcePoster=null;autoFloatSourceOverlay=null;
+        }
+        if(home||!"chat".equals(screen)||!origin.equals(activeKey))activateArchive(origin,id,"");
+        else jump(id,"");
+        scheduleFloatingCheck();
+    }
     private void updateRoundTransform(TextureView texture,MediaPlayer mp,int w,int h){
         if(w<=0||h<=0)return;
         try{
@@ -8836,6 +8872,10 @@ public class MainActivity extends Activity {
         if(playerText==null||item==null)return;
         String author=item.author==null?"":item.author.trim();
         playerText.setText(mediaLabel(item.kind)+(author.isEmpty()?"":" · "+author));
+        boolean round="round".equals(item.kind);
+        playerText.setContentDescription(round?"Перейти к исходному видеосообщению: "+playerText.getText():playerText.getText());
+        playerText.setClickable(round);
+        if(playerTime!=null)playerTime.setClickable(round);
     }
     private Button transportButton(String label,String description,boolean primary){
         Button b=btn(label);b.setContentDescription(description);b.setPadding(0,0,0,0);
@@ -8902,6 +8942,9 @@ public class MainActivity extends Activity {
     }
     private void playAdjacent(boolean forward){
         if(playingAttachment==null)return;
+        if("round".equals(playingAttachment.kind)&&!activeKey.equals(roundPlaybackArchive)){
+            toast("Открой исходную переписку для соседних видеосообщений");return;
+        }
         final MessageDb.Attachment current=playingAttachment;
         final MessageDb source=db;
         final String requestedArchive=activeKey;
@@ -9293,8 +9336,8 @@ public class MainActivity extends Activity {
         RoundControls controls=new RoundControls();controls.sourceAttachmentId=a.id;controls.preview=preview;controls.overlay=play;
         round.setTag(controls);attachRoundRing(a,round,controls);
         // One close button: ✕ on the media-player strip at the top right.
-        round.setContentDescription("Плавающее видеосообщение. Проведи пальцем для перемещения; нажми для паузы.");
-        round.setOnClickListener(v->startRoundPlayback(a,round,preview,play));
+        round.setContentDescription("Плавающее видеосообщение. Нажми, чтобы перейти к исходному сообщению. Перетащи для перемещения.");
+        round.setOnClickListener(v->returnToPlayingRound());
         round.setOnTouchListener(new View.OnTouchListener(){
             float downX,downY,originX,originY;long downAt;boolean dragged;
             @Override public boolean onTouch(View v,MotionEvent event){
