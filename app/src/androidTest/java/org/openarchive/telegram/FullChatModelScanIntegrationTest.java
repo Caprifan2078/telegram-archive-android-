@@ -69,6 +69,29 @@ public class FullChatModelScanIntegrationTest {
             assertEquals(1800,r.chars);
         }
     }
+    @Test public void oversizedBodyIsReadWithoutOversizedCursorWindowRow()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        java.io.File file=new java.io.File(ctx.getCacheDir(),"qa_large_"+UUID.randomUUID()+".db");
+        String body="я".repeat(1100000)+"😀"+(char)0+"конец";
+        try{
+            try(SQLiteDatabase db=SQLiteDatabase.openOrCreateDatabase(file,null)){
+                db.execSQL("CREATE TABLE messages(id INTEGER PRIMARY KEY,author TEXT,date_text TEXT,body TEXT)");
+                db.execSQL("INSERT INTO messages VALUES(1,?,?,?)",new Object[]{"А","2026-01-01",body});
+            }
+            boolean[] tail={false};
+            FullChatModelScan.Report r=FullChatModelScan.read(file,"Что в конце?",false,new AtomicBoolean(),p->{
+                if(p.contains("конец"))tail[0]=true;
+                assertTrue(p,p.indexOf(0)<0);
+                return "Факт [#1]";
+            },(a,b,c)->{});
+            assertTrue(r.complete);
+            assertEquals(1,r.rows);
+            assertEquals(body.codePointCount(0,body.length()),r.totalChars);
+            assertEquals(r.totalChars,r.chars);
+            assertTrue("Tail after embedded NUL must reach inference",tail[0]);
+            assertEquals(1,r.sources.size());
+        }finally{SQLiteDatabase.deleteDatabase(file);}
+    }
     @Test public void allTextAndAllLogicalBlocksAreReadWithoutChangingDatabase()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="qa_full_"+UUID.randomUUID().toString().replace("-","");

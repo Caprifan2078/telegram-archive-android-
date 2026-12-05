@@ -243,9 +243,18 @@ final class FullChatModelScan {
         try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY)){
             long[] scope=countScope(db);r.total=scope[0];r.totalChars=scope[1];
             Session session=new Session(r,question,small,preserveCitedNotes,wideSmall,cancel,generator,progress);
-            try(Cursor rows=db.rawQuery("SELECT id,author,date_text,body,CASE WHEN instr(body,char(0))>0 THEN CAST(body AS BLOB) ELSE NULL END FROM messages ORDER BY id",null)){
+            // Never place a multi-megabyte body in a CursorWindow. The ordinary
+            // path stays a single ordered query; only oversized rows use slices.
+            String query="SELECT id,author,date_text,CASE WHEN length(CAST(body AS BLOB))<=65536 THEN body ELSE NULL END,"+
+                "CASE WHEN length(CAST(body AS BLOB))<=65536 AND instr(body,char(0))>0 THEN CAST(body AS BLOB) ELSE NULL END,"+
+                "COALESCE(length(CAST(body AS BLOB)),0) FROM messages ORDER BY id";
+            try(Cursor rows=db.rawQuery(query,null)){
                 while(!cancel.get()&&rows.moveToNext()){
-                    session.add(rows.getLong(0),rows.getString(1),rows.getString(2),rows.isNull(4)?rows.getString(3):decodeBody(rows.getBlob(4)));r.rows++;
+                    long id=rows.getLong(0),size=rows.getLong(5);
+                    String author=rows.getString(1),date=rows.getString(2);
+                    if(size<=65536)session.add(id,author,date,rows.isNull(4)?rows.getString(3):decodeBody(rows.getBlob(4)));
+                    else streamBody(db,id,size,part->session.add(id,author,date,part));
+                    r.rows++;
                 }
                 if(!cancel.get()){
                     session.finish();r.complete=r.rows==r.total&&r.chars==r.totalChars;
@@ -289,12 +298,22 @@ final class FullChatModelScan {
         try(Cursor c=db.rawQuery("SELECT COUNT(*),COALESCE(SUM(LENGTH(body)),0),COALESCE(SUM(CASE WHEN instr(body,char(0))>0 THEN 1 ELSE 0 END),0) FROM messages",null)){
             if(c.moveToFirst()){rows=c.getLong(0);chars=c.getLong(1);exceptional=c.getLong(2);}
         }
-        if(exceptional>0)try(Cursor c=db.rawQuery("SELECT CAST(body AS BLOB),LENGTH(body) FROM messages WHERE instr(body,char(0))>0",null)){
+        if(exceptional>0)try(Cursor c=db.rawQuery("SELECT id,length(CAST(body AS BLOB)),LENGTH(body) FROM messages WHERE instr(body,char(0))>0",null)){
             while(c.moveToNext()){
-                String body=decodeBody(c.getBlob(0));chars+=(long)body.codePointCount(0,body.length())-c.getLong(1);
+                try{chars+=streamBody(db,c.getLong(0),c.getLong(1),null)-c.getLong(2);}
+                catch(Exception failure){throw new IllegalStateException("Cannot count exceptional archive body",failure);}
             }
         }
         return new long[]{rows,chars};
+    }
+    private static long streamBody(SQLiteDatabase db,long id,long size,ScanBodyStream.Text sink)throws Exception{
+        return ScanBodyStream.read(size,(offset,count)->{
+            try(Cursor c=db.rawQuery("SELECT substr(CAST(body AS BLOB),?,?) FROM messages WHERE id=?",
+                    new String[]{Long.toString(offset+1),Integer.toString(count),Long.toString(id)})){
+                if(!c.moveToFirst()||c.isNull(0))throw new java.io.EOFException("Missing archive body");
+                return c.getBlob(0);
+            }
+        },sink);
     }
     private static String decodeBody(byte[] bytes){return new String(bytes,java.nio.charset.StandardCharsets.UTF_8);}
     static Set<Long> ids(String text){
