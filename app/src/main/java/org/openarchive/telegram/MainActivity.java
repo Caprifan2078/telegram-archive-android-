@@ -287,8 +287,10 @@ public class MainActivity extends Activity {
         loadAppearance();
         if(state!=null){
             pendingImageChatKey=state.getString("ta_pending_image_chat","");
+            pendingImageRequest=state.getInt("ta_pending_image_request",-1);
             ArrayList<String> restoredAvatarUsers=state.getStringArrayList("ta_pending_avatar_users");
             if(restoredAvatarUsers!=null)pendingAvatarUsers=restoredAvatarUsers;
+            if(!isPersonalImageRequest(pendingImageRequest)||pendingImageChatKey.isEmpty())clearPersonalImageRequest();
             pendingPdfKey=state.getString("ta_pending_pdf_key");pendingPdfName=state.getString("ta_pending_pdf_name");pendingPdfMedia=state.getBoolean("ta_pending_pdf_media",true);
             home=state.getBoolean("ta_home",true);screen=state.getString("ta_screen","chat");
             savedFavoritesOnly=state.getBoolean("ta_saved_favorites",false);noteDraft=state.getString("ta_note_draft","");
@@ -357,6 +359,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle state){
         state.putString("ta_pending_image_chat",pendingImageChatKey);
+        state.putInt("ta_pending_image_request",pendingImageRequest);
         state.putStringArrayList("ta_pending_avatar_users",new ArrayList<>(pendingAvatarUsers));
         state.putString("ta_pending_pdf_key",pendingPdfKey);state.putString("ta_pending_pdf_name",pendingPdfName);state.putBoolean("ta_pending_pdf_media",pendingPdfMedia);
         if("help".equals(screen)){
@@ -515,16 +518,20 @@ public class MainActivity extends Activity {
     private void pickPersonalImage(int request,String archive,List<String> participants){
         if(!pendingImageChatKey.isEmpty()){toast("Сначала заверши выбор изображения");return;}
         if(!canOpenQuoteArchive(archive)||importing||restoringBackup){toast("Переписка недоступна");return;}
-        pendingImageChatKey=archive;pendingAvatarUsers=new ArrayList<>(participants);
+        if(!isPersonalImageRequest(request))throw new IllegalArgumentException("Invalid image request");
+        pendingImageChatKey=archive;pendingImageRequest=request;pendingAvatarUsers=new ArrayList<>(participants);
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try{startActivityForResult(i,request);}
         catch(RuntimeException failure){
-            pendingImageChatKey="";pendingAvatarUsers.clear();toast("Не удалось открыть выбор изображения");
+            clearPersonalImageRequest();toast("Не удалось открыть выбор изображения");
         }
     }
     private String pendingImageChatKey="";
+    private int pendingImageRequest=-1;
+    private static boolean isPersonalImageRequest(int request){return request==60||request==61||request==62;}
+    private void clearPersonalImageRequest(){pendingImageChatKey="";pendingImageRequest=-1;pendingAvatarUsers.clear();}
     private void avatarSelection(){
         if(home){
             ArrayList<String> names=new ArrayList<>();ArrayList<String> keys=new ArrayList<>();
@@ -563,11 +570,12 @@ public class MainActivity extends Activity {
     }
     private ArrayList<String> pendingAvatarUsers=new ArrayList<>();
     private void applyPersonalImage(Uri uri,int request){
+        if(!isPersonalImageRequest(request)||request!=pendingImageRequest)return;
         final ArrayList<String> chosen=new ArrayList<>(pendingAvatarUsers);
         final String targetChat=pendingImageChatKey;
         // Consume picker state before posting work. A later selection must not
         // change the destination or be cleared by the earlier completion.
-        pendingImageChatKey="";pendingAvatarUsers.clear();
+        clearPersonalImageRequest();
         if(targetChat.isEmpty()||!canOpenQuoteArchive(targetChat)||importing||restoringBackup){toast("Назначение изображения недоступно. Выбери его заново.");return;}
         if(request==61&&chosen.isEmpty()){toast("Участники не выбраны");return;}
         worker.execute(()->{
@@ -3778,9 +3786,10 @@ public class MainActivity extends Activity {
             return;
         }
         if(request==WRAPPED_PNG_REQUEST&&result==RESULT_OK&&data!=null&&data.getData()!=null){exportWrappedTo(data.getData());return;}
-        if(request==60||request==61||request==62){
+        if(isPersonalImageRequest(request)){
+            if(request!=pendingImageRequest)return;
             if(result==RESULT_OK&&data!=null&&data.getData()!=null)applyPersonalImage(data.getData(),request);
-            else {pendingImageChatKey="";pendingAvatarUsers.clear();}
+            else clearPersonalImageRequest();
             return;
         }
         if(request==44&&result==RESULT_OK&&data!=null&&data.getData()!=null){dryRunSelected(data.getData());return;}
