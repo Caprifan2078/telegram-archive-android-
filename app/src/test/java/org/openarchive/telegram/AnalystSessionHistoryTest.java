@@ -3,6 +3,20 @@ import java.util.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class AnalystSessionHistoryTest {
+    @Test public void reviewWarningsSurviveHistoryWithoutCrossArchiveLeak(){
+        AnalystSessionHistory h=new AnalystSessionHistory("a","b");
+        String warning="Проверь числа: 70000.\nПроверь цитаты: 1.";
+        assertTrue(h.add("a","b","Q","Ответ требует проверки","Текст [#1]",Collections.emptyList(),Collections.emptyMap(),true,warning));
+        assertEquals(warning,h.snapshot("a","b").get(0).reviewWarning);
+        assertTrue(h.snapshot("b","a").isEmpty());
+        assertFalse(h.add("b","a","Q","Ответ","Текст",Collections.emptyList(),Collections.emptyMap(),true,warning));
+        h.add("a","b","Q","Источники","Текст",Collections.emptyList(),Collections.emptyMap(),false,warning);
+        assertEquals("",h.snapshot("a","b").get(0).reviewWarning);
+        assertEquals(warning,h.snapshot("a","b").get(1).reviewWarning);
+        h.add("a","b","Q","Ответ","Текст",Collections.emptyList(),Collections.emptyMap(),true,"я".repeat(2000));
+        assertTrue(h.snapshot("a","b").get(0).reviewWarning.length()<=1200);
+        h.clear();assertTrue(h.snapshot("a","b").isEmpty());
+    }
     @Test public void orderedScopeAndBoundedHistory(){
         AnalystSessionHistory h=new AnalystSessionHistory("a","b");
         assertFalse(h.add("b","a","q","t","answer",Collections.emptyList(),Collections.emptyMap(),true));
