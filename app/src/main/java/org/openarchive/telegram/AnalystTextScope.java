@@ -21,9 +21,9 @@ final class AnalystTextScope {
         return capacity+" · большой архив: поиск по частям";
     }
     static String quality(int index){
-        if(index==10)return "Основная · прошла текстовые тесты, проверяй цитаты";
+        if(index==10)return "Экспериментальная · запуск проверен, строгий тест точности не пройден";
         if(index==1)return "Средняя · экспериментальная, точность авторства не подтверждена";
-        if(index==8)return "Лёгкая · короткие вопросы, может путать авторов";
+        if(index==8)return "Лёгкая · строгий тест точности не пройден";
         if(index==2)return "Альтернативная Gemma · экспериментальная, точность не подтверждена";
         if(index==0)return "Экспериментальная Qwen · может путать авторов";
         if(index==AnalystModelCatalog.CUSTOM)return "Совместимость неизвестна";
