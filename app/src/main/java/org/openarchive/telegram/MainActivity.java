@@ -5338,6 +5338,7 @@ public class MainActivity extends Activity {
             else bubble.setBackground(gradient(displayedColor,displayedColor,bubbleRadius));
             if(m.id==highlightId){glowBubble=bubble;glowBase=bubbleColor;glowId=m.id;line.setBackground(shape(0x443ad0fc,12));}
             LinearLayout.LayoutParams bp=p(-2,-2);line.addView(bubble,bp);
+            int avatarWidth=own?0:px(36);
             if(own){
                 String ownFile=getPreferences(MODE_PRIVATE).getString(PersonalImages.avatarKey(activeKey,m.author),"");
                 Bitmap ownPhoto=PersonalImages.circularCached(this,ownFile,px(30));
@@ -5345,11 +5346,14 @@ public class MainActivity extends Activity {
                     ImageView ownAvatar=new ImageView(this);
                     ownAvatar.setImageBitmap(ownPhoto);
                     LinearLayout.LayoutParams avatarParams=p(30,30);avatarParams.leftMargin=px(7);
-                    line.addView(ownAvatar,avatarParams);
+                    line.addView(ownAvatar,avatarParams);avatarWidth=px(37);
                 }
             }
             int viewport=list.getWidth()>0?list.getWidth():getResources().getDisplayMetrics().widthPixels;
-            int maxWidth=Math.max(px(96),viewport-list.getPaddingLeft()-list.getPaddingRight()-px(56+2*bubbleInset()));final int mw=maxWidth;
+            int maxWidth=Math.max(px(96),viewport-list.getPaddingLeft()-list.getPaddingRight()-px(56+2*bubbleInset()));
+            int mediaWidth=ChatControlSizing.visualMediaWidth(viewport,list.getPaddingLeft(),list.getPaddingRight(),
+                avatarWidth,linep.leftMargin+linep.rightMargin,bubble.getPaddingLeft()+bubble.getPaddingRight()+px(2),px(480));
+            final int mw=visualCaption?mediaWidth:maxWidth;
             bubble.setOnLongClickListener(v->{messageActions(m);return true;});
             String author=m.author==null||m.author.isEmpty()?"Неизвестный отправитель":m.author;
             if(!roundOnly&&!continued){
@@ -5373,7 +5377,7 @@ public class MainActivity extends Activity {
             }
             // Visual media precedes its caption; ordinary text/file messages keep their order.
             if(visualCaption)for(MessageDb.Attachment a:attachments){
-                View tile=mediaTile(a,false);bubble.addView(tile,p(-2,-2));
+                View tile=mediaTile(a,false,mediaWidth);bubble.addView(tile,p(-2,-2));
                 // For a single photo the bubble follows the actual photo width,
                 // so a long caption cannot create a wide empty side border.
                 if(attachments.size()==1&&"image".equals(a.kind)&&tile instanceof FrameLayout){
@@ -7232,6 +7236,9 @@ public class MainActivity extends Activity {
     }
     private String mediaLabel(String k){switch(k){case "round":return "Видеосообщение";case "voice":return "Голосовое";case "video":return "Видео";case "audio":return "Аудио / музыка";case "image":return "Фото";case "gif":return "GIF";case "sticker":return "Стикер";default:return "Файл";}}
     private View mediaTile(MessageDb.Attachment a,boolean gallery){
+        return mediaTile(a,gallery,0);
+    }
+    private View mediaTile(MessageDb.Attachment a,boolean gallery,int rowMediaWidth){
         if(a.kind.equals("round")){
             int hostWidth=list!=null&&list.getWidth()>0?list.getWidth():getResources().getDisplayMetrics().widthPixels-px(20);
             float density=getResources().getDisplayMetrics().density;
@@ -7241,13 +7248,19 @@ public class MainActivity extends Activity {
         }
         if(a.kind.equals("voice")||a.kind.equals("audio"))return voice(a,gallery);
         if(a.kind.equals("image")||a.kind.equals("gif")||a.kind.equals("sticker")||a.kind.equals("video")){
-            FrameLayout box=new FrameLayout(this);int size=gallery?84:Math.min(260,Math.max(190,
-                Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density)-116));
+            boolean largeVisual=!gallery&&!"sticker".equals(a.kind);
+            int size=gallery?px(84):px(Math.min(260,Math.max(100,
+                Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density)-116)));
+            if(largeVisual&&rowMediaWidth>0)size=rowMediaWidth;
+            int maxHeight=Math.max(1,Math.min(px(480),Math.max(px(160),
+                Math.round(getResources().getDisplayMetrics().heightPixels*.64f))));
+            int placeholderHeight=gallery?px(84):largeVisual?Math.min(maxHeight,size):Math.min(px(300),size);
+            FrameLayout box=new FrameLayout(this);
             box.setBackground(shape(0x142e536b,8));box.setClipToOutline(true);
             ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             box.addView(image,new FrameLayout.LayoutParams(-1,-1));
-            FrameLayout outer=new FrameLayout(this);outer.addView(box,new FrameLayout.LayoutParams(px(size),px(gallery?84:Math.min(300,size))));
-            if(!gallery&&"image".equals(a.kind))image.setTag(R.id.ta_inline_photo_size,new int[]{px(size),px(380)});
+            FrameLayout outer=new FrameLayout(this);outer.addView(box,new FrameLayout.LayoutParams(size,placeholderHeight));
+            if(largeVisual)image.setTag(R.id.ta_inline_photo_size,new int[]{size,maxHeight});
             if("sticker".equals(a.kind)&&isTgsPath(a.path)){
                 loadTgsPreview(a.path,box);
             }else{
@@ -7267,7 +7280,7 @@ public class MainActivity extends Activity {
             }
             if(a.kind.equals("video")||isVideoStickerPath(a.path)||a.kind.equals("gif")&&a.path.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|webm|m4v)(\\?.*)?$")){TextView play=text("▶",24,Color.WHITE);play.setGravity(Gravity.CENTER);play.setBackground(shape(0xbb0b111b,100));FrameLayout.LayoutParams playSize=new FrameLayout.LayoutParams(px(52),px(52),Gravity.CENTER);box.addView(play,playSize);}
             box.setOnClickListener(v->openMedia(a));box.setOnLongClickListener(v->{mediaActions(a);return true;});
-            if(!gallery&&"image".equals(a.kind)&&image.getDrawable()!=null)fitInlinePhoto(image);
+            if(largeVisual&&image.getDrawable()!=null)fitInlinePhoto(image);
             return outer;
         }
         TextView file=text("📎 "+clip(filename(a.path),gallery?18:33),13,ACCENT);file.setPadding(px(8),px(10),px(8),px(10));
@@ -8775,10 +8788,10 @@ public class MainActivity extends Activity {
         if(!(tag instanceof int[])||image.getDrawable()==null||!(image.getParent() instanceof FrameLayout))return;
         int[] limit=(int[])tag;int iw=image.getDrawable().getIntrinsicWidth(),ih=image.getDrawable().getIntrinsicHeight();
         if(iw<=0||ih<=0)return;
-        float scale=Math.min((float)limit[0]/iw,(float)limit[1]/ih);
+        int[] fitted=ChatControlSizing.fitVisualMedia(iw,ih,limit[0],limit[1]);
         FrameLayout box=(FrameLayout)image.getParent();ViewGroup.LayoutParams lp=box.getLayoutParams();
         if(lp==null)return;
-        int width=Math.max(1,Math.round(iw*scale)),height=Math.max(1,Math.round(ih*scale));
+        int width=fitted[0],height=fitted[1];
         if(lp.width!=width||lp.height!=height){
             lp.width=width;lp.height=height;box.setLayoutParams(lp);
         }
