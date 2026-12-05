@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /** Conservative rejection of obvious decoder loops; not a confidence score. */
 final class SpeechQualityPolicy {
     private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{N}]+");
-    static final int TAIL_FRAMES=300;
+    static final int TAIL_FRAMES=300, RETRY_TAIL_FRAMES=1000;
     static boolean repeatedLoop(String text){
         if(text==null||text.isEmpty())return false;
         // Bound both parsing and repetition detection independently of the model.
