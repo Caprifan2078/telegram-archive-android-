@@ -1213,7 +1213,12 @@ public final class DeepAnalystActivity extends Activity {
                     if(incomplete)results.addView(text("Не все части запроса получили ссылки на источники.",14));
                     if(missingSide)results.addView(text("Нет ссылок на обе переписки. Сравнение не подтверждено.",14));
                     if(unknown)results.addView(text("Ответ содержит неизвестные номера источников.",14));
-                    if(!numericWarnings.isEmpty())results.addView(text("Некоторые числа или даты не найдены в процитированных выдержках. Это могут быть вычисления, иной формат даты или ошибка модели. Сверь с оригиналом.",14));
+                    if(!numericWarnings.isEmpty()){
+                        java.util.List<String> values=new java.util.ArrayList<>(numericWarnings);
+                        String preview=String.join(", ",values.subList(0,Math.min(6,values.size())));
+                        if(values.size()>6)preview+=" и ещё "+(values.size()-6);
+                        results.addView(text("Проверь числа и даты: "+preview+". Они не найдены в соответствующих процитированных выдержках. Возможны вычисления, иной формат или ошибка модели.",14));
+                    }
                     if(!answer.isEmpty()&&cited.isEmpty())results.addView(text("Ответ не ссылается на конкретные сообщения.",14));
                     if(!unsupported)results.addView(text("Номера существуют в выборке; это не проверка смысла или истинности вывода.",13));
                     if(AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel)))results.addView(text("Экспериментальная модель: может ошибаться в авторстве, даже если номер цитаты существует.",14));

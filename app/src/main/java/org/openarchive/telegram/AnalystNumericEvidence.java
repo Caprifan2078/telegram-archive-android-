@@ -28,12 +28,33 @@ final class AnalystNumericEvidence {
         if(answer==null||prompt==null)return Collections.emptyList();
         Set<Long> cited=AnalystPartEvidence.ids(answer,false);
         if(cited.isEmpty())return Collections.emptyList();
-        Set<String> allowed=new HashSet<>();
+        Map<Long,Set<String>> rows=new LinkedHashMap<>();
         Matcher m=HEADER.matcher(prompt);
-        while(m.find())if(cited.contains(Long.parseLong(m.group(1))))allowed.addAll(numbers(m.group(2),false));
-        Set<String> missing=numbers(answer,true);
-        missing.removeAll(allowed);
+        while(m.find()){
+            long id=Long.parseLong(m.group(1));
+            if(cited.contains(id))rows.put(id,numbers(m.group(2),false));
+        }
+        Set<String> missing=new LinkedHashSet<>();
+        compare(answer,cited,rows,missing);
+        // Keep the whole-answer check for prose whose citation is on a different
+        // line. Additionally check explicitly cited lines and citation-ended
+        // clauses: another claim's valid citation must not supply their numbers.
+        String[] segments=answer.split("\\r\\n|\\r|\\n|(?<=\\])[.!?;]+[ \\t]+");
+        for(String segment:segments){
+            Set<Long> local=AnalystPartEvidence.ids(segment,false);
+            if(!local.isEmpty())compare(segment,local,rows,missing);
+        }
         return new ArrayList<>(missing);
+    }
+    private static void compare(String text,Set<Long> cited,Map<Long,Set<String>> rows,Set<String> missing){
+        Set<String> allowed=new HashSet<>();
+        for(long id:cited){
+            Set<String> values=rows.get(id);
+            if(values!=null)allowed.addAll(values);
+        }
+        Set<String> values=numbers(text,true);
+        values.removeAll(allowed);
+        for(String value:values)if(missing.size()<256)missing.add(value);
     }
     private AnalystNumericEvidence(){}
 }
