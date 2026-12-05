@@ -32,7 +32,11 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/sova-env"
           "$RUNNER_TEMP/sova-env/bin/pip" install --disable-pip-version-check pyarrow==19.0.1
-          command -v ffmpeg
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
           "$RUNNER_TEMP/sova-env/bin/python" .github/scripts/prepare-human-speech.py
           test -s app/src/androidTest/assets/qa-human-speech/manifest.json
       - name: Compile full runtime build and instrumentation
