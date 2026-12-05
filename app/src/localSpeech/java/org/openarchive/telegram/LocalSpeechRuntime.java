@@ -57,7 +57,7 @@ public final class LocalSpeechRuntime {
             OfflineWhisperModelConfig whisper=new OfflineWhisperModelConfig();
             whisper.setEncoder(new File(dir,spec.names[0]).getAbsolutePath());
             whisper.setDecoder(new File(dir,spec.names[1]).getAbsolutePath());
-            whisper.setLanguage("ru".equals(language)?"ru":"");whisper.setTask("transcribe");
+            whisper.setLanguage(SpeechLanguagePolicy.whisperLanguage(language));whisper.setTask("transcribe");
             whisper.setTailPaddings(tailFrames);
             model.setWhisper(whisper);model.setTokens(new File(dir,spec.names[2]).getAbsolutePath());
             model.setModelType("whisper");
