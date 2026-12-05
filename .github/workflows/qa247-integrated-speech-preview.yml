@@ -163,7 +163,7 @@ jobs:
           cp "$apk" preview/Telegram-Archive-Viewer-QA247-ARM64-preview.apk
           cp /tmp/qa247-badging.txt preview/package-info.txt
           git rev-parse HEAD > preview/source-commit.txt
-          printf '%s\n' 'Manual test only; independent package, not an update to existing installations.' 'The four-shard non-native integrated emulator audit and JVM tests passed on the cumulative QA247 source. ARM64 hardware and the strict synthetic Russian ASR quality gate are not certified. ARM64 hardware and the strict synthetic Russian ASR quality gate are not certified.' 'Use a copied export for manual testing. Models require a separate download.' > preview/README.txt
+          printf '%s\n' 'Manual test only; independent package, not an update to existing installations.' 'The four-shard non-native integrated emulator audit and JVM tests passed on the cumulative QA247 source. ARM64 hardware and the strict synthetic Russian ASR quality gate are not certified.' 'Use a copied export for manual testing. Models require a separate download.' > preview/README.txt
           (cd preview && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
