@@ -38,7 +38,9 @@ public class SpeechTranscriptionIntegrationTest {
         assertEquals(2,insertion.wordErrors);assertTrue(insertion.wer()>1);
         assertEquals(1.0,SpeechBenchmarkMetrics.score("test","").wer(),0);
     }
-    @Test public void baseRecognizesSyntheticEnglish()throws Exception{
+    @Test public void baseRecognizesExplicitEnglish()throws Exception{recognizeEnglish("en");}
+    @Test public void baseRecognizesSyntheticEnglish()throws Exception{recognizeEnglish("auto");}
+    private void recognizeEnglish(String language)throws Exception{
         AtomicBoolean cancel=new AtomicBoolean();
         SpeechModelFiles.install(target.getNoBackupFilesDir(),SpeechModelFiles.BASE,cancel,ignored->{});
         File file=fixture("english.ogg");
@@ -46,11 +48,11 @@ public class SpeechTranscriptionIntegrationTest {
             long start=android.os.SystemClock.elapsedRealtime();
             String result=(String)Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",
                 Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class)
-                .invoke(null,target,Uri.fromFile(file),"base","auto",cancel,(Consumer<String>)ignored->{});
+                .invoke(null,target,Uri.fromFile(file),"base",language,cancel,(Consumer<String>)ignored->{});
             assertNotNull(result);
             report("base","english.ogg",file,ENGLISH_REFERENCE,result,android.os.SystemClock.elapsedRealtime()-start);
             assertFalse("English recognition returned empty text",SpeechBenchmarkMetrics.normalized(result).isEmpty());
-            requireQuality("Base English",ENGLISH_REFERENCE,result);
+            requireQuality("Base English "+language,ENGLISH_REFERENCE,result);
         }finally{file.delete();}
     }
     private final Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
