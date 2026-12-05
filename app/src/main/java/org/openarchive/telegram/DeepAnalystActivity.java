@@ -1150,7 +1150,7 @@ public final class DeepAnalystActivity extends Activity {
                 Class<?> runtime=Class.forName("org.openarchive.telegram.LocalLlmRuntime");
                 final boolean lightweight=AnalystQuestionParts.lightweight(AnalystModelCatalog.key(selectedModel));
                 final String usedModel=selectedModel==AnalystModelCatalog.CUSTOM?"Своя модель":AnalystModelCatalog.MODELS[selectedModel].label;
-                String response;boolean missingPart=false;
+                String response;boolean missingPart=false;int quoteWarnings=0;
                 final java.util.Set<String> numericWarnings=new java.util.LinkedHashSet<>();
                 final java.util.List<DeepChatContext.Source> sentSources=new java.util.ArrayList<>();
                 final java.util.Set<Long> cited;
@@ -1175,7 +1175,10 @@ public final class DeepAnalystActivity extends Activity {
                                 if(DeepChatContext.sentSource(partPrompt,src.id))sentById.putIfAbsent(src.id,src);
                         }
                         boolean grounded=evidence.record(partPrompt,partAnswer);
-                        if(grounded)numericWarnings.addAll(AnalystNumericEvidence.absent(partAnswer,partPrompt));
+                        if(grounded){
+                            numericWarnings.addAll(AnalystNumericEvidence.absent(partAnswer,partPrompt));
+                            quoteWarnings+=AnalystQuotationEvidence.unsupportedCount(partAnswer,partPrompt);
+                        }
                         if(!AnalystAnswerRecovery.usable(partAnswer,partPrompt)){grounded=false;evidence.incomplete=true;}
                         if(n>0)joined.append("\n\n");
                         joined.append("Вопрос ").append(n+1).append(": ").append(part.replace("[#","［#")).append("\n")
@@ -1192,19 +1195,21 @@ public final class DeepAnalystActivity extends Activity {
                     response=AnalystAnswerRecovery.answer(prompt,lightweight,taskCancel,
                         input->(String)generate.invoke(null,model.getAbsolutePath(),input,taskCancel));
                     numericWarnings.addAll(AnalystNumericEvidence.absent(response,prompt));
+                    quoteWarnings=AnalystQuotationEvidence.unsupportedCount(response,prompt);
                     cited=FullChatModelScan.ids(response==null?"":response);
                     unknown=!DeepChatContext.unknownCitations(response==null?"":response,prompt).isEmpty();
                     for(DeepChatContext.Source src:context.sources)
                         if(DeepChatContext.sentSource(prompt,src.id))sentSources.add(src);
                 }
                 final boolean incomplete=missingPart;
+                final int suspectQuotes=quoteWarnings;
                 if(taskCancel.get())throw new IOException("Cancelled");
                 if(stopped.get())return;
                 final String answer=response==null?"":response.trim();
                 runOnUiThread(()->{if(stopped.get())return;busy=false;refresh();results.removeAllViews();
                     boolean missingSide=dual!=null&&!dual.citesBoth(answer,prompt);
                     boolean repeated=AnalystAnswerRecovery.repeatedSources(answer);
-                    boolean unsupported=answer.isEmpty()||cited.isEmpty()||unknown||missingSide||incomplete||repeated||!numericWarnings.isEmpty()||
+                    boolean unsupported=answer.isEmpty()||cited.isEmpty()||unknown||missingSide||incomplete||repeated||!numericWarnings.isEmpty()||suspectQuotes>0||
                         (parts.size()==1&&!AnalystAnswerRecovery.usable(answer,prompt));
                     results.addView(text(unsupported?"Ответ требует проверки":"Ответ модели · сверены номера цитат",18));revealResults();
                     results.addView(text("Использована модель: "+usedModel,13));
@@ -1213,6 +1218,7 @@ public final class DeepAnalystActivity extends Activity {
                     if(incomplete)results.addView(text("Не все части запроса получили ссылки на источники.",14));
                     if(missingSide)results.addView(text("Нет ссылок на обе переписки. Сравнение не подтверждено.",14));
                     if(unknown)results.addView(text("Ответ содержит неизвестные номера источников.",14));
+                    if(suspectQuotes>0)results.addView(text("Проверь цитаты: "+suspectQuotes+" фрагм. в кавычках не найдены дословно в соответствующих выдержках. Возможны сокращение, пересказ или ошибка модели.",14));
                     if(!numericWarnings.isEmpty()){
                         java.util.List<String> values=new java.util.ArrayList<>(numericWarnings);
                         String preview=String.join(", ",values.subList(0,Math.min(6,values.size())));
