@@ -230,8 +230,8 @@ android {
                 if (project.findProperty('qaArm64Only') != 'true' ||
                     project.findProperty('qaLocalModel') != 'true' || project.findProperty('qaLocalSpeech') != 'true')
                     throw new GradleException('Manual candidate requires ARM64, local model and local speech')
-                applicationIdSuffix '.roundaudit21820261205'
-                versionNameSuffix '-qa218-full'
+                applicationIdSuffix '.roundaudit22020261205'
+                versionNameSuffix '-qa220-full'
             }
             else if (project.findProperty('qaPhoneCandidate') == 'true') {
                 if (project.findProperty('qaArm64Only') != 'true' || project.findProperty('qaLocalSpeech') != 'true')
