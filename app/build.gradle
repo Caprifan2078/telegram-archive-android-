@@ -6,9 +6,12 @@ android {
     defaultConfig {
         applicationId 'org.openarchive.telegram.qa'
         minSdk 26
-        // Optional phone-only artifact; universal build remains default for emulator QA.
+        // Optional phone-only artifact. Local AI requires a 64-bit LiteRT runtime.
+        // Do not advertise 32-bit ABIs merely because Sherpa ships those libraries.
         if (project.findProperty('qaArm64Only') == 'true') {
             ndk { abiFilters 'arm64-v8a' }
+        } else if (project.findProperty('qaLocalModel') == 'true') {
+            ndk { abiFilters 'arm64-v8a', 'x86_64' }
         }
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         testProguardFiles 'proguard-test-rules.pro'
@@ -221,7 +224,12 @@ android {
     buildTypes {
         protectedArchiveQa {
             initWith compactQa
-            if (project.findProperty('qaConsolidatedCandidate') == 'true') { applicationIdSuffix '.candidate20261202' }
+            if (project.findProperty('qaPhoneCandidate') == 'true') {
+                if (project.findProperty('qaArm64Only') != 'true' || project.findProperty('qaLocalSpeech') != 'true')
+                    throw new GradleException('Phone candidate requires ARM64 and local speech')
+                applicationIdSuffix '.phoneqa20261205'
+            }
+            else if (project.findProperty('qaConsolidatedCandidate') == 'true') { applicationIdSuffix '.candidate20261202' }
             else { applicationIdSuffix (project.findProperty('qaVerifiedHandoff') == 'true' ? '.polish20261127' : (project.findProperty('qaUnifiedHandoff') == 'true' ? '.unified20261127' : (project.findProperty('qaLocalSpeech') == 'true' ? '.speech20261201' : (project.findProperty('qaLocalModel') == 'true' ? '.analyst20261126' : '.premium20261126')))) }
             if (project.findProperty('qaVerifiedHandoff') == 'true') { versionNameSuffix '-polish-20261127' }
             else if (project.findProperty('qaUnifiedHandoff') == 'true') { versionNameSuffix '-unified-20261127' }
