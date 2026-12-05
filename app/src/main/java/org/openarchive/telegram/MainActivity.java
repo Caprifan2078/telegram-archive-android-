@@ -5381,7 +5381,11 @@ public class MainActivity extends Activity {
                 body.setLineSpacing(px(2),1.0f);bubble.addView(body);
             }
             if(!visualCaption&&attachments!=null)for(MessageDb.Attachment a:attachments)bubble.addView(mediaTile(a,false),p(-2,-2));
-            LinearLayout footer=row();footer.setGravity(Gravity.RIGHT);
+            LinearLayout footer=row();footer.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+            TextView markLabel=text("",11,roundOnly?SUB:detailColor);
+            markLabel.setTag("ta_message_mark");markLabel.setPadding(0,0,px(6),0);
+            updateMessageMarkLabel(markLabel,m.mark);
+            footer.addView(markLabel,p(-2,-2));
             TextView time=text(clock(m.date),11,roundOnly?SUB:detailColor);
             footer.addView(time);
             if(roundOnly){time.setTextSize(10);time.setTextColor(SUB);}
@@ -5493,6 +5497,8 @@ public class MainActivity extends Activity {
             boolean pin=source.togglePinned(m.id);
             runOnUiThread(()->{if(sameScreenRequest(source,key,token)){toast(pin?"Закреплено":"Откреплено");renderPinnedBar();}});
         }));
+        actions.add(source.messageMark(m.id)==MessageMark.NONE?"Цветовая метка…":"Изменить цветовую метку…");
+        handlers.add(()->chooseMessageMark(source,key,m));
         actions.add("◷ Отметить начало периода");handlers.add(()->selectPeriodBoundary(m,true));
         actions.add("◷ Отметить конец периода");handlers.add(()->selectPeriodBoundary(m,false));
         actions.add("♡ Добавить событие истории");handlers.add(()->createRelationshipEventDialog(m));
@@ -5512,6 +5518,43 @@ public class MainActivity extends Activity {
             .setItems(actions.toArray(new String[0]),(dialog,which)->{
                 if(sameScreenRequest(source,key,token))handlers.get(which).run();
             }).setNegativeButton("Закрыть",null).show();
+    }
+    private void updateMessageMarkLabel(TextView label,int mark){
+        mark=MessageMark.normalize(mark);
+        if(mark==MessageMark.NONE){
+            label.setText("");label.setContentDescription(null);label.setVisibility(View.GONE);return;
+        }
+        // Keep the readable label in the existing theme color. Only the dot is tinted.
+        SpannableString value=new SpannableString("● "+MessageMark.label(mark));
+        value.setSpan(new android.text.style.ForegroundColorSpan(MessageMark.color(mark)),0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        label.setText(value);label.setContentDescription("Цветовая метка: "+MessageMark.label(mark));
+        label.setVisibility(View.VISIBLE);
+    }
+    private void chooseMessageMark(MessageDb source,String archive,MessageDb.Item message){
+        if(source!=db||!archive.equals(activeKey)||home)return;
+        final int selected=source.messageMark(message.id);
+        final String[] choices=MessageMark.labels();
+        new FontDialog.Builder(this).setTitle("Цветовая метка сообщения")
+            .setSingleChoiceItems(choices,selected,(dialog,mark)->{
+                dialog.dismiss();
+                if(source!=db||!archive.equals(activeKey)||home||importing)return;
+                worker.execute(()->{
+                    boolean saved=false;
+                    try{saved=source.setMessageMark(message.id,mark);}catch(RuntimeException ignored){}
+                    final boolean success=saved;
+                    runOnUiThread(()->{
+                        if(isFinishing()||isDestroyed()||home||source!=db||!archive.equals(activeKey))return;
+                        if(!success){toast("Не удалось сохранить метку");return;}
+                        message.mark=mark;
+                        View row=renderedMessageViews.get(message.id);
+                        if(row!=null&&row.getParent()==list){
+                            View label=row.findViewWithTag("ta_message_mark");
+                            if(label instanceof TextView)updateMessageMarkLabel((TextView)label,mark);
+                        }
+                        toast(mark==MessageMark.NONE?"Метка снята":"Метка сохранена локально");
+                    });
+                });
+            }).setNegativeButton("Отмена",null).show();
     }
     /** Opt-in personal timeline. A user chooses every label and both message boundaries. */
     private void selectPeriodBoundary(MessageDb.Item message,boolean start){
