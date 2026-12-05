@@ -70,10 +70,19 @@ final class SavedStore extends SQLiteOpenHelper {
         if(originMessageId>0)v.put("origin_message",originMessageId);
         return getWritableDatabase().insertOrThrow("saved_notes",null,v);
     }
-    List<Note> recent(int limit){
+    List<Note> recent(int limit){return page(0,limit);}
+    int count(){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM saved_notes",null)){
+            return c.moveToFirst()?c.getInt(0):0;
+        }
+    }
+    /** Deterministic bounded pages; equal timestamps are ordered by unique row ID. */
+    List<Note> page(int offset,int limit){
+        if(offset<0)throw new IllegalArgumentException("Invalid note offset");
         ArrayList<Note> out=new ArrayList<>();
         try(Cursor c=getReadableDatabase().rawQuery(
-            "SELECT id,created,body,file_name,file_id,mime,origin_archive,origin_message FROM saved_notes ORDER BY created DESC,id DESC LIMIT "+Math.max(1,Math.min(200,limit)),null)){
+            "SELECT id,created,body,file_name,file_id,mime,origin_archive,origin_message FROM saved_notes ORDER BY created DESC,id DESC LIMIT ? OFFSET ?",
+            new String[]{Integer.toString(Math.max(1,Math.min(200,limit))),Integer.toString(offset)})){
             while(c.moveToNext()){
                 Note n=new Note();n.id=c.getLong(0);n.created=c.getLong(1);
                 n.body=c.getString(2);n.fileName=c.getString(3);n.fileId=c.getString(4);n.mime=c.getString(5);n.originArchive=c.getString(6);n.originMessageId=c.isNull(7)?-1:c.getLong(7);out.add(n);
