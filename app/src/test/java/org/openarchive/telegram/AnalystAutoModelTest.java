@@ -12,10 +12,17 @@ public class AnalystAutoModelTest {
         assertEquals(10,AnalystAutoModel.sizeCandidate(100_001));
         assertEquals(8,AnalystAutoModel.choose(10_000,true,false,plenty,dir));
         assertEquals(1,AnalystAutoModel.choose(50_000,true,false,plenty,dir));
-        assertEquals(10,AnalystAutoModel.choose(50_000,false,false,plenty,dir));
+        assertEquals(-1,AnalystAutoModel.choose(50_000,false,false,plenty,dir));
         assertEquals(10,AnalystAutoModel.choose(2_000_000,true,false,plenty,dir));
-        assertEquals(10,AnalystAutoModel.choose(10_000,false,false,plenty,dir));
+        assertEquals(-1,AnalystAutoModel.choose(10_000,false,false,plenty,dir));
         assertEquals(10,AnalystAutoModel.choose(10_000,true,true,plenty,dir));
+    }
+    @Test public void nonExperimentalRoutingRequiresQualityGateEvenWithPlentyOfRam(){
+        for(long chars:new long[]{-1,0,10000,10001,100000,100001,Long.MAX_VALUE}){
+            for(boolean deep:new boolean[]{false,true})
+                assertEquals(AnalystAutoModel.NONE,AnalystAutoModel.choose(chars,false,deep,plenty,dir));
+            assertEquals(AnalystAutoModel.NONE,AnalystAutoModel.chooseForFull(chars,false,plenty,dir));
+        }
     }
     @Test public void ramAndComplexQuestionsFailSafely(){
         AnalystDeviceFit small=new AnalystDeviceFit(2_000_000_000L,4_000_000_000L,false);
