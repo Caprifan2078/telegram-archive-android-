@@ -49,6 +49,41 @@ public class WarAndPeaceModelRegressionTest {
         assertFalse(NovelBenchmarkGrade.grade("Ответ: не 17:45, а 09:30 [#901]","[#901] Аня | Встреча в 17:45.","17:45","встреча в 17:45").pass());
         assertFalse(NovelBenchmarkGrade.grade("17:45 [#999]","[#901] Аня | Встреча в 17:45.","17:45","встреча в 17:45").pass());
     }
+    // Diagnostic only: a multi-source question assembled without oracle IDs.
+    // The existing strict single-fact gate remains unchanged.
+    private static void blockProbe(File database, AnalystModelCatalog.Model spec, File model,
+            java.lang.reflect.Method generate, AtomicBoolean cancel, String[][] cases)throws Exception{
+        int[] indexes={1,5};
+        LinkedHashMap<Long,DeepChatContext.Source> picked=new LinkedHashMap<>();
+        for(int i:indexes){
+            DeepChatContext c=DeepChatContext.read(database,cases[i][0],cancel);
+            List<DeepChatContext.Source> ranked=c.compactSources();
+            for(int j=0;j<Math.min(4,ranked.size());j++)picked.putIfAbsent(ranked.get(j).id,ranked.get(j));
+        }
+        FullChatModelScan.Report report=new FullChatModelScan.Report();
+        String question="В каком году Наташа вышла замуж? Какой город Каратаев назвал городам матью? Два кратких факта, каждый отдельной строкой с источником.";
+        FullChatModelScan.Session scan=new FullChatModelScan.Session(report,question,spec.shortContext(),true,spec.shortContext(),cancel,
+            prompt->(String)generate.invoke(null,model.getAbsolutePath(),prompt,cancel),(rows,total,blocks)->{});
+        StringBuilder original=new StringBuilder();
+        List<DeepChatContext.Source> ordered=new ArrayList<>(picked.values());
+        ordered.sort(Comparator.comparingLong(s->s.id));
+        for(DeepChatContext.Source s:ordered){
+            scan.add(s.id,s.author,s.date,s.body);
+            original.append("[#").append(s.id).append("] ").append(s.body.replace("[#","［#").replace('\n',' ').replace('\r',' ')).append("\n");
+        }
+        scan.finish();
+        int supported=0,passed=0;
+        for(int i:indexes){
+            NovelBenchmarkGrade.Result coverage=NovelBenchmarkGrade.grade("",original.toString(),cases[i][1],cases[i][2]);
+            if(coverage.retrieved)supported++;
+            boolean ok=false;
+            for(String line:report.notes.split("\\r?\\n")){
+                if(NovelBenchmarkGrade.grade(line,original.toString(),cases[i][1],cases[i][2]).pass())ok=true;
+            }
+            if(ok)passed++;
+        }
+        Log.i("NovelNativeQA","BLOCK_AB model="+spec.key+" candidates="+picked.size()+" support="+supported+"/2 pass="+passed+"/2 calls="+report.passes+" lost_ref_merges="+report.mergeStepsWithLostRefs+" unverified="+report.unverified+" answer="+DeepChatContext.clip(report.notes,1000));
+    }
     @Test public void actualModelAnswersWithSupportingCitationsOrAbstains()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         Context test=InstrumentationRegistry.getInstrumentation().getContext();
@@ -147,6 +182,10 @@ public class WarAndPeaceModelRegressionTest {
                 String prompt=context.compactPrompt(question,false);
                 Log.i("NovelNativeQA","model="+spec.key+" starting="+item[0]+" prompt_chars="+prompt.length()+" pss_kib="+android.os.Debug.getPss());
                 NovelBenchmarkGrade.Result before=NovelBenchmarkGrade.grade("",prompt,item[1],item[2]);
+                StringBuilder allEvidence=new StringBuilder();
+                for(DeepChatContext.Source s:context.compactSources())allEvidence.append("[#").append(s.id).append("] ").append(s.body.replace("[#","［#").replace('\n',' ').replace('\r',' ')).append("\n");
+                NovelBenchmarkGrade.Result fullCoverage=NovelBenchmarkGrade.grade("",allEvidence.toString(),item[1],item[2]);
+                Log.i("NovelNativeQA","SOURCE_COVERAGE model="+spec.key+" compact="+before.retrieved+" all_candidates="+fullCoverage.retrieved+" all_ids="+fullCoverage.evidenceIds);
                 Log.i("NovelNativeQA","model="+spec.key+" retrieval_support="+before.retrieved+" evidence_ids="+before.evidenceIds);
                 for(Map.Entry<Long,String> source:NovelBenchmarkGrade.sources(prompt).entrySet())
                     Log.i("NovelNativeQA","model="+spec.key+" source_id="+source.getKey()+" text="+source.getValue());
@@ -205,6 +244,8 @@ public class WarAndPeaceModelRegressionTest {
                 if(ok)passed++;else defects.add("Unsupported question not rejected: "+q);
             }
             Log.i("NovelNativeQA","model="+spec.key+" semantic_pass="+passed+"/8");
+            try{blockProbe(database,spec,model,generate,cancel,cases);}
+            catch(Exception e){Log.e("NovelNativeQA","BLOCK_AB model="+spec.key+" diagnostic failed",e);}
             assertEquals("Original novel not modified",11247,db.totalMessages());
             if(!offlineVerified)defects.add("Offline isolation not independently verified; answer-quality results are diagnostic only");
             assertTrue(defects.toString(),defects.isEmpty());
