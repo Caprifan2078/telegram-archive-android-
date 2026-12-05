@@ -508,6 +508,7 @@ public class MainActivity extends Activity {
             }).show();
     }
     private void pickPersonalImage(int request){
+        if(pendingImageChatKey.isEmpty())pendingImageChatKey=activeKey;
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -528,9 +529,12 @@ public class MainActivity extends Activity {
                 }).show();
             return;
         }
+        final MessageDb source=db;final String archive=activeKey;final int token=loadToken;
+        if(source==null)return;
         worker.execute(()->{
-            List<String> authors=db.participants();
+            List<String> authors=source.participants();
             runOnUiThread(()->{
+                if(!sameScreenRequest(source,archive,token))return;
                 String[] names=authors.toArray(new String[0]);boolean[] selected=new boolean[names.length];
                 new FontDialog.Builder(this).setTitle("Аватары участников")
                     .setMultiChoiceItems(names,selected,(d,i,enabled)->selected[i]=enabled)
@@ -539,24 +543,30 @@ public class MainActivity extends Activity {
                         ArrayList<String> chosen=new ArrayList<>();
                         for(int i=0;i<selected.length;i++)if(selected[i])chosen.add(names[i]);
                         if(chosen.isEmpty()){toast("Выбери хотя бы одного участника");return;}
-                        pendingAvatarUsers=chosen;pickPersonalImage(61);
+                        if(!sameScreenRequest(source,archive,token)){toast("Переписка изменилась");return;}
+                        pendingAvatarUsers=chosen;pendingImageChatKey=archive;pickPersonalImage(61);
                     }).show();
             });
         });
     }
     private ArrayList<String> pendingAvatarUsers=new ArrayList<>();
     private void applyPersonalImage(Uri uri,int request){
-        ArrayList<String> chosen=new ArrayList<>(pendingAvatarUsers);
-        String targetChat=pendingImageChatKey.isEmpty()?activeKey:pendingImageChatKey;
+        final ArrayList<String> chosen=new ArrayList<>(pendingAvatarUsers);
+        final String targetChat=pendingImageChatKey.isEmpty()?activeKey:pendingImageChatKey;
+        // Consume picker state before posting work. A later selection must not
+        // change the destination or be cleared by the earlier completion.
+        pendingImageChatKey="";pendingAvatarUsers.clear();
+        if(!canOpenQuoteArchive(targetChat)){toast("Переписка больше недоступна");return;}
+        if(request==61&&chosen.isEmpty()){toast("Участники не выбраны");return;}
         worker.execute(()->{
             try{
                 String filename=PersonalImages.save(this,uri,UUID.randomUUID().toString().replace("-",""));
                 SharedPreferences.Editor editor=getPreferences(MODE_PRIVATE).edit();
                 if(request==60)editor.putString(PersonalImages.wallpaperKey(targetChat),filename);
                 else if(request==62)editor.putString(PersonalImages.chatAvatarKey(targetChat),filename);
-                else for(String name:chosen)editor.putString(PersonalImages.avatarKey(activeKey,name),filename);
+                else for(String name:chosen)editor.putString(PersonalImages.avatarKey(targetChat,name),filename);
                 if(!editor.commit())throw new IOException("Не удалось сохранить настройки");
-                runOnUiThread(()->{pendingAvatarUsers.clear();pendingImageChatKey="";showPage();toast("Изображение сохранено локально");});
+                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){showPage();toast("Изображение сохранено локально");}});
             }catch(Exception error){runOnUiThread(()->toast("Не удалось сохранить фото: "+error.getMessage()));}
         });
     }
@@ -3730,7 +3740,11 @@ public class MainActivity extends Activity {
             return;
         }
         if(request==WRAPPED_PNG_REQUEST&&result==RESULT_OK&&data!=null&&data.getData()!=null){exportWrappedTo(data.getData());return;}
-        if((request==60||request==61||request==62)&&result==RESULT_OK&&data!=null&&data.getData()!=null){applyPersonalImage(data.getData(),request);return;}
+        if(request==60||request==61||request==62){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null)applyPersonalImage(data.getData(),request);
+            else {pendingImageChatKey="";pendingAvatarUsers.clear();}
+            return;
+        }
         if(request==44&&result==RESULT_OK&&data!=null&&data.getData()!=null){dryRunSelected(data.getData());return;}
         if(request==43&&result==RESULT_OK&&data!=null&&data.getData()!=null){verifyBackup(data.getData());return;}
         if(request==41&&(result!=RESULT_OK||data==null||data.getData()==null)){
@@ -5338,6 +5352,7 @@ public class MainActivity extends Activity {
             else bubble.setBackground(gradient(displayedColor,displayedColor,bubbleRadius));
             if(m.id==highlightId){glowBubble=bubble;glowBase=bubbleColor;glowId=m.id;line.setBackground(shape(0x443ad0fc,12));}
             LinearLayout.LayoutParams bp=p(-2,-2);line.addView(bubble,bp);
+            int avatarWidth=own?0:px(36);
             if(own){
                 String ownFile=getPreferences(MODE_PRIVATE).getString(PersonalImages.avatarKey(activeKey,m.author),"");
                 Bitmap ownPhoto=PersonalImages.circularCached(this,ownFile,px(30));
@@ -5345,11 +5360,14 @@ public class MainActivity extends Activity {
                     ImageView ownAvatar=new ImageView(this);
                     ownAvatar.setImageBitmap(ownPhoto);
                     LinearLayout.LayoutParams avatarParams=p(30,30);avatarParams.leftMargin=px(7);
-                    line.addView(ownAvatar,avatarParams);
+                    line.addView(ownAvatar,avatarParams);avatarWidth=px(37);
                 }
             }
             int viewport=list.getWidth()>0?list.getWidth():getResources().getDisplayMetrics().widthPixels;
-            int maxWidth=Math.max(px(96),viewport-list.getPaddingLeft()-list.getPaddingRight()-px(56+2*bubbleInset()));final int mw=maxWidth;
+            int maxWidth=Math.max(px(96),viewport-list.getPaddingLeft()-list.getPaddingRight()-px(56+2*bubbleInset()));
+            int mediaWidth=ChatControlSizing.visualMediaWidth(viewport,list.getPaddingLeft(),list.getPaddingRight(),
+                avatarWidth,linep.leftMargin+linep.rightMargin,bubble.getPaddingLeft()+bubble.getPaddingRight()+px(2),px(480));
+            final int mw=visualCaption?mediaWidth:maxWidth;
             bubble.setOnLongClickListener(v->{messageActions(m);return true;});
             String author=m.author==null||m.author.isEmpty()?"Неизвестный отправитель":m.author;
             if(!roundOnly&&!continued){
@@ -5373,7 +5391,7 @@ public class MainActivity extends Activity {
             }
             // Visual media precedes its caption; ordinary text/file messages keep their order.
             if(visualCaption)for(MessageDb.Attachment a:attachments){
-                View tile=mediaTile(a,false);bubble.addView(tile,p(-2,-2));
+                View tile=mediaTile(a,false,mediaWidth);bubble.addView(tile,p(-2,-2));
                 // For a single photo the bubble follows the actual photo width,
                 // so a long caption cannot create a wide empty side border.
                 if(attachments.size()==1&&"image".equals(a.kind)&&tile instanceof FrameLayout){
@@ -6659,6 +6677,7 @@ public class MainActivity extends Activity {
         if(m.body==null||m.body.trim().isEmpty()){
             toast("У сообщения нет текста, который можно процитировать");return;
         }
+        final String quoteArchive=activeKey,quoteArchiveName=activeName;
         LinearLayout content=column();content.setPadding(px(18),px(5),px(18),px(8));
         TextView hint=text("Зажми текст и выдели нужные слова маркерами. Без выделения цитируется всё сообщение. Копирование помещает текст в системный буфер обмена.",13,SUB);
         hint.setPadding(0,0,0,px(12));content.addView(hint);
@@ -6680,7 +6699,7 @@ public class MainActivity extends Activity {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
                 String selected=selectedQuoteText(excerpt);
                 if(selected.isEmpty()){toast("Выдели текст для цитаты");return;}
-                String formatted=QuoteFormatter.format(selected,m.author,m.date,activeName);
+                String formatted=QuoteFormatter.format(selected,m.author,m.date,quoteArchiveName);
                 android.content.ClipboardManager manager=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
                 if(manager==null){toast("Буфер обмена недоступен");return;}
                 manager.setPrimaryClip(android.content.ClipData.newPlainText("Цитата из Telegram Archive",formatted));
@@ -6689,8 +6708,9 @@ public class MainActivity extends Activity {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
                 String selected=selectedQuoteText(excerpt);
                 if(selected.isEmpty()){toast("Выдели текст для цитаты");return;}
-                final String archive=activeKey;
-                final String formatted=QuoteFormatter.format(selected,m.author,m.date,activeName);
+                final String archive=quoteArchive;
+                if(!canOpenQuoteArchive(archive)){toast("Исходная переписка больше недоступна");return;}
+                final String formatted=QuoteFormatter.format(selected,m.author,m.date,quoteArchiveName);
                 worker.execute(()->{
                     try{
                         savedStore.addQuote(formatted,archive,m.id);
@@ -7232,6 +7252,9 @@ public class MainActivity extends Activity {
     }
     private String mediaLabel(String k){switch(k){case "round":return "Видеосообщение";case "voice":return "Голосовое";case "video":return "Видео";case "audio":return "Аудио / музыка";case "image":return "Фото";case "gif":return "GIF";case "sticker":return "Стикер";default:return "Файл";}}
     private View mediaTile(MessageDb.Attachment a,boolean gallery){
+        return mediaTile(a,gallery,0);
+    }
+    private View mediaTile(MessageDb.Attachment a,boolean gallery,int rowMediaWidth){
         if(a.kind.equals("round")){
             int hostWidth=list!=null&&list.getWidth()>0?list.getWidth():getResources().getDisplayMetrics().widthPixels-px(20);
             float density=getResources().getDisplayMetrics().density;
@@ -7241,13 +7264,19 @@ public class MainActivity extends Activity {
         }
         if(a.kind.equals("voice")||a.kind.equals("audio"))return voice(a,gallery);
         if(a.kind.equals("image")||a.kind.equals("gif")||a.kind.equals("sticker")||a.kind.equals("video")){
-            FrameLayout box=new FrameLayout(this);int size=gallery?84:Math.min(260,Math.max(190,
-                Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density)-116));
+            boolean largeVisual=!gallery&&!"sticker".equals(a.kind);
+            int size=gallery?px(84):px(Math.min(260,Math.max(100,
+                Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density)-116)));
+            if(largeVisual&&rowMediaWidth>0)size=rowMediaWidth;
+            int maxHeight=Math.max(1,Math.min(px(480),Math.max(px(160),
+                Math.round(getResources().getDisplayMetrics().heightPixels*.64f))));
+            int placeholderHeight=gallery?px(84):largeVisual?Math.min(maxHeight,size):Math.min(px(300),size);
+            FrameLayout box=new FrameLayout(this);
             box.setBackground(shape(0x142e536b,8));box.setClipToOutline(true);
             ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             box.addView(image,new FrameLayout.LayoutParams(-1,-1));
-            FrameLayout outer=new FrameLayout(this);outer.addView(box,new FrameLayout.LayoutParams(px(size),px(gallery?84:Math.min(300,size))));
-            if(!gallery&&"image".equals(a.kind))image.setTag(R.id.ta_inline_photo_size,new int[]{px(size),px(380)});
+            FrameLayout outer=new FrameLayout(this);outer.addView(box,new FrameLayout.LayoutParams(size,placeholderHeight));
+            if(largeVisual)image.setTag(R.id.ta_inline_photo_size,new int[]{size,maxHeight});
             if("sticker".equals(a.kind)&&isTgsPath(a.path)){
                 loadTgsPreview(a.path,box);
             }else{
@@ -7267,7 +7296,7 @@ public class MainActivity extends Activity {
             }
             if(a.kind.equals("video")||isVideoStickerPath(a.path)||a.kind.equals("gif")&&a.path.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|webm|m4v)(\\?.*)?$")){TextView play=text("▶",24,Color.WHITE);play.setGravity(Gravity.CENTER);play.setBackground(shape(0xbb0b111b,100));FrameLayout.LayoutParams playSize=new FrameLayout.LayoutParams(px(52),px(52),Gravity.CENTER);box.addView(play,playSize);}
             box.setOnClickListener(v->openMedia(a));box.setOnLongClickListener(v->{mediaActions(a);return true;});
-            if(!gallery&&"image".equals(a.kind)&&image.getDrawable()!=null)fitInlinePhoto(image);
+            if(largeVisual&&image.getDrawable()!=null)fitInlinePhoto(image);
             return outer;
         }
         TextView file=text("📎 "+clip(filename(a.path),gallery?18:33),13,ACCENT);file.setPadding(px(8),px(10),px(8),px(10));
@@ -8775,10 +8804,10 @@ public class MainActivity extends Activity {
         if(!(tag instanceof int[])||image.getDrawable()==null||!(image.getParent() instanceof FrameLayout))return;
         int[] limit=(int[])tag;int iw=image.getDrawable().getIntrinsicWidth(),ih=image.getDrawable().getIntrinsicHeight();
         if(iw<=0||ih<=0)return;
-        float scale=Math.min((float)limit[0]/iw,(float)limit[1]/ih);
+        int[] fitted=ChatControlSizing.fitVisualMedia(iw,ih,limit[0],limit[1]);
         FrameLayout box=(FrameLayout)image.getParent();ViewGroup.LayoutParams lp=box.getLayoutParams();
         if(lp==null)return;
-        int width=Math.max(1,Math.round(iw*scale)),height=Math.max(1,Math.round(ih*scale));
+        int width=fitted[0],height=fitted[1];
         if(lp.width!=width||lp.height!=height){
             lp.width=width;lp.height=height;box.setLayoutParams(lp);
         }
