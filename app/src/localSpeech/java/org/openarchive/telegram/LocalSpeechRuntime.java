@@ -15,11 +15,15 @@ import java.util.function.Consumer;
 /** Optional native runtime, invoked only in the private :speech process. */
 public final class LocalSpeechRuntime {
     public static String recognize(Context context,Uri uri,String modelKey,String language,AtomicBoolean cancel,Consumer<String> progress)throws Exception{
+        return recognizeWithBoundaryMode(context,uri,modelKey,language,cancel,progress,true);
+    }
+    // Internal comparison hook; normal application calls always use adaptive boundaries.
+    static String recognizeWithBoundaryMode(Context context,Uri uri,String modelKey,String language,AtomicBoolean cancel,Consumer<String> progress,boolean adaptive)throws Exception{
         SpeechModelFiles.Spec spec=SpeechModelFiles.byKey(modelKey);
         File dir=SpeechModelFiles.verify(context.getNoBackupFilesDir(),spec,cancel);
         SpeechModelFiles.cancelled(cancel);
         try{
-            return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.TAIL_FRAMES);
+            return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.TAIL_FRAMES,adaptive);
         }catch(DecoderLoop first){
             // Retry the same selected Whisper model with a different end-of-audio
             // padding, only for a detected repetition failure. Never store partial
@@ -28,7 +32,7 @@ public final class LocalSpeechRuntime {
             if(spec==SpeechModelFiles.GIGA)throw first;
             progress.accept("Повторы в ответе модели. Повторяю распознавание с другим окончанием звука…");
             try{
-                return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.RETRY_TAIL_FRAMES);
+                return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.RETRY_TAIL_FRAMES,adaptive);
             }catch(DecoderLoop second){
                 second.addSuppressed(first);throw second;
             }
@@ -39,7 +43,7 @@ public final class LocalSpeechRuntime {
             ". Попробуй другую модель или язык; ненадёжный текст не сохранён.");}
     }
     private static String recognizeAttempt(Context context,Uri uri,SpeechModelFiles.Spec spec,File dir,
-            String language,AtomicBoolean cancel,Consumer<String> progress,int tailFrames)throws Exception{
+            String language,AtomicBoolean cancel,Consumer<String> progress,int tailFrames,boolean adaptive)throws Exception{
         SpeechModelFiles.cancelled(cancel);
         OfflineModelConfig model=new OfflineModelConfig();
         if(spec==SpeechModelFiles.GIGA){
@@ -91,7 +95,7 @@ public final class LocalSpeechRuntime {
                         text.append("[").append(stamp).append("] ").append(result);
                     }
                 }finally{stream.release();}
-            });
+            },adaptive);
             SpeechModelFiles.cancelled(cancel);
             return text.toString();
         }finally{recognizer.release();}

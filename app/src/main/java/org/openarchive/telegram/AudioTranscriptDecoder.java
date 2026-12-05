@@ -16,14 +16,18 @@ final class AudioTranscriptDecoder {
         final int rate,channels,encoding,frameBytes;
         final Window consumer;
         final AtomicBoolean cancel;
+        final boolean adaptive;
         final float[] samples;
         int used;
         long total;
         PcmWindows(int rate,int channels,int encoding,Window consumer,AtomicBoolean cancel){
+            this(rate,channels,encoding,consumer,cancel,true);
+        }
+        PcmWindows(int rate,int channels,int encoding,Window consumer,AtomicBoolean cancel,boolean adaptive){
             if(rate<8000||rate>96000||channels<1||channels>8||
                 (encoding!=AudioFormat.ENCODING_PCM_16BIT&&encoding!=AudioFormat.ENCODING_PCM_FLOAT))
                 throw new IllegalArgumentException("Неподдерживаемый формат PCM");
-            this.rate=rate;this.channels=channels;this.encoding=encoding;this.consumer=consumer;this.cancel=cancel;
+            this.rate=rate;this.channels=channels;this.encoding=encoding;this.consumer=consumer;this.cancel=cancel;this.adaptive=adaptive;
             frameBytes=channels*(encoding==AudioFormat.ENCODING_PCM_FLOAT?4:2);
             samples=new float[rate*WINDOW_SECONDS];
         }
@@ -40,7 +44,7 @@ final class AudioTranscriptDecoder {
                     sum+=Math.max(-1f,Math.min(1f,v));
                 }
                 samples[used++]=sum/channels;total++;
-                if(used==samples.length)emit(SpeechWindowBoundary.choose(samples,rate));
+                if(used==samples.length)emit(adaptive?SpeechWindowBoundary.choose(samples,rate):samples.length);
             }
         }
         void flush()throws Exception{emit(used);}
@@ -56,6 +60,9 @@ final class AudioTranscriptDecoder {
         }
     }
     static void decode(Context context,Uri uri,AtomicBoolean cancel,Window consumer)throws Exception{
+        decode(context,uri,cancel,consumer,true);
+    }
+    static void decode(Context context,Uri uri,AtomicBoolean cancel,Window consumer,boolean adaptive)throws Exception{
         MediaExtractor extractor=new MediaExtractor();
         MediaCodec codec=null;
         try{
@@ -94,7 +101,7 @@ final class AudioTranscriptDecoder {
                     int encoding=output.containsKey(MediaFormat.KEY_PCM_ENCODING)?output.getInteger(MediaFormat.KEY_PCM_ENCODING):AudioFormat.ENCODING_PCM_16BIT;
                     if(windows!=null&&(windows.rate!=rate||windows.channels!=channels||windows.encoding!=encoding))
                         throw new IOException("Формат звука изменился в процессе декодирования");
-                    if(windows==null)windows=new PcmWindows(rate,channels,encoding,consumer,cancel);
+                    if(windows==null)windows=new PcmWindows(rate,channels,encoding,consumer,cancel,adaptive);
                     moved=true;
                 }else if(index>=0){
                     try{
