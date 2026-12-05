@@ -15,6 +15,14 @@ final class ChatWindowPolicy {
         long remaining=(long)contentHeight-scrollY-viewport;
         return remaining<=Math.max(1L,viewport*3L/2);
     }
+    /** A distant seek or a trimmed window may have earlier rows. */
+    static boolean shouldPrepend(int offset,int scrollY,int viewport,int direction){
+        return offset>0&&viewport>0&&direction<0&&scrollY<=viewport/2;
+    }
+    static int prependCount(int offset,int pageSize){
+        if(offset<0||pageSize<=0)throw new IllegalArgumentException("invalid window");
+        return Math.min(offset,pageSize);
+    }
     /** Never evict a row that is still on screen, even if the cap is exceeded. */
     static int safeTrim(int desired,int completelyAboveViewport){
         return Math.max(0,Math.min(desired,completelyAboveViewport));

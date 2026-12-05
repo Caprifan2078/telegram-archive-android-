@@ -72,6 +72,41 @@ public class SmoothChatSeekRegressionTest {
                     if(!ready[0])android.os.SystemClock.sleep(100);
                 }
                 assertTrue("Distant page did not load",ready[0]);
+                final int[] seekOffset={0};
+                final View[] anchor={null};
+                scenario.onActivity(a->{try{
+                    seekOffset[0]=(int)field(a,"chatOffset");
+                    Map<?,?> rows=(Map<?,?>)field(a,"renderedMessageViews");
+                    anchor[0]=(View)rows.get((long)seekOffset[0]+1);
+                    android.widget.ScrollView scroll=(android.widget.ScrollView)field(a,"scroll");
+                    assertEquals(0,scroll.getScrollY());
+                    int[] xy=new int[2];scroll.getLocationOnScreen(xy);
+                    int x=xy[0]+scroll.getWidth()/2,y=xy[1]+scroll.getHeight()/4;
+                    // Real swipe is injected below, off the UI thread.
+                }catch(Exception e){throw new AssertionError(e);}});
+                final int[] bounds=new int[4];
+                scenario.onActivity(a->{try{
+                    View scroll=(View)field(a,"scroll");int[] xy=new int[2];scroll.getLocationOnScreen(xy);
+                    bounds[0]=xy[0]+scroll.getWidth()/2;bounds[1]=xy[1]+scroll.getHeight()/4;
+                    bounds[2]=bounds[0];bounds[3]=xy[1]+scroll.getHeight()*3/4;
+                }catch(Exception e){throw new AssertionError(e);}});
+                assertTrue(device.swipe(bounds[0],bounds[1],bounds[2],bounds[3],22));
+                long until=android.os.SystemClock.elapsedRealtime()+15000;
+                boolean[] prepended={false};
+                while(!prepended[0]&&android.os.SystemClock.elapsedRealtime()<until){
+                    scenario.onActivity(a->{try{
+                        int offset=(int)field(a,"chatOffset");
+                        Map<?,?> rows=(Map<?,?>)field(a,"renderedMessageViews");
+                        if(offset==seekOffset[0]-40&&!(boolean)field(a,"loadingMore")){
+                            assertSame("Visible message must not be recreated",anchor[0],rows.get((long)seekOffset[0]+1));
+                            assertTrue("Earlier history missing",rows.containsKey((long)offset+1));
+                            assertTrue("No duplicates or lost rows",rows.size()==80);
+                            prepended[0]=true;
+                        }
+                    }catch(Exception e){throw new AssertionError(e);}});
+                    if(!prepended[0])android.os.SystemClock.sleep(100);
+                }
+                assertTrue("Swiping up the history after distant scrubber seek must load earlier messages",prepended[0]);
             }
         }finally{
             db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));

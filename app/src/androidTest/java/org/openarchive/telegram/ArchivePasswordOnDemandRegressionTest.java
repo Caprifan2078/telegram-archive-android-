@@ -122,7 +122,7 @@ public final class ArchivePasswordOnDemandRegressionTest {
             assertTrue(new File(extracted,"messages.html").isFile());
             assertEquals(plain.length(),new File(extracted,"media/leading.bin").length());
         }finally{
-            java.util.Arrays.fill(secret,'\\0');plain.delete();html.delete();file.delete();
+            java.util.Arrays.fill(secret,(char)0);plain.delete();html.delete();file.delete();
             ArchiveFileImport.deleteTree(root(attempted));ArchiveFileImport.deleteTree(root(correct));
         }
     }
