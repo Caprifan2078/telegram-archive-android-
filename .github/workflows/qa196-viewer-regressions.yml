@@ -1,7 +1,7 @@
-name: QA196 visual, media, import and memory regressions
+name: QA197 performance dialog and media recheck
 on:
   push:
-    branches: [qa/qa196-viewer-regression-20261205]
+    branches: [qa/qa197-performance-dialog-memory-20261205]
 permissions:
   contents: read
 concurrency:
@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        suite: [navigation, media, import, analyst_stress, reading]
+        suite: [navigation, media, analyst_stress]
     env:
       ORG_GRADLE_PROJECT_qaLocalModel: 'true'
       ORG_GRADLE_PROJECT_qaLocalSpeech: 'true'
@@ -68,7 +68,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa196-${{ matrix.suite }}
+          name: qa197-${{ matrix.suite }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
