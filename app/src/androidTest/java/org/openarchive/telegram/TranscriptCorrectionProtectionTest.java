@@ -33,6 +33,60 @@ public final class TranscriptCorrectionProtectionTest {
             }
         }
     }
+    @Test public void simultaneousInitialWritesHaveOneWinnerAndPreserveManualCorrection() throws Exception {
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key=TranscriptStore.identity("qa-race",UUID.randomUUID().toString());
+        String manualKey=TranscriptStore.identity("qa-race",UUID.randomUUID().toString());
+        java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+        java.util.concurrent.CountDownLatch start=new java.util.concurrent.CountDownLatch(1);
+        try{
+            java.util.concurrent.Future<TranscriptStore.Entry> first=pool.submit(()->{
+                try(TranscriptStore store=new TranscriptStore(ctx)){
+                    start.await();
+                    return store.putInitial(key,new TranscriptStore.Entry("Candidate A","base","en",false));
+                }
+            });
+            java.util.concurrent.Future<TranscriptStore.Entry> second=pool.submit(()->{
+                try(TranscriptStore store=new TranscriptStore(ctx)){
+                    start.await();
+                    return store.putInitial(key,new TranscriptStore.Entry("Candidate B","tiny","ru",false));
+                }
+            });
+            start.countDown();
+            TranscriptStore.Entry a=first.get(15,java.util.concurrent.TimeUnit.SECONDS);
+            TranscriptStore.Entry b=second.get(15,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(a.text,b.text);
+            try(TranscriptStore store=new TranscriptStore(ctx)){
+                assertEquals(a.text,store.get(key).text);
+                store.put(manualKey,new TranscriptStore.Entry("User correction","base","ru",true));
+            }
+            java.util.concurrent.CountDownLatch manualStart=new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Future<TranscriptStore.Entry> third=pool.submit(()->{
+                try(TranscriptStore store=new TranscriptStore(ctx)){
+                    manualStart.await();
+                    return store.putInitial(manualKey,new TranscriptStore.Entry("Stale automatic A","base","ru",false));
+                }
+            });
+            java.util.concurrent.Future<TranscriptStore.Entry> fourth=pool.submit(()->{
+                try(TranscriptStore store=new TranscriptStore(ctx)){
+                    manualStart.await();
+                    return store.putInitial(manualKey,new TranscriptStore.Entry("Stale automatic B","tiny","en",false));
+                }
+            });
+            manualStart.countDown();
+            assertEquals("User correction",third.get(15,java.util.concurrent.TimeUnit.SECONDS).text);
+            assertEquals("User correction",fourth.get(15,java.util.concurrent.TimeUnit.SECONDS).text);
+            try(TranscriptStore store=new TranscriptStore(ctx)){
+                assertEquals("User correction",store.get(manualKey).text);
+                assertTrue(store.get(manualKey).corrected);
+            }
+        }finally{
+            pool.shutdownNow();
+            try(TranscriptStore cleanup=new TranscriptStore(ctx)){
+                cleanup.getWritableDatabase().delete("transcripts","source_key=? OR source_key=?",new String[]{key,manualKey});
+            }
+        }
+    }
     @Test public void manualCorrectionRequiresExactApprovalAcrossConnections(){
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key=TranscriptStore.identity("qa",UUID.randomUUID().toString());
