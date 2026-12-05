@@ -50,12 +50,25 @@ public class CollectionsDatabaseTest {
         MessageDb current=new MessageDb(ctx,suffix);
         try{
             SQLiteDatabase upgraded=current.getWritableDatabase();
-            assertEquals(14,upgraded.getVersion());
+            assertEquals(16,upgraded.getVersion());
+            verifyNewAnnotations(current,7);
             try(Cursor c=upgraded.rawQuery("SELECT body FROM messages WHERE id=7",null)){
                 assertTrue(c.moveToFirst());assertEquals("preserved",c.getString(0));
             }
             assertTrue(current.collections().isEmpty());
         }finally{current.close();ctx.deleteDatabase(dbName);}
+    }
+    private static void verifyNewAnnotations(MessageDb db,long id){
+        assertEquals(MessageMark.NONE,db.messageMark(id));
+        assertFalse(db.isMessageCollapsed(id));
+        assertTrue(db.setMessageMark(id,MessageMark.RED));
+        assertEquals(MessageMark.RED,db.messageMark(id));
+        assertTrue(db.setMessageCollapsed(id,true));
+        assertTrue(db.isMessageCollapsed(id));
+        assertTrue(db.setMessageCollapsed(id,false));
+        assertTrue(db.setMessageMark(id,MessageMark.NONE));
+        assertFalse(db.isMessageCollapsed(id));
+        assertEquals(MessageMark.NONE,db.messageMark(id));
     }
     @Test public void deletingCollectionNeverRemovesActualMedia()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -95,7 +108,8 @@ public class CollectionsDatabaseTest {
             try(Cursor c=upgraded.rawQuery("SELECT body FROM messages WHERE id=123",null)){
                 assertTrue(c.moveToFirst());assertEquals("keep",c.getString(0));
             }
-            assertEquals(14,upgraded.getVersion());
+            assertEquals(16,upgraded.getVersion());
+            verifyNewAnnotations(db,123);
             assertEquals(0,db.collections().size());
         }finally{db.close();ctx.deleteDatabase(dbName);}
     }
