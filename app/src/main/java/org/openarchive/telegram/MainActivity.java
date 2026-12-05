@@ -147,9 +147,12 @@ public class MainActivity extends Activity {
     private volatile boolean freshImportDestroyed;
     private String freshImportProgress="";
     private boolean freshBatchAutoOpen;
+    private boolean deferredAppearanceRefresh;
     private static final class FreshImport {
         final Uri source;final int startToken;final boolean fromHome;
         String label="",extension="";
+        final ImportCancellation cancellation=new ImportCancellation();
+        AlertDialog dialog;
         FreshImport(Uri source,int token,boolean fromHome){this.source=source;startToken=token;this.fromHome=fromHome;}
     }
 
@@ -191,7 +194,7 @@ public class MainActivity extends Activity {
     private TextView chatFastLabel;
     private final int[] participantColors={0xff315c79,0xff665184,0xff326c65,0xff75513f,0xff5d607f,0xff724d68,0xff52683a,0xff426884};
     private LinearLayout base,list,filterBar,bottomNav,searchArea,toolArea,savedComposer;
-    private LinearLayout importProgressPanel;private TextView importProgressText;
+    private LinearLayout importProgressPanel;private TextView importProgressText;private Button cancelImportButton;
     private MediaZoomRecyclerView mediaRecycler;
     private MediaFastScroller mediaFastScroller;
     private TextView mediaFastLabel;
@@ -427,12 +430,21 @@ public class MainActivity extends Activity {
     private String lastAnimatedScreen="",lastAnimatedArchive="";
 
     private int bubbleInset(){return densityIndex==0?4:densityIndex==2?10:6;}
+    private void requestAppearanceRefresh(){
+        if(isFinishing()||isDestroyed())return;
+        if(freshImport!=null){
+            deferredAppearanceRefresh=true;
+            toast("Оформление применится после завершения очереди импорта");
+            return;
+        }
+        recreate();
+    }
     private void appearanceDialog(){
         String[] themes={"Океан · тёмно-синяя","Графит · строгая тёмная","Жемчуг · светлая"};
         new FontDialog.Builder(this).setTitle("Тема оформления")
             .setSingleChoiceItems(themes,themeIndex,(dialog,index)->{
                 getPreferences(MODE_PRIVATE).edit().putInt("appearance_theme",index).apply();
-                dialog.dismiss();loadAppearance();recreate();
+                dialog.dismiss();requestAppearanceRefresh();
             })
             .setPositiveButton("Готово",null).show();
     }
@@ -537,7 +549,7 @@ public class MainActivity extends Activity {
         new FontDialog.Builder(this).setTitle("Плотность переписки")
             .setSingleChoiceItems(options,densityIndex,(dialog,index)->{
                 getPreferences(MODE_PRIVATE).edit().putInt("appearance_density",index).apply();
-                dialog.dismiss();recreate();
+                dialog.dismiss();requestAppearanceRefresh();
             }).setNeutralButton("Скорость и плавность",(dialog,index)->performanceDialog())
             .setPositiveButton("Готово",null).show();
     }
@@ -1243,7 +1255,7 @@ public class MainActivity extends Activity {
             .setView(sample).setNegativeButton("Другой шрифт",(d,w)->showFontStudio())
             .setPositiveButton("Применить",(d,w)->{
                 FontManager.select(this,key);
-                recreate();
+                requestAppearanceRefresh();
             }).show();
     }
     private void pickFontFile(){
@@ -1264,7 +1276,7 @@ public class MainActivity extends Activity {
                 if(failure!=null)new FontDialog.Builder(this).setTitle("Шрифт не установлен")
                     .setMessage(failure+". Предыдущий шрифт сохранён.")
                     .setPositiveButton("Понятно",null).show();
-                else{toast("Шрифт установлен · Telegram Archive");recreate();}
+                else{toast("Шрифт установлен · Telegram Archive");requestAppearanceRefresh();}
             });
         });
     }
@@ -3057,8 +3069,13 @@ public class MainActivity extends Activity {
         importProgressText=text("Готовлю импорт…",13,FG);
         importProgressText.setPadding(px(12),0,0,0);
         importProgressPanel.addView(importProgressText,new LinearLayout.LayoutParams(0,-2,1));
+        cancelImportButton=btn("Отмена");cancelImportButton.setTextSize(12);
+        cancelImportButton.setContentDescription("Отменить текущий импорт");
+        cancelImportButton.setVisibility(View.GONE);cancelImportButton.setOnClickListener(v->cancelFreshImport());
+        importProgressPanel.addView(cancelImportButton,p(84,48));
+        importProgressText.setMaxLines(3);importProgressText.setEllipsize(TextUtils.TruncateAt.END);
         importProgressPanel.setVisibility(View.GONE);
-        LinearLayout.LayoutParams progressSize=p(-1,46);progressSize.bottomMargin=px(6);
+        LinearLayout.LayoutParams progressSize=p(-1,-2);progressSize.bottomMargin=px(6);
         base.addView(importProgressPanel,progressSize);
         if(freshImport!=null)renderFreshImportProgress();
         playerStrip=row();playerStrip.setVisibility(View.GONE);
@@ -3698,6 +3715,7 @@ public class MainActivity extends Activity {
             return;
         }
         if(request!=PICK_FOLDER||result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(freshImport!=null){toast("Сначала заверши очередь новых архивов");return;}
         Uri uri=data.getData();
         try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
         catch(Exception e){status.setText("Нет доступа к папке: "+e.getMessage());return;}
@@ -3712,6 +3730,7 @@ public class MainActivity extends Activity {
     }
     /** Progress for legacy in-place reimport only. */
     private void beginImportProgress(String message){
+        if(cancelImportButton!=null)cancelImportButton.setVisibility(View.GONE);
         if(importProgressPanel!=null)importProgressPanel.setVisibility(View.VISIBLE);
         updateImportProgress(message);
     }
@@ -3745,13 +3764,22 @@ public class MainActivity extends Activity {
         if(importProgressPanel==null||importProgressText==null)return;
         if(freshImport==null){if(!importing)endImportProgress();return;}
         importProgressPanel.setVisibility(View.VISIBLE);
+        if(cancelImportButton!=null){cancelImportButton.setVisibility(View.VISIBLE);cancelImportButton.setEnabled(!freshImport.cancellation.cancelled());}
         int waiting=freshImportQueue.size();
         String label=freshImport.label.isEmpty()?"Архив":freshImport.label;
         importProgressText.setText(label+" · "+freshImportProgress+(waiting>0?" · В очереди: "+waiting:""));
     }
+    private void cancelFreshImport(){
+        FreshImport job=freshImport;
+        if(job==null||job.cancellation.cancelled())return;
+        job.cancellation.cancel();freshImportProgress="Отменяю текущий архив…";renderFreshImportProgress();
+        // While waiting for input no worker owns staging data.
+        if(job.dialog!=null&&job.dialog.isShowing())job.dialog.dismiss();
+    }
     private void freshProgress(FreshImport job,String message){
+        job.cancellation.check();
         runOnUiThread(()->{
-            if(freshImport==job&&!freshImportDestroyed&&!isFinishing()){freshImportProgress=message;renderFreshImportProgress();}
+            if(freshImport==job&&!job.cancellation.cancelled()&&!freshImportDestroyed&&!isFinishing()){freshImportProgress=message;renderFreshImportProgress();}
         });
     }
     private void startNextFreshImport(){
@@ -3762,6 +3790,7 @@ public class MainActivity extends Activity {
         freshImport=job;freshImportProgress="Проверяю файл…";renderFreshImportProgress();
         freshImportWorker.execute(()->{
             try{
+                job.cancellation.check();
                 String name=null;
                 try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
                     if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);
@@ -3770,9 +3799,11 @@ public class MainActivity extends Activity {
                 if(name==null||name.trim().isEmpty())name="Выбранный файл";
                 String lower=name.toLowerCase(Locale.ROOT);
                 final String label=clip(name.replaceAll("[\\p{Cc}\\p{Cf}]"," "),120);
+                job.cancellation.check();
                 final String extension=lower.endsWith(".html")||lower.endsWith(".htm")?"html":ArchiveFileImport.detectFormat(this,uri,label);
                 runOnUiThread(()->{
                     if(freshImport!=job||freshImportDestroyed||isFinishing())return;
+                    if(job.cancellation.cancelled()){finishFreshImport(job);return;}
                     job.label=label;job.extension=extension;
                     if("html".equals(extension)){
                         AlertDialog dialog=new FontDialog.Builder(this).setTitle("Импорт HTML Telegram")
@@ -3784,22 +3815,26 @@ public class MainActivity extends Activity {
                             FontDialog.decorate(dialog);
                             dialog.getButton(-1).setOnClickListener(v->{started[0]=true;dialog.dismiss();importCompressed(uri,extension,label,null);});
                         });
-                        dialog.setOnDismissListener(d->{if(!started[0])finishFreshImport(job);});
+                        job.dialog=dialog;
+                        dialog.setOnDismissListener(d->{if(job.dialog==dialog)job.dialog=null;if(!started[0])finishFreshImport(job);});
                         dialog.show();
                     }else importCompressed(uri,extension,label,null);
                 });
             }catch(Exception error){runOnUiThread(()->{
                 if(freshImport!=job||freshImportDestroyed||isFinishing())return;
-                toast("Не удалось открыть выбранный архив");finishFreshImport(job);
+                if(!job.cancellation.cancelled())toast("Не удалось открыть выбранный архив");finishFreshImport(job);
             });}
         });
     }
     private void finishFreshImport(FreshImport job){
         if(freshImport!=job)return;
         freshImport=null;freshImportProgress="";
-        if(!freshImportDestroyed&&!isFinishing())startNextFreshImport();
+        if(!freshImportDestroyed&&!isFinishing()){
+            startNextFreshImport();
+            if(freshImport==null&&deferredAppearanceRefresh){deferredAppearanceRefresh=false;requestAppearanceRefresh();}
+        }
     }
-    private java.io.File extractSingleHtml(Uri source,String key)throws IOException{
+    private java.io.File extractSingleHtml(Uri source,String key,FreshImport job)throws IOException{
         java.io.File root=new java.io.File(new java.io.File(getFilesDir(),"telegram_imports"),key);
         if(!root.mkdirs())throw new IOException("Не удалось создать папку");
         try(InputStream input=getContentResolver().openInputStream(source);
@@ -3807,6 +3842,7 @@ public class MainActivity extends Activity {
             if(input==null)throw new IOException("Не удалось прочитать HTML");
             byte[] buffer=new byte[65536];int count;long bytes=0;
             while((count=input.read(buffer))!=-1){
+                job.cancellation.check();
                 bytes+=count;if(bytes>1024L*1024*1024)throw new IOException("HTML больше 1 ГБ");
                 output.write(buffer,0,count);
             }
@@ -3819,6 +3855,7 @@ public class MainActivity extends Activity {
     private void confirmArchiveImport(Uri source,String ext,String displayName){
         final FreshImport job=freshImport;
         if(job==null||!job.source.equals(source)||freshImportDestroyed)return;
+        if(job.cancellation.cancelled()){finishFreshImport(job);return;}
         freshImportProgress="Ожидает пароль";renderFreshImportProgress();
         final boolean[] submitted={false};
         EditText archivePassword=new EditText(this);
@@ -3853,8 +3890,8 @@ public class MainActivity extends Activity {
                 passwordDialog.dismiss();
                 importCompressed(source,ext,displayName,password);
             });});
-        archivePasswordDialog=passwordDialog;
-        passwordDialog.setOnDismissListener(d->{archivePassword.getText().clear();if(archivePasswordDialog==passwordDialog)archivePasswordDialog=null;if(!submitted[0])finishFreshImport(job);});
+        archivePasswordDialog=passwordDialog;job.dialog=passwordDialog;
+        passwordDialog.setOnDismissListener(d->{archivePassword.getText().clear();if(archivePasswordDialog==passwordDialog)archivePasswordDialog=null;if(job.dialog==passwordDialog)job.dialog=null;if(!submitted[0])finishFreshImport(job);});
         if(passwordDialog.getWindow()!=null)
             passwordDialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         passwordDialog.show();
@@ -3866,6 +3903,7 @@ public class MainActivity extends Activity {
         if(job==null||!job.source.equals(source)||freshImportDestroyed){
             if(password!=null)java.util.Arrays.fill(password,(char)0);return;
         }
+        if(job.cancellation.cancelled()){if(password!=null)java.util.Arrays.fill(password,(char)0);finishFreshImport(job);return;}
         freshImportProgress="html".equals(extension)?"Читаю HTML…":"Распаковываю…";
         renderFreshImportProgress();
         String key=UUID.randomUUID().toString().replace("-","");
@@ -3874,8 +3912,12 @@ public class MainActivity extends Activity {
             try{
                 if(freshImportDestroyed)throw new IOException("Импорт отменён");
                 long started=android.os.SystemClock.elapsedRealtime();
-                java.io.File root="html".equals(extension)?extractSingleHtml(source,key):
-                    ArchiveFileImport.extract(this,source,extension,key,password,p->freshProgress(job,p));
+                job.cancellation.check();
+                java.io.File root="html".equals(extension)?extractSingleHtml(source,key,job):
+                    ArchiveFileImport.extract(this,source,extension,key,password,new ArchiveFileImport.Progress(){
+                        @Override public void update(String message){freshProgress(job,message);}
+                        @Override public void checkpoint(){job.cancellation.check();}
+                    });
                 extracted=true;
                 long extractedAt=android.os.SystemClock.elapsedRealtime();
                 freshProgress(job,"Архив распакован. Читаю сообщения Telegram…");
@@ -3883,14 +3925,21 @@ public class MainActivity extends Activity {
                 MessageDb fresh=new MessageDb(this,key);
                 try{
                     TelegramImporter.importFiles(getContentResolver(),
-                        new DocumentFolder(getContentResolver(),root),fresh,p->freshProgress(job,p));
+                        new DocumentFolder(getContentResolver(),root),fresh,new TelegramImporter.Progress(){
+                            @Override public void post(String message){freshProgress(job,message);}
+                            @Override public void checkpoint(){job.cancellation.check();}
+                        });
                     if(fresh.totalMessages()==0)throw new IOException("В архиве не найдены сообщения Telegram.");
                 }finally{fresh.close();}
                 android.util.Log.i("ImportPerf","format="+extension+" extract_ms="+(extractedAt-started)+" index_ms="+(android.os.SystemClock.elapsedRealtime()-extractedAt));
+                job.cancellation.check();
                 if(freshImportDestroyed){discardUnpublishedImport(key);return;}
                 runOnUiThread(()->{
                     if(freshImportDestroyed||isFinishing()||isDestroyed()||freshImport!=job){
                         freshImportWorkerCleanup(key);return;
+                    }
+                    if(job.cancellation.cancelled()){
+                        freshImportWorker.execute(()->{discardUnpublishedImport(key);runOnUiThread(()->finishFreshImport(job));});return;
                     }
                     try{
                         JSONObject o=new JSONObject();o.put("key",key);o.put("name",label);
@@ -3916,6 +3965,7 @@ public class MainActivity extends Activity {
                     ||(!missing&&"7z".equalsIgnoreCase(extension)&&(lower.contains("crc")||lower.contains("checksum"))));
                 runOnUiThread(()->{
                     if(freshImportDestroyed||isFinishing()||isDestroyed()||freshImport!=job)return;
+                    if(job.cancellation.cancelled()){finishFreshImport(job);return;}
                     if(auth&&missing){confirmArchiveImport(source,extension,label);return;}
                     freshImportProgress=auth?"Пароль не подошёл":"Не удалось импортировать";
                     renderFreshImportProgress();
@@ -3928,7 +3978,8 @@ public class MainActivity extends Activity {
                         failure.setPositiveButton(auth?"Другой пароль":"Ввести пароль",(d,w)->{retry[0]=true;confirmArchiveImport(source,extension,label);});
                     if(!auth)failure.setNeutralButton("Повторить",(d,w)->{retry[0]=true;importCompressed(source,extension,label,null);});
                     AlertDialog dialog=failure.create();
-                    dialog.setOnDismissListener(d->{if(!retry[0])finishFreshImport(job);});
+                    job.dialog=dialog;
+                    dialog.setOnDismissListener(d->{if(job.dialog==dialog)job.dialog=null;if(!retry[0])finishFreshImport(job);});
                     dialog.show();
                 });
             }finally{if(password!=null)java.util.Arrays.fill(password,(char)0);}
@@ -8786,7 +8837,7 @@ public class MainActivity extends Activity {
         }catch(Exception e){status.setText("Ошибка чтения: "+e.getMessage());}
     }
     private void runDryRestore(Uri uri,char[] pass){
-        if(importing||restoringBackup){if(pass!=null)java.util.Arrays.fill(pass,(char)0);return;}
+        if(importing||restoringBackup||freshImport!=null){if(pass!=null)java.util.Arrays.fill(pass,(char)0);toast("Сначала заверши импорт архивов");return;}
         restoringBackup=true;status.setText("Проверяю временные базы, чаты не изменяются…");
         worker.execute(()->{
             try{
@@ -8817,7 +8868,7 @@ public class MainActivity extends Activity {
         }catch(Exception problem){status.setText("Невозможно открыть копию: "+problem.getMessage());}
     }
     private void runBackupVerify(Uri uri,char[] password){
-        if(importing||restoringBackup){if(password!=null)java.util.Arrays.fill(password,(char)0);return;}restoringBackup=true;
+        if(importing||restoringBackup||freshImport!=null){if(password!=null)java.util.Arrays.fill(password,(char)0);toast("Сначала заверши импорт архивов");return;}restoringBackup=true;
         status.setText("Проверяю резервную копию, чаты не изменяются…");
         worker.execute(()->{
             try{
@@ -9120,7 +9171,9 @@ public class MainActivity extends Activity {
         }
     }
     @Override protected void onDestroy(){
-        freshImportDestroyed=true;freshImportQueue.clear();freshImportWorker.shutdown();
+        freshImportDestroyed=true;freshImportQueue.clear();
+        if(freshImport!=null){freshImport.cancellation.cancel();if(freshImport.dialog!=null)freshImport.dialog.dismiss();}
+        freshImportWorker.shutdown();
         ++loadToken;discardObsoletePreviews();
         batchCancelled.set(true);
         clearBackupPassword();

@@ -22,7 +22,7 @@ class TelegramImporter {
     private static final Pattern MEDIA_PATTERN_5=Pattern.compile(".*\\.tgs(?:[?#].*)?$");
     private static final Pattern MEDIA_PATTERN_6=Pattern.compile(".*\\.gif(?:[?#].*)?$");
     private static final Pattern MEDIA_PATTERN_7=Pattern.compile(".*\\.(mp4|mov|m4v|webm|mkv|ogg|opus|mp3|m4a|wav|flac|aac|wma|jpg|jpeg|png|gif|webp|heic|bmp|apng|tgs|pdf|zip|rar|7z|doc|docx|xls|xlsx|ppt|pptx|txt|csv|json|xml|apk|epub|db|sqlite|psd|ai|exe|torrent|rtf|odt|ods|odp)$");
-    interface Progress { void post(String text); }
+    interface Progress { void post(String text); default void checkpoint(){} }
     // Evaluators may cache traversal state. Keep them local to one import thread.
     private static final class HtmlSelectors {
         final Evaluator from=Selector.evaluatorOf(".body .from_name"),
@@ -39,13 +39,16 @@ class TelegramImporter {
     }
     static int importFiles(ContentResolver resolver,DocumentFolder folder,MessageDb helper,Progress progress) throws Exception {
         long started=android.os.SystemClock.elapsedRealtime();
+        progress.checkpoint();
         List<DocumentFolder.Entry> parts=folder.htmlParts();
+        progress.checkpoint();
         if(parts.isEmpty())throw new IllegalArgumentException("Не найдены messages.html. Выбери папку с распакованным экспортом.");
         SQLiteDatabase d=helper.getWritableDatabase();helper.clearStage(d);
         int saved=0,failures=0,mediaCount=0;
         String lastAuthor="";
         HtmlSelectors selectors=new HtmlSelectors();
         for(int f=0;f<parts.size();f++){
+            progress.checkpoint();
             DocumentFolder.Entry entry=parts.get(f);
             progress.post("Импорт "+(f+1)+" из "+parts.size()+": "+entry.name+" · "+saved+" сообщений");
             try(InputStream stream=resolver.openInputStream(folder.uriFor(entry.id))){
@@ -56,6 +59,7 @@ class TelegramImporter {
                 try(TelegramHtmlStream messages=new TelegramHtmlStream(stream);MessageDb.StageWriter writer=new MessageDb.StageWriter(d)){
                     Element msg;boolean found=false;
                     while((msg=messages.next())!=null){
+                        progress.checkpoint();
                         found=true;
                         Element from=msg.selectFirst(selectors.from);
                         Element date=msg.selectFirst(selectors.date);
@@ -92,10 +96,11 @@ class TelegramImporter {
                         }
                     }
                     if(!found)throw new IllegalArgumentException("В HTML не найдено сообщений");
-                    d.setTransactionSuccessful();
+                    progress.checkpoint();d.setTransactionSuccessful();
                 }finally{d.endTransaction();}
                 lastAuthor=authorCandidate;saved+=written;mediaCount+=medias;
             }catch(Exception ex){
+                ImportCancellation.rethrowIfCancelled(ex);progress.checkpoint();
                 failures++;progress.post("Не прочитан "+entry.name+": "+ex.getMessage());
             }
         }
@@ -103,7 +108,7 @@ class TelegramImporter {
         if(failures>0)throw new IllegalStateException("Не удалось прочитать "+failures+" HTML-частей. Прошлая база сохранена — проверь файлы.");
         long stagedAt=android.os.SystemClock.elapsedRealtime();
         progress.post("Создаю поисковый индекс и каталог медиа…");
-        helper.publishStaged(d);
+        progress.checkpoint();helper.publishStaged(d);
         android.util.Log.i("ImportPerf","html_parts="+parts.size()+" messages="+saved+" attachments="+mediaCount+
             " parse_stage_ms="+(stagedAt-started)+" publish_index_ms="+(android.os.SystemClock.elapsedRealtime()-stagedAt));
         progress.post("Готово: "+saved+" сообщений · "+mediaCount+" вложений"+(failures>0?" · файлов с ошибками: "+failures:""));

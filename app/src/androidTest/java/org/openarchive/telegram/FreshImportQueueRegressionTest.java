@@ -74,6 +74,74 @@ public final class FreshImportQueueRegressionTest {
         while(!ready.getAsBoolean()&&android.os.SystemClock.elapsedRealtime()<end)android.os.SystemClock.sleep(80);
         assertTrue(reason,ready.getAsBoolean());
     }
+    @Test public void cancellingActiveImportDoesNotCancelNextArchive()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences prefs=ViewerUi.appearance(ctx);
+        String oldRegistry=prefs.getString("archive_registry",null),oldActive=prefs.getString("active_archive",null);
+        File first=fixture(ctx,"cancelled-first",200,true),next=fixture(ctx,"successful-next",100,false);
+        CountDownLatch release=new CountDownLatch(1);
+        ArrayList<String> added=new ArrayList<>();
+        try{
+            prefs.edit().putString("archive_registry","[]").putString("active_archive","default").commit();
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{
+                    Intent two=new Intent();
+                    ClipData clip=ClipData.newRawUri("first",Uri.fromFile(first));
+                    clip.addItem(new ClipData.Item(Uri.fromFile(next)));two.setClipData(clip);
+                    a.onActivityResult(57,Activity.RESULT_OK,two);
+                });
+                AtomicReference<AlertDialog> dialog=new AtomicReference<>();
+                waitUntil("Password dialog must appear",()->{
+                    scenario.onActivity(a->{Object d=field(a,"archivePasswordDialog");if(d instanceof AlertDialog&&((AlertDialog)d).isShowing())dialog.set((AlertDialog)d);});
+                    return dialog.get()!=null;
+                },30000);
+                CountDownLatch reached=new CountDownLatch(1);
+                scenario.onActivity(a->{
+                    ((ExecutorService)field(a,"freshImportWorker")).execute(()->{
+                        reached.countDown();
+                        try{release.await(90,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+                    });
+                    EditText pass=input(dialog.get().getWindow().getDecorView());
+                    assertNotNull(pass);pass.setText("queue-test-password");
+                    assertTrue(dialog.get().getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+                });
+                assertTrue(reached.await(15,TimeUnit.SECONDS));
+                scenario.onActivity(a->{
+                    android.widget.Button cancel=(android.widget.Button)field(a,"cancelImportButton");
+                    assertTrue(cancel.isShown());assertTrue(cancel.isEnabled());assertTrue(cancel.performClick());
+                    assertFalse(cancel.isEnabled());
+                    Object active=field(a,"freshImport");assertNotNull(active);
+                    assertTrue(((ImportCancellation)field(active,"cancellation")).cancelled());
+                    assertEquals(1,((Deque<?>)field(a,"freshImportQueue")).size());
+                });
+                release.countDown();
+                waitUntil("Cancelled archive must not block next job",()->{
+                    boolean[] done={false};
+                    scenario.onActivity(a->{
+                        JSONArray list=(JSONArray)field(a,"archives");
+                        added.clear();
+                        for(int i=0;i<list.length();i++)added.add(list.optJSONObject(i).optString("key"));
+                        done[0]=field(a,"freshImport")==null&&((Deque<?>)field(a,"freshImportQueue")).isEmpty();
+                        if(done[0]){
+                            assertEquals(1,list.length());assertEquals(next.getName(),list.optJSONObject(0).optString("name"));
+                            assertEquals(View.GONE,((View)field(a,"importProgressPanel")).getVisibility());
+                        }
+                    });
+                    return done[0];
+                },90000);
+                MessageDb db=new MessageDb(ctx,added.get(0));
+                try{assertEquals(100,db.totalMessages());}finally{db.close();}
+            }
+        }finally{
+            release.countDown();
+            for(String key:added){ctx.deleteDatabase(DeepChatContext.dbName(key));ArchiveFileImport.deleteTree(new File(new File(ctx.getFilesDir(),"telegram_imports"),key));}
+            first.delete();next.delete();
+            SharedPreferences.Editor restore=prefs.edit();
+            if(oldRegistry==null)restore.remove("archive_registry");else restore.putString("archive_registry",oldRegistry);
+            if(oldActive==null)restore.remove("active_archive");else restore.putString("active_archive",oldActive);
+            restore.commit();
+        }
+    }
     @Test public void threeNewArchivesQueueAndExistingChatRemainsUsable()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         SharedPreferences prefs=ViewerUi.appearance(ctx);
