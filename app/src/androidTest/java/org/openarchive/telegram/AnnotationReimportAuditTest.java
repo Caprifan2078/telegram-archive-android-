@@ -26,6 +26,7 @@ public final class AnnotationReimportAuditTest {
     private static void verify(MessageDb db,SavedStore store,String key,long quoteId,int expected){
         assertEquals(expected,db.totalMessages());
         assertTrue(db.isFavorite(1));assertTrue(db.isPinned(2));
+        assertTrue(db.isMessageCollapsed(2));assertFalse(db.isMessageCollapsed(1));
         assertEquals(MessageMark.BLUE,db.messageMark(1));assertEquals(MessageMark.NONE,db.messageMark(2));
         assertEquals(MessageMark.BLUE,db.page(0,1,"",false,"",false,false).get(0).mark);
         assertEquals(MessageMark.BLUE,db.pageAfter(0,1,"",false,"",false,false).get(0).mark);
@@ -49,7 +50,7 @@ public final class AnnotationReimportAuditTest {
             SQLiteDatabase sql=db.getWritableDatabase();
             stage(db,sql,false,false);db.publishStaged(sql);
             assertTrue(db.toggleFavorite(1));assertTrue(db.togglePinned(2));
-            assertTrue(db.setMessageMark(1,MessageMark.BLUE));
+            assertTrue(db.setMessageMark(1,MessageMark.BLUE));assertTrue(db.setMessageCollapsed(2,true));
             assertFalse(db.setMessageMark(99999,MessageMark.RED));
             db.addPeriod("Этап","Описание",new ConversationPeriods.Boundary(1,2),new ConversationPeriods.Boundary(2,3));
             db.addRelationshipEvent("Событие","Описание",1,2);

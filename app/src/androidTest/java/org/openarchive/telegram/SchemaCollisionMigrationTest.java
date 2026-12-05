@@ -19,11 +19,11 @@ public class SchemaCollisionMigrationTest {
    }else{
     d.execSQL("INSERT INTO telegram_ids VALUES(?,101)",new Object[]{id});d.execSQL("INSERT INTO message_replies VALUES(?,999,NULL)",new Object[]{id});
     d.execSQL("DROP TABLE local_profile");d.execSQL("DROP TABLE calendar_periods");
-   }d.setVersion(13);
+   }d.execSQL("DROP TABLE message_marks");d.execSQL("DROP TABLE collapsed_messages");d.setVersion(13);
   }finally{old.close();}
   MessageDb migrated=new MessageDb(ctx,key);
   try{
-   assertEquals(14,migrated.getReadableDatabase().getVersion());assertEquals(1,migrated.totalMessages());assertEquals(1,migrated.count("",false,"",false,true));
+   assertEquals(16,migrated.getReadableDatabase().getVersion());assertEquals(MessageMark.NONE,migrated.messageMark(1));assertFalse(migrated.isMessageCollapsed(1));assertEquals(1,migrated.totalMessages());assertEquals(1,migrated.count("",false,"",false,true));
    if(reliability){assertEquals("@local",migrated.localProfile()[1]);assertEquals("1990-01-01",migrated.calendarPeriods().get(0).start);assertTrue(migrated.replyPreviews(migrated.page(0,10,"",false,"",false,false)).isEmpty());}
    else{assertEquals(1,migrated.replyPreviews(migrated.page(0,10,"",false,"",false,false)).size());assertTrue(migrated.calendarPeriods().isEmpty());assertEquals("",migrated.localProfile()[0]);}
   }finally{migrated.close();ctx.deleteDatabase("telegram_"+key+".db");}

@@ -16,7 +16,7 @@ import java.text.Normalizer;
 /** Private offline index: messages + media references; never stores copies of media bytes. */
 class MessageDb extends SQLiteOpenHelper {
     static final class Item {
-        long id; String author,date,body,media,mediaType; boolean favorite; int mark;
+        long id; String author,date,body,media,mediaType; boolean favorite,collapsed; int mark;
     }
     static final class ReplyInfo {
         final long targetId,telegramId;
@@ -30,7 +30,7 @@ class MessageDb extends SQLiteOpenHelper {
     static final class Attachment {
         long id,messageId; String path,kind,author,date,body;
     }
-    MessageDb(Context ctx,String key){super(ctx,"default".equals(key)?"telegram_archive.db":"telegram_"+key+".db",null,15);}
+    MessageDb(Context ctx,String key){super(ctx,"default".equals(key)?"telegram_archive.db":"telegram_"+key+".db",null,16);}
     @Override public void onConfigure(SQLiteDatabase d){super.onConfigure(d);d.enableWriteAheadLogging();}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY,author TEXT,date_text TEXT,body TEXT,media TEXT,media_type TEXT,body_fold TEXT,author_fold TEXT)");
@@ -45,6 +45,10 @@ class MessageDb extends SQLiteOpenHelper {
         replyTables(d);
         localProfileTables(d);
         messageMarkTable(d);
+        collapsedMessageTable(d);
+    }
+    private void collapsedMessageTable(SQLiteDatabase d){
+        d.execSQL("CREATE TABLE IF NOT EXISTS collapsed_messages (message_id INTEGER PRIMARY KEY)");
     }
     private void messageMarkTable(SQLiteDatabase d){
         d.execSQL("CREATE TABLE IF NOT EXISTS message_marks (message_id INTEGER PRIMARY KEY, mark INTEGER NOT NULL CHECK(mark BETWEEN 1 AND 4))");
@@ -312,6 +316,7 @@ class MessageDb extends SQLiteOpenHelper {
         if(old<12)relationshipTables(d);
         if(old<14){replyTables(d);localProfileTables(d);}
         if(old<15)messageMarkTable(d);
+        if(old<16)collapsedMessageTable(d);
         if(old<10){
             // Older synthetic/minimal databases may lack optional media tables.
             mediaTables(d);
@@ -593,6 +598,7 @@ class MessageDb extends SQLiteOpenHelper {
             d.execSQL("DELETE FROM favorites WHERE message_id NOT IN (SELECT id FROM messages)");
             d.execSQL("DELETE FROM pins WHERE message_id NOT IN (SELECT id FROM messages)");
             d.execSQL("DELETE FROM message_marks WHERE message_id NOT IN (SELECT id FROM messages)");
+            d.execSQL("DELETE FROM collapsed_messages WHERE message_id NOT IN (SELECT id FROM messages)");
             // Never leave collection entries linked to re-used attachment IDs.
             d.execSQL("DELETE FROM collection_entries WHERE NOT EXISTS (SELECT 1 FROM attachments a WHERE a.id=collection_entries.attachment_id AND a.path=collection_entries.path)");
             // Resolve replies only after all numbered HTML parts were staged.
@@ -656,11 +662,11 @@ class MessageDb extends SQLiteOpenHelper {
     List<Item> page(int offset,int limit,String q,boolean deep,String author,boolean onlyMedia,boolean favorites){
         Filter f=condition(q,deep,author,onlyMedia,favorites);ArrayList<Item> list=new ArrayList<>();
         String sql="SELECT id,author,date_text,body,media,media_type,"+
-                "EXISTS(SELECT 1 FROM favorites WHERE message_id=messages.id),COALESCE((SELECT mark FROM message_marks WHERE message_id=messages.id),0) FROM messages"+f.clause+
+                "EXISTS(SELECT 1 FROM favorites WHERE message_id=messages.id),COALESCE((SELECT mark FROM message_marks WHERE message_id=messages.id),0),EXISTS(SELECT 1 FROM collapsed_messages WHERE message_id=messages.id) FROM messages"+f.clause+
                 " ORDER BY id LIMIT "+limit+" OFFSET "+Math.max(offset,0);
         try(Cursor c=getReadableDatabase().rawQuery(sql,f.args)){while(c.moveToNext()){
             Item m=new Item();m.id=c.getLong(0);m.author=c.getString(1);m.date=c.getString(2);m.body=c.getString(3);
-            m.media=c.getString(4);m.mediaType=c.getString(5);m.favorite=c.getInt(6)!=0;m.mark=MessageMark.normalize(c.getInt(7));list.add(m);
+            m.media=c.getString(4);m.mediaType=c.getString(5);m.favorite=c.getInt(6)!=0;m.mark=MessageMark.normalize(c.getInt(7));m.collapsed=c.getInt(8)!=0;list.add(m);
         }}
         return list;
     }
@@ -673,16 +679,33 @@ class MessageDb extends SQLiteOpenHelper {
         System.arraycopy(f.args,0,args,1,f.args.length);
         ArrayList<Item> items=new ArrayList<>();
         String sql="SELECT id,author,date_text,body,media,media_type,"+
-                "EXISTS(SELECT 1 FROM favorites WHERE message_id=messages.id),COALESCE((SELECT mark FROM message_marks WHERE message_id=messages.id),0) FROM messages"+
+                "EXISTS(SELECT 1 FROM favorites WHERE message_id=messages.id),COALESCE((SELECT mark FROM message_marks WHERE message_id=messages.id),0),EXISTS(SELECT 1 FROM collapsed_messages WHERE message_id=messages.id) FROM messages"+
                 where+" ORDER BY id LIMIT "+limit;
         try(Cursor c=getReadableDatabase().rawQuery(sql,args)){
             while(c.moveToNext()){
                 Item m=new Item();m.id=c.getLong(0);m.author=c.getString(1);
                 m.date=c.getString(2);m.body=c.getString(3);m.media=c.getString(4);
-                m.mediaType=c.getString(5);m.favorite=c.getInt(6)!=0;m.mark=MessageMark.normalize(c.getInt(7));items.add(m);
+                m.mediaType=c.getString(5);m.favorite=c.getInt(6)!=0;m.mark=MessageMark.normalize(c.getInt(7));m.collapsed=c.getInt(8)!=0;items.add(m);
             }
         }
         return items;
+    }
+    boolean setMessageCollapsed(long id,boolean collapsed){
+        if(id<=0)throw new IllegalArgumentException("Invalid message ID");
+        SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+        try{
+            if(!hasMessage(id))return false;
+            if(collapsed){
+                ContentValues values=new ContentValues();values.put("message_id",id);
+                d.insertWithOnConflict("collapsed_messages",null,values,SQLiteDatabase.CONFLICT_IGNORE);
+            }else d.delete("collapsed_messages","message_id=?",new String[]{Long.toString(id)});
+            d.setTransactionSuccessful();return true;
+        }finally{d.endTransaction();}
+    }
+    boolean isMessageCollapsed(long id){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM collapsed_messages WHERE message_id=?",new String[]{Long.toString(id)})){
+            return c.moveToFirst();
+        }
     }
     int messageMark(long id){
         try(Cursor c=getReadableDatabase().rawQuery("SELECT mark FROM message_marks WHERE message_id=?",new String[]{String.valueOf(id)})){

@@ -18,9 +18,9 @@ public final class MessageMarkMigrationTest {
             SQLiteDatabase sql=a.getWritableDatabase();
             a.stage(sql,"A","2026-01-01","Original",null,"");
             a.publishStaged(sql);a.toggleFavorite(1);a.togglePinned(1);
-            sql.execSQL("DROP TABLE message_marks");sql.setVersion(14);
+            sql.execSQL("DROP TABLE message_marks");sql.execSQL("DROP TABLE collapsed_messages");sql.setVersion(14);
             a.close();a=new MessageDb(ctx,key);
-            assertEquals(15,a.getWritableDatabase().getVersion());
+            assertEquals(16,a.getWritableDatabase().getVersion());
             assertEquals("Original",a.page(0,1,"",false,"",false,false).get(0).body);
             assertTrue(a.isFavorite(1));assertTrue(a.isPinned(1));
             assertEquals(MessageMark.NONE,a.messageMark(1));
@@ -38,6 +38,11 @@ public final class MessageMarkMigrationTest {
             assertTrue(a.setMessageMark(1,MessageMark.NONE));
             assertEquals(MessageMark.NONE,a.messageMark(1));
             assertEquals(1,a.totalMessages());
+            assertTrue(a.setMessageCollapsed(1,true));assertTrue(a.isMessageCollapsed(1));
+            assertFalse(b.isMessageCollapsed(1));assertFalse(a.setMessageCollapsed(999,true));
+            assertTrue(a.page(0,1,"",false,"",false,false).get(0).collapsed);
+            assertTrue(a.pageAfter(0,1,"",false,"",false,false).get(0).collapsed);
+            assertTrue(a.setMessageCollapsed(1,false));assertFalse(a.isMessageCollapsed(1));
         }finally{
             a.close();b.close();
             ctx.deleteDatabase("telegram_"+key+".db");ctx.deleteDatabase("telegram_"+key+"_b.db");

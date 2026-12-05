@@ -38,7 +38,7 @@ public class PortableRestoreRegressionTest {
             TelegramImporter.importFiles(ctx.getContentResolver(),new DocumentFolder(ctx.getContentResolver(),src),chat,text->{});
             long messageId=chat.page(0,1,"",false,"",false,false).get(0).id;
             chat.toggleFavorite(messageId);chat.togglePinned(messageId);
-            assertTrue(chat.setMessageMark(messageId,MessageMark.GREEN));
+            assertTrue(chat.setMessageMark(messageId,MessageMark.GREEN));assertTrue(chat.setMessageCollapsed(messageId,true));
             chat.addPeriod("Первая встреча","Обсудили будущий проект",
                 new ConversationPeriods.Boundary(messageId,0),new ConversationPeriods.Boundary(messageId,4));
             chat.saveLocalProfile("Локальное имя","@training","Не отправлять в Telegram");
@@ -73,7 +73,7 @@ public class PortableRestoreRegressionTest {
                 assertEquals(1,copy.totalMessages());
                 assertEquals(1,copy.count("",false,"",false,true));
                 assertEquals(1,copy.pinned().size());
-                assertEquals(MessageMark.GREEN,copy.messageMark(messageId));
+                assertEquals(MessageMark.GREEN,copy.messageMark(messageId));assertTrue(copy.isMessageCollapsed(messageId));
                 assertEquals("Первая встреча",copy.periods().get(0).name);
                 assertEquals(1,copy.relationshipEvents().size());
                 assertEquals("@training",copy.localProfile()[1]);
