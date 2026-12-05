@@ -3204,7 +3204,7 @@ public class MainActivity extends Activity {
         chatDateBadge.setMaxLines(2);chatDateBadge.setEllipsize(TextUtils.TruncateAt.END);
         chatDateBadge.setMaxWidth(Math.max(px(120),getResources().getDisplayMetrics().widthPixels-px(96)));
         chatDateBadge.setVisibility(View.GONE);
-        chatDateBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        chatDateBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         chatDateBadge.setClickable(false);chatDateBadge.setFocusable(false);
         FrameLayout.LayoutParams dateBounds=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
         dateBounds.topMargin=px(7);dateBounds.rightMargin=px(24);
@@ -5412,7 +5412,6 @@ public class MainActivity extends Activity {
         final int color=glowBase;
         final long id=glowId;
         final int renderedToken=loadToken;final String renderedScreen=screen;
-        final long renderedJump=chatJumpRequest;
         // post() alone may run before layout has assigned the new row positions.
         // Resolve the explicit jump before the first rendered frame, not at a stale top=0.
         list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
@@ -5435,10 +5434,9 @@ public class MainActivity extends Activity {
                         list.animate().alpha(1f).setDuration(arrival).setInterpolator(new DecelerateInterpolator()).start();
                     }
                     scheduleFloatingChatDate();
-                    if(targetBubble!=null)targetBubble.postDelayed(()->{
-                        if(renderedToken==loadToken&&renderedJump==chatJumpRequest&&target.getParent()==list)
-                            pulseMessage(target,targetBubble,color,id);
-                    },190);
+                    // Begin fading immediately so a superseding jump cannot strand
+                    // a previously highlighted bubble in its accent color.
+                    if(targetBubble!=null)pulseMessage(target,targetBubble,color,id);
                 }else scroll.scrollTo(0,0);
                 return true;
             }
