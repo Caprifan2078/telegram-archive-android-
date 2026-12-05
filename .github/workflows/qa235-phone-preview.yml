@@ -1,0 +1,105 @@
+name: QA235 gated manual ARM64 preview
+on:
+  push:
+    branches: [qa/qa235-phone-preview-20261205]
+permissions:
+  contents: read
+concurrency:
+  group: qa235-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  marks:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Compile app and tests
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: PCM continuity and speech workspace regressions
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 4096M
+          disk-size: 8192M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: bash .github/scripts/integrated-viewer-audit.sh qa234_boundaries
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa235-preview-test-evidence
+          path: |
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            app/build/ui-audit/
+          retention-days: 14
+
+  preview:
+    needs: marks
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Verify native speech dependency
+        run: bash .github/scripts/fetch-speech-runtime.sh
+      - name: Build isolated manual test candidate
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa -PqaArm64Only=true -PqaLocalModel=true -PqaLocalSpeech=true -Pqa235PhonePreview=true
+      - name: Verify package signature, ABI and pinned runtime
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk')
+          [[ "${#apks[@]}" == 1 ]]
+          apk="${apks[0]}"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" > /tmp/qa235-badging.txt
+          grep -F "package: name='org.openarchive.telegram.qa.manualqa23520261205'" /tmp/qa235-badging.txt
+          grep -Fx "native-code: 'arm64-v8a'" /tmp/qa235-badging.txt
+          bash .github/scripts/verify-full-native.sh "$apk" app/libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar arm64-v8a
+          mkdir -p preview
+          cp "$apk" preview/Telegram-Archive-Viewer-QA235-ARM64-preview.apk
+          cp /tmp/qa235-badging.txt preview/package-info.txt
+          git rev-parse HEAD > preview/source-commit.txt
+          printf '%s\n' 'Manual test only; independent package, not an update to existing installations.' 'The focused emulator audit passed. ARM64 hardware and the strict synthetic Russian ASR quality gate are not certified.' 'Use a copied export for manual testing. Models require a separate download.' > preview/README.txt
+          (cd preview && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-Archive-Viewer-QA235-ARM64-manual-preview
+          path: preview/
+          if-no-files-found: error
+          retention-days: 14
