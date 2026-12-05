@@ -57,6 +57,20 @@ final class TranscriptStore extends SQLiteOpenHelper {
             return true;
         }finally{db.endTransaction();}
     }
+    /** Inline recognition is a cache fill, never an explicit replacement.
+     * Return the winner even if another screen/process stored it during inference. */
+    Entry putInitial(String key,Entry entry){
+        if(!valid(key)||entry==null||entry.corrected)throw new IllegalArgumentException("Invalid initial transcript");
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            Entry existing=get(key);
+            if(existing!=null)return existing;
+            put(key,entry);
+            db.setTransactionSuccessful();
+            return entry;
+        }finally{db.endTransaction();}
+    }
     private static boolean sameCorrection(Entry a,Entry b){
         return b!=null&&b.corrected&&java.util.Objects.equals(a.text,b.text)
             &&java.util.Objects.equals(a.model,b.model)&&java.util.Objects.equals(a.language,b.language);
