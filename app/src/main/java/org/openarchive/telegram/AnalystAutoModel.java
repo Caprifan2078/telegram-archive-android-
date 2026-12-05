@@ -14,7 +14,15 @@ final class AnalystAutoModel {
         return chars<=MEDIUM_MAX?MEDIUM:LARGE;
     }
     static int choose(long chars,boolean allowExperimental,boolean deep,AnalystDeviceFit fit,File dir){
-        int preferred=deep||!allowExperimental?LARGE:sizeCandidate(chars);
+        // Compatibility and factual quality are separate gates. No model is
+        // currently recommended after the strict offline literary benchmark.
+        if(!allowExperimental){
+            for(int index:new int[]{LARGE,MEDIUM,SMALL}){
+                if(AnalystModelCatalog.recommended(index)&&fit.fits(index,AnalystModelCatalog.file(dir,index)))return index;
+            }
+            return NONE;
+        }
+        int preferred=deep?LARGE:sizeCandidate(chars);
         if(fit.fits(preferred,AnalystModelCatalog.file(dir,preferred)))return preferred;
         // Do not downgrade large/complex chats to an unreliable model.
         if(preferred!=LARGE&&fit.fits(LARGE,AnalystModelCatalog.file(dir,LARGE)))return LARGE;
