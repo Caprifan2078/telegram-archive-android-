@@ -19,6 +19,24 @@ public class DeepChatContextTest {
         assertTrue(prompt.length()<1500);
         assertEquals(body,context.sources.get(0).body);
     }
+    @Test public void compactTemporalPromptIncludesDateWithoutIncreasingBodyBudget(){
+        List<DeepChatContext.Source> rows=new ArrayList<>();
+        for(int i=1;i<=4;i++)rows.add(new DeepChatContext.Source(i,"Анна","2026-02-0"+i+" 12:45:00","Встреча в библиотеке. "+"обычный текст ".repeat(30)));
+        DeepChatContext context=new DeepChatContext(rows,4,"","test");
+        String timed=context.compactPrompt("Когда встреча в библиотеке?",false);
+        for(int i=1;i<=4;i++){
+            assertTrue(timed.contains("[#"+i+"] Анна | 2026-02-0"+i+" 12:45:00 | "));
+            assertTrue(DeepChatContext.sentSource(timed,i));
+        }
+        assertTrue(timed.contains("Встреча в библиотеке"));
+        for(String line:timed.split("\\n"))if(line.startsWith("[#"))assertTrue(line.length()<=155);
+        assertFalse(context.compactPrompt("Что обсуждали?",false).contains("2026-02-01"));
+        assertTrue(AnalystPromptDates.requested("When did we meet?"));
+        assertFalse(AnalystPromptDates.requested("датчик температуры"));
+        assertEquals("",AnalystPromptDates.header("bad [#999]"));
+        assertEquals("",AnalystPromptDates.header("2026-01-011"));
+        assertEquals("2026-02-01 10:15 | ",AnalystPromptDates.header("2026-02-01T10:15"));
+    }
     @Test public void rejectsArchivePathTraversal(){
         assertEquals("telegram_archive.db",DeepChatContext.dbName("default"));
         try{DeepChatContext.dbName("../other");fail();}catch(IllegalArgumentException expected){}

@@ -7,6 +7,26 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.Assert.*;
 public class DeepChatContextIntegrationTest {
+    @Test public void missingFtsIndexUsesReadOnlyLiteralEvidence(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="no_fts_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(c,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            db.stage(sql,"А","2026-02-01 10:00","Обычная запись",null,"");
+            long id=db.stage(sql,"Б","2026-02-02 12:45","Встреча в библиотеке",null,"");
+            db.publishStaged(sql);
+            sql.execSQL("DROP TABLE messages_fts");
+            DeepChatContext found=DeepChatContext.read(c.getDatabasePath(DeepChatContext.dbName(key)),"Когда встреча в библиотеке?",new AtomicBoolean());
+            assertTrue(found.method,found.hasTopicEvidence);
+            assertTrue(found.method,found.method.contains("буквальный"));
+            assertTrue(found.sources.stream().anyMatch(x->x.id==id&&x.body.contains("библиотеке")));
+            assertTrue(found.compactPrompt("Когда встреча в библиотеке?",false).contains("2026-02-02 12:45"));
+            try(android.database.Cursor cursor=sql.rawQuery("SELECT count(*) FROM messages",null)){
+                assertTrue(cursor.moveToFirst());assertEquals(2,cursor.getInt(0));
+            }
+        }finally{db.close();c.deleteDatabase(DeepChatContext.dbName(key));}
+    }
     @Test public void longMessagePrefersCompoundEvidenceOverEarlyGenericMention(){
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="excerpt_"+UUID.randomUUID().toString().replace("-","");
