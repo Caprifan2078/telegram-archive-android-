@@ -1,0 +1,82 @@
+name: QA198 native recheck of numeric evidence
+on:
+  push:
+    branches: [qa/qa198-numeric-evidence-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native_model:
+    if: github.event.repository.private == false && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    name: Novel / ${{ matrix.model }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        model: [gemmae2baltprobe, qwen06q4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Fetch and verify public-domain fixture
+        run: python3 qa/host_tests/prepare_war_and_peace.py app/src/androidTest/assets/war-and-peace
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Assemble native inference build and test APK
+        run: |
+          for attempt in 1 2; do
+            if gradle --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Actual pinned model, offline generation and grounded literary questions
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 8192M
+          disk-size: 16384M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.WarAndPeaceModelRegressionTest -Pandroid.testInstrumentationRunnerArguments.analystModel=${{ matrix.model }}; result=$?; adb logcat -d -s NovelNativeQA:I '*:S' > novel-model-log.txt; cat novel-model-log.txt; exit "$result"
+      - name: Verify native case was actually executed and passed
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          cases=[]
+          for p in pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
+              cases += [c for c in ET.parse(p).getroot().iter("testcase") if c.get("classname")=="org.openarchive.telegram.WarAndPeaceModelRegressionTest"]
+          assert len(cases)==2, len(cases)
+          assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
+          log=pathlib.Path("novel-model-log.txt").read_text()
+          assert "semantic_pass=8/8" in log
+          assert "controlled_pass=2/2" in log
+          assert "model=${{ matrix.model }} weight_bytes=" in log
+          assert "offline_verified=true" in log
+          PY
+      - name: Save actual answer logs and test XML
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: war-and-peace-native-model-qa198-${{ matrix.model }}
+          retention-days: 7
+          path: |
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            novel-model-log.txt
