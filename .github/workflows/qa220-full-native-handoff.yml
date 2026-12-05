@@ -1,17 +1,17 @@
-name: QA221 Full native runtime and phone handoff
+name: QA223 Full native runtime and phone handoff
 on:
   push:
-    branches: [qa/qa221-runtime-refactor-20261205]
+    branches: [qa/qa223-speech-recovery-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa221-${{ github.ref }}
+  group: qa223-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   native:
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,7 +48,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Actual LiteRT JNI, Russian Whisper inference and image safety
+      - name: Actual LiteRT JNI, Tiny/Base Russian and Base English inference and image safety
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -63,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa221-native-test-evidence
+          name: qa223-native-test-evidence
           path: |
             app/build/outputs/androidTest-results/
             app/build/reports/androidTests/
@@ -90,20 +90,20 @@ jobs:
       - name: Verify native speech dependency
         run: bash .github/scripts/fetch-speech-runtime.sh
       - name: Build one full phone candidate
-        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa -PqaArm64Only=true -PqaRoundManualCandidate=true -PqaLocalModel=true -PqaLocalSpeech=true -PqaVersionCode=221 -PqaVersionName=0.52
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa -PqaArm64Only=true -PqaRoundManualCandidate=true -PqaLocalModel=true -PqaLocalSpeech=true -PqaVersionCode=223 -PqaVersionName=0.52
       - name: Validate APK manifest, signature and native libraries
         run: |
           set -euo pipefail
           mkdir -p handoff
           mapfile -t apks < <(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk')
           [[ "${#apks[@]}" == 1 ]]
-          apk="handoff/Telegram-Archive-Viewer-QA221-Full-arm64.apk"
+          apk="handoff/Telegram-Archive-Viewer-QA223-Full-arm64.apk"
           cp "${apks[0]}" "$apk"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs "$apk" > handoff/signature.txt
           "$tools/aapt" dump badging "$apk" > handoff/badging.txt
-          grep -F "package: name='org.openarchive.telegram.qa.roundaudit22120261205' versionCode='221'" handoff/badging.txt
-          grep -F "versionName='0.52-qa221-full'" handoff/badging.txt
+          grep -F "package: name='org.openarchive.telegram.qa.roundaudit22320261205' versionCode='223'" handoff/badging.txt
+          grep -F "versionName='0.52-qa223-full'" handoff/badging.txt
           grep -F "native-code: 'arm64-v8a'" handoff/badging.txt
           bash .github/scripts/verify-full-native.sh "$apk" app/libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar arm64-v8a | tee handoff/native-verification.txt
           unzip -Z1 "$apk" > handoff/apk-entries.txt
@@ -111,7 +111,7 @@ jobs:
           printf 'Source commit: %s\nOne full APK; model runtimes included, external model weights not embedded.\nDebug-signed separate package, not an update to old APK.\nPrior comprehensive QA218 run 47483576718; QA219 notes run 47484529512.\n' "$GITHUB_SHA" > handoff/BUILD.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Telegram-Archive-Viewer-QA221-Full-arm64
+          name: Telegram-Archive-Viewer-QA223-Full-arm64
           path: handoff/
           retention-days: 14
           if-no-files-found: error
