@@ -429,8 +429,7 @@ final class DeepChatContext {
         return s.append(tail).toString();
     }
     private static String matchText(String value){
-        return " "+java.text.Normalizer.normalize(value==null?"":value,java.text.Normalizer.Form.NFKC)
-            .toLowerCase(Locale.ROOT).replace('ё','е').replaceAll("[^\\p{L}\\p{N}]+"," ").trim()+" ";
+        return " "+AnalystRanker.normalize(value).replace('ё','е').replaceAll("[^\\p{L}\\p{N}]+"," ").trim()+" ";
     }
     static List<Long> rankDirect(Map<Long,Source> candidates,Collection<String> queryTerms,Collection<String> cues){
         List<Long> order=new ArrayList<>(candidates.keySet());
