@@ -60,7 +60,8 @@ public class AnalystModelCatalogTest {
         try{
             int[] core={10,1,8,2,AnalystModelCatalog.CUSTOM};
             assertArrayEquals(core,AnalystModelCatalog.focusedPickerOrder(dir,10));
-            assertTrue(AnalystModelCatalog.recommended(10));
+            // No model passed the strict factual/citation/offline gate yet.
+            for(int i=0;i<AnalystModelCatalog.CUSTOM;i++)assertFalse(AnalystModelCatalog.recommended(i));
             assertFalse(AnalystModelCatalog.recommended(1));
             assertFalse(AnalystModelCatalog.recommended(0));
             assertTrue(AnalystModelCatalog.featured(1));
