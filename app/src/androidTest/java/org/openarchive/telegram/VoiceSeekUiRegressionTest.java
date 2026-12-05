@@ -57,7 +57,12 @@ public class VoiceSeekUiRegressionTest {
                 UiObject2 seek=device.wait(Until.findObject(By.desc("Перемотка голосового сообщения")),15000);
                 assertNotNull("Voice seek control missing",seek);
                 UiObject2 play=device.wait(Until.findObject(By.text("▶")),15000);
-                assertNotNull("Voice play missing",play);play.click();
+                assertNotNull("Voice play missing",play);
+                int target=Math.round(48*ctx.getResources().getDisplayMetrics().density);
+                assertTrue("Voice play must have a 48dp touch target",play.getVisibleBounds().width()>=target&&play.getVisibleBounds().height()>=target);
+                assertTrue("Voice seek must have a 48dp touch target",seek.getVisibleBounds().height()>=target);
+                device.executeShellCommand("screencap -p /sdcard/Download/qa211-voice-controls.png");
+                play.click();
                 assertNotNull("Voice did not start",device.wait(Until.findObject(By.text("❚❚")),15000));
                 assertNotNull("Voice decoder did not prepare",device.wait(Until.findObject(By.desc("Перемотка голосового сообщения").enabled(true)),15000));
                 UiObject2 pause=device.findObject(By.text("❚❚"));assertNotNull(pause);pause.click();
