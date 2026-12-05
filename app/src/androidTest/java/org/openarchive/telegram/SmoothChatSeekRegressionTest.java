@@ -136,4 +136,56 @@ public class SmoothChatSeekRegressionTest {
             e.remove("read_id_"+key).remove("read_top_"+key).remove("read_offset_"+key).commit();
         }
     }
+
+    @Test public void visibleDateAndNearbyContextKeepExistingRows()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="date_"+UUID.randomUUID().toString().replace("-","");
+        SharedPreferences prefs=ViewerUi.appearance(ctx);
+        String registry=prefs.getString("archive_registry",null),active=prefs.getString("active_archive",null);
+        MessageDb db=new MessageDb(ctx,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();sql.beginTransaction();
+            try{for(int i=1;i<=38;i++)db.stage(sql,"QA",i<=10?"2026-01-01 10:15":"2026-01-02 10:15","DATE_"+i,null,"");sql.setTransactionSuccessful();}
+            finally{sql.endTransaction();}
+            db.publishStaged(sql);db.close();
+            prefs.edit().putString("archive_registry",new JSONArray().put(new JSONObject().put("key",key).put("name","Date QA").put("tree","")).toString()).putString("active_archive",key).commit();
+            UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                UiObject2 chat=device.wait(Until.findObject(By.textContains("Date QA")),15000);assertNotNull(chat);chat.click();
+                assertNotNull(device.wait(Until.findObject(By.text("DATE_1")),15000));
+                final View[] target={null};final int[] token={0};
+                scenario.onActivity(a->{try{
+                    Map<?,?> rows=(Map<?,?>)field(a,"renderedMessageViews");
+                    target[0]=(View)rows.get(2L);assertNotNull(target[0]);
+                    token[0]=(int)field(a,"loadToken");
+                    java.lang.reflect.Method jump=MainActivity.class.getDeclaredMethod("jump",long.class,String.class);
+                    jump.setAccessible(true);jump.invoke(a,2L,"");
+                }catch(Exception e){throw new AssertionError(e);}});
+                device.waitForIdle();
+                scenario.onActivity(a->{try{
+                    assertEquals("Nearby context must not reload the page",token[0],field(a,"loadToken"));
+                    assertEquals(2L,field(a,"lastAppliedJumpId"));
+                    Map<?,?> rows=(Map<?,?>)field(a,"renderedMessageViews");
+                    assertSame(target[0],rows.get(2L));
+                    android.widget.ScrollView scroll=(android.widget.ScrollView)field(a,"scroll");
+                    View row=(View)rows.get(12L);assertNotNull(row);
+                    scroll.scrollTo(0,row.getTop());
+                }catch(Exception e){throw new AssertionError(e);}});
+                assertNotNull("Scrolling down must show the exact archive day",device.wait(Until.findObject(By.text("2 января 2026, пятница")),2500));
+                scenario.onActivity(a->{try{
+                    android.widget.ScrollView scroll=(android.widget.ScrollView)field(a,"scroll");
+                    scroll.scrollTo(0,0);
+                }catch(Exception e){throw new AssertionError(e);}});
+                assertNotNull("Scrolling up must update the day",device.wait(Until.findObject(By.text("1 января 2026, четверг")),2500));
+                android.os.SystemClock.sleep(2200);
+                scenario.onActivity(a->{try{
+                    assertEquals(View.GONE,((View)field(a,"chatDateBadge")).getVisibility());
+                }catch(Exception e){throw new AssertionError(e);}});
+            }
+        }finally{
+            db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));
+            SharedPreferences.Editor e=prefs.edit();if(registry==null)e.remove("archive_registry");else e.putString("archive_registry",registry);if(active==null)e.remove("active_archive");else e.putString("active_archive",active);
+            e.remove("read_id_"+key).remove("read_top_"+key).remove("read_offset_"+key).commit();
+        }
+    }
 }
