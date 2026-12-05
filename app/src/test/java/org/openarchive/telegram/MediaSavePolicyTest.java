@@ -32,6 +32,17 @@ public class MediaSavePolicyTest {
         assertEquals("file",MediaSavePolicy.plan("..","file",false).filename);
         assertEquals("image/png",MediaSavePolicy.plan("images/foo.png#fragment","image",false).mime);
     }
+    @Test public void documentTypesRemainDocumentsEvenWithIncorrectArchiveKind(){
+        String[][] cases={{"a.pdf","application/pdf"},{"a.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+            {"a.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},{"a.pptx","application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+            {"a.zip","application/zip"},{"a.epub","application/epub+zip"}};
+        for(String[] pair:cases)for(String kind:new String[]{"file","voice","round"}){
+            MediaSavePolicy.Spec spec=MediaSavePolicy.plan(pair[0],kind,false);
+            assertEquals(pair[1],spec.mime);
+            assertEquals(pair[0],spec.filename);
+            assertEquals(MediaSavePolicy.Destination.DOWNLOADS,spec.destination);
+        }
+    }
     @Test public void extensionDoesNotInventFormat(){
         assertEquals("application/octet-stream",MediaSavePolicy.plan("audio.unknown","voice",false).mime);
         assertEquals(MediaSavePolicy.Destination.DOWNLOADS,MediaSavePolicy.plan("audio.unknown","voice",false).destination);
