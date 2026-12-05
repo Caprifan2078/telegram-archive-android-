@@ -45,13 +45,13 @@ final class RoundSeekRing extends SeekBar {
         if(r<=0)return;
         arc.set(cx-r,cy-r,cx+r,cy+r);
         paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(7*density);paint.setColor(0x99000000);c.drawCircle(cx,cy,r,paint);
-        paint.setStrokeWidth(3.5f*density);paint.setColor(0x99ffffff);c.drawCircle(cx,cy,r,paint);
+        paint.setStrokeWidth(10*density);paint.setColor(0x99000000);c.drawCircle(cx,cy,r,paint);
+        paint.setStrokeWidth(5*density);paint.setColor(0x99ffffff);c.drawCircle(cx,cy,r,paint);
         float sweep=getProgress()*360f/1000;
         paint.setColor(accent);c.drawArc(arc,-90,sweep,false,paint);
         double theta=Math.toRadians(sweep-90);
         paint.setStyle(Paint.Style.FILL);paint.setColor(0xffffffff);
-        c.drawCircle(cx+(float)Math.cos(theta)*r,cy+(float)Math.sin(theta)*r,4*density,paint);
+        c.drawCircle(cx+(float)Math.cos(theta)*r,cy+(float)Math.sin(theta)*r,6*density,paint);
     }
     private void move(MotionEvent e){
         int next=progressAt(e.getX(),e.getY(),getWidth()/2f,getHeight()/2f);
@@ -62,7 +62,7 @@ final class RoundSeekRing extends SeekBar {
         if(!isEnabled())return false;
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
-                if(!edge(e.getX(),e.getY(),getWidth()/2f,getHeight()/2f,radius(),18*density))return false;
+                if(!edge(e.getX(),e.getY(),getWidth()/2f,getHeight()/2f,radius(),ChatControlSizing.ringTolerance(Math.round(radius()/density))*density))return false;
                 dragging=true;before=getProgress();getParent().requestDisallowInterceptTouchEvent(true);
                 if(listener!=null)listener.onStartTrackingTouch(this);move(e);return true;
             case MotionEvent.ACTION_MOVE:if(dragging){move(e);return true;}return false;
