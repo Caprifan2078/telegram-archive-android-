@@ -224,14 +224,14 @@ android {
     buildTypes {
         protectedArchiveQa {
             initWith compactQa
-            // One complete QA217 phone artifact, isolated from the earlier
+            // One complete phone test artifact, isolated from the earlier
             // ephemeral QA215 signing certificate and installed archive data.
             if (project.findProperty('qaRoundManualCandidate') == 'true') {
                 if (project.findProperty('qaArm64Only') != 'true' ||
                     project.findProperty('qaLocalModel') != 'true' || project.findProperty('qaLocalSpeech') != 'true')
                     throw new GradleException('Manual candidate requires ARM64, local model and local speech')
-                applicationIdSuffix '.roundaudit22020261205'
-                versionNameSuffix '-qa220-full'
+                applicationIdSuffix '.roundaudit22120261205'
+                versionNameSuffix '-qa221-full'
             }
             else if (project.findProperty('qaPhoneCandidate') == 'true') {
                 if (project.findProperty('qaArm64Only') != 'true' || project.findProperty('qaLocalSpeech') != 'true')
