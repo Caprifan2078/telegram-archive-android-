@@ -45,6 +45,29 @@ public class FullChatModelScanIntegrationTest {
             }finally{db.close();ctx.deleteDatabase(DeepChatContext.dbName(key));}
         }
     }
+    @Test public void allModelLayoutsRetainIndependentCitedFactsWhenReductionLosesThem()throws Exception{
+        for(boolean[] layout:new boolean[][]{{false,false},{true,false},{true,true}}){
+            FullChatModelScan.Report r=new FullChatModelScan.Report();
+            AtomicBoolean cancel=new AtomicBoolean();
+            FullChatModelScan.Session s=new FullChatModelScan.Session(r,"Что произошло?",layout[0],true,layout[1],cancel,p->{
+                if(p.startsWith("Объедини"))return "Первый факт [#11]";
+                if(p.contains("[#11]"))return "Первый факт [#11]"+"а".repeat(layout[1]?240:layout[0]?200:500);
+                if(p.contains("[#12]"))return "Второй факт [#12]"+"б".repeat(layout[1]?240:layout[0]?200:500);
+                throw new AssertionError("Unexpected prompt "+p);
+            },(a,b,c)->{});
+            // Two long rows force separate micro prompts in all three layouts.
+            s.add(11,"А","","а".repeat(900));
+            s.add(12,"Б","","б".repeat(900));
+            s.finish();
+            assertTrue("Lost references must be reported",r.mergeStepsWithLostRefs>0);
+            assertTrue(r.unverified);
+            assertTrue("Second original note lost for layout "+java.util.Arrays.toString(layout),
+                r.blockNotes.stream().anyMatch(n->n.contains("Второй факт [#12]")));
+            assertTrue("Independent note missing from expanded report",r.expandedNotes.contains("Второй факт [#12]"));
+            assertTrue(r.expandedNotes.length()<=AnalystExpandedNotes.CAP);
+            assertEquals(1800,r.chars);
+        }
+    }
     @Test public void allTextAndAllLogicalBlocksAreReadWithoutChangingDatabase()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="qa_full_"+UUID.randomUUID().toString().replace("-","");
