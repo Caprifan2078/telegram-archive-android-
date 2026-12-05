@@ -8,8 +8,10 @@ final class AnalystShortPrompt {
     private static final String CUE="\nОтветь на все части вопроса. Заверши каждую требуемую строку с цитатой; не останавливайся после первого пункта.";
     static String prepare(String prompt){
         if(prompt==null||prompt.length()>1500)throw new IllegalArgumentException("Candidate requires short prompt");
-        String result=prompt.length()+CUE.length()<=1500?prompt+CUE:prompt;
-        return result.length()+SOURCE_RULE.length()<=1500?result+SOURCE_RULE:result;
+        String result=AnalystPromptTail.insert(prompt,CUE);
+        if(result.length()>1500)result=prompt;
+        String withRule=AnalystPromptTail.insert(result,SOURCE_RULE);
+        return withRule.length()<=1500?withRule:result;
     }
     private AnalystShortPrompt(){}
 }
