@@ -21,14 +21,31 @@ final class AnalystRanker {
         "ая","яя","ой","ей","ий","ый","ом","ем","ым","им","ах","ях","ов","ев","ам","ям",
         "а","я","у","ю","е","и","ы","о","ь","й"};
     private AnalystRanker(){}
+    /** Shared lexical normalization; original source text is never changed. */
+    static String normalize(String value){
+        return java.text.Normalizer.normalize(value==null?"":value,java.text.Normalizer.Form.NFKC)
+            .toLowerCase(Locale.ROOT).replaceAll("(?<=[а-яё])\\u0301","");
+    }
+    /** At most four forms, including the combined substitution for two е/ё positions. */
+    static List<String> spellings(String base){
+        List<String> forms=new ArrayList<>();
+        forms.add(base);
+        int[] positions=new int[2];int count=0;
+        for(int i=0;i<base.length()&&count<positions.length;i++)
+            if(base.charAt(i)=='е'||base.charAt(i)=='ё')positions[count++]=i;
+        for(int mask=1;mask<(1<<count);mask++){
+            char[] spelling=base.toCharArray();
+            for(int bit=0;bit<count;bit++)if((mask&(1<<bit))!=0){
+                int i=positions[bit];spelling[i]=spelling[i]=='е'?'ё':'е';
+            }
+            forms.add(new String(spelling));
+        }
+        return forms;
+    }
     static List<String> terms(String question){
         LinkedHashSet<String> out=new LinkedHashSet<>();
         if(question==null)return new ArrayList<>();
-        String normalized=java.text.Normalizer.normalize(question,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
-        // Literary excerpts often contain combining stress marks. Removing only
-        // Russian acute marks preserves the word instead of splitting it into
-        // two lexical tokens; do not strip the distinct letters й or ё.
-        normalized=normalized.replaceAll("(?<=[а-яё])\\u0301","");
+        String normalized=normalize(question);
         int end=normalized.length();
         while(end>0&&(Character.isWhitespace(normalized.charAt(end-1))||Character.isSpaceChar(normalized.charAt(end-1))))end--;
         int split=Math.max(normalized.lastIndexOf('\n',end-1),normalized.lastIndexOf('\r',end-1));
@@ -65,21 +82,7 @@ final class AnalystRanker {
             String base=root(word);
             boolean prefix=RU.matcher(word).matches()&&base.length()>=4;
             String tail=prefix?"*":"";
-            clauses.add("body:"+base+tail);
-            // Unicode61 distinguishes е and ё; include bounded spelling variants.
-            int[] positions=new int[2];
-            int count=0;
-            for(int i=0;i<base.length()&&count<positions.length;i++)
-                if(base.charAt(i)=='е'||base.charAt(i)=='ё')positions[count++]=i;
-            // Include the combined substitution as well, but keep <=4 clauses per term.
-            for(int mask=1;mask<(1<<count);mask++){
-                char[] spelling=base.toCharArray();
-                for(int bit=0;bit<count;bit++)if((mask&(1<<bit))!=0){
-                    int i=positions[bit];
-                    spelling[i]=spelling[i]=='е'?'ё':'е';
-                }
-                clauses.add("body:"+new String(spelling)+tail);
-            }
+            for(String spelling:spellings(base))clauses.add("body:"+spelling+tail);
         }
         return String.join(" OR ",clauses);
     }

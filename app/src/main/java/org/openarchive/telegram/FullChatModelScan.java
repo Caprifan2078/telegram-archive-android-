@@ -122,8 +122,11 @@ final class FullChatModelScan {
             return result.text;
         }
         private void rememberNote(String note){
+            // The note has already been sanitized against its original input.
+            // Keep useful diagnostic text even when an unknown ID was removed;
+            // it remains labelled unverified and expandedNotes filters markers.
             if(!noFacts(note)&&AnalystPartEvidence.hasProse(note)&&!ids(note).isEmpty()
-                    &&!AnalystPartEvidence.invalidSyntax(note)&&!AnalystPartEvidence.hasSanitizedMarker(note))
+                    &&!AnalystPartEvidence.invalidSyntax(note))
                 independentNotes.add(note);
         }
         static String recoveryPrompt(String original){
