@@ -56,7 +56,7 @@ public final class SpeechCodecDiagnosticTest {
         SpeechModelFiles.install(target.getNoBackupFilesDir(),spec,cancel,ignored->{});
         java.lang.reflect.Method method=Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",
             Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class);
-        int completed=0,accurate=0;double sum=0;
+        int completed=0,accurate=0,failed=0,totalWords=0,totalErrors=0,totalChars=0,totalCharErrors=0;double sum=0;
         for(String name:new String[]{"voice.ogg","voice16.wav","voice16.ogg","song.mp3","other16.wav"}){
             File file=fixture(name);
             try{
@@ -67,6 +67,9 @@ public final class SpeechCodecDiagnosticTest {
                     output=(String)method.invoke(null,target,Uri.fromFile(file),spec.key,"ru",cancel,(Consumer<String>)ignored->{});
                 }catch(java.lang.reflect.InvocationTargetException failure){
                     Throwable cause=failure.getCause();
+                    SpeechBenchmarkMetrics.Score missing=SpeechBenchmarkMetrics.score(reference,"");
+                    failed++;totalWords+=missing.words;totalErrors+=missing.wordErrors;
+                    totalChars+=missing.chars;totalCharErrors+=missing.charErrors;
                     android.util.Log.i("SpeechBenchmark","matrix model="+spec.key+" fixture="+name+" error="+cause);
                     continue;
                 }
@@ -74,11 +77,13 @@ public final class SpeechCodecDiagnosticTest {
                 assertFalse("Decoder loop must not be returned",SpeechQualityPolicy.repeatedLoop(output));
                 SpeechBenchmarkMetrics.Score score=SpeechBenchmarkMetrics.score(reference,output);
                 SpeechTranscriptionIntegrationTest.report(spec.key,name,file,reference,output,android.os.SystemClock.elapsedRealtime()-start);
-                completed++;sum+=score.wer();if(score.wer()<=.35)accurate++;
+                completed++;sum+=score.wer();if(score.wer()<=.35&&score.cer()<=.25)accurate++;
+                totalWords+=score.words;totalErrors+=score.wordErrors;totalChars+=score.chars;totalCharErrors+=score.charErrors;
                 android.util.Log.i("SpeechBenchmark","matrix model="+spec.key+" fixture="+name+" hypothesis="+output.replace('\n',' '));
             }finally{file.delete();}
         }
-        android.util.Log.i("SpeechBenchmark","matrix_summary model="+spec.key+" completed="+completed+"/5 wer_le_35="+accurate+"/5 mean_completed_wer="+(completed==0?"n/a":Double.toString(sum/completed)));
+        android.util.Log.i("SpeechBenchmark","matrix_summary model="+spec.key+" completed="+completed+"/5 quality_pass="+accurate+"/5 mean_completed_wer="+(completed==0?"n/a":Double.toString(sum/completed)));
+        android.util.Log.i("SpeechBenchmark",String.format(Locale.ROOT,"matrix_all_attempts model=%s failures=%d/5 micro_wer=%.4f (%d/%d) micro_cer=%.4f (%d/%d)",spec.key,failed,(double)totalErrors/totalWords,totalErrors,totalWords,(double)totalCharErrors/totalChars,totalCharErrors,totalChars));
         // A matrix must not silently pass when every inference fails.
         assertTrue("No successful inference in matrix for "+spec.key,completed>0);
     }
