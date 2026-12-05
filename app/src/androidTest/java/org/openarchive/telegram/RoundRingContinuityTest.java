@@ -98,7 +98,17 @@ public class RoundRingContinuityTest {
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 UiObject2 chat=device.wait(Until.findObject(By.text("QA ring chat")),15000);assertNotNull(chat);chat.click();
                 UiObject2 tile=device.wait(Until.findObject(By.descStartsWith("Видеосообщение ·")),15000);assertNotNull(tile);
-                int initialWidth=tile.getVisibleBounds().width();tile.click();
+                int initialWidth=tile.getVisibleBounds().width();
+                scenario.onActivity(a->{try{
+                    View list=(View)field(a,"list");
+                    float density=a.getResources().getDisplayMetrics().density;
+                    int width=Math.round(list.getWidth()/density),gutter=Math.round(list.getPaddingRight()/density);
+                    java.lang.reflect.Method method=MainActivity.class.getDeclaredMethod("bubbleInset");
+                    method.setAccessible(true);
+                    int expected=ChatControlSizing.inlineRound(width,gutter,(int)method.invoke(a));
+                    assertEquals("Round must use actual available width",Math.round(expected*density),initialWidth);
+                }catch(Exception e){throw new AssertionError(e);}});
+                tile.click();
                 awaitPlayer(scenario,false);
                 scenario.onActivity(a1->{try{
                     View holder=(View)field(a1,"inlineHolder");
@@ -165,6 +175,12 @@ public class RoundRingContinuityTest {
                 awaitTransport(scenario,true);
                 scenario.onActivity(a1->{try{
                     assertEquals(1.5f,((android.media.MediaPlayer)field(a1,"player")).getPlaybackParams().getSpeed(),0.01f);
+                }catch(Exception e){throw new AssertionError(e);}});
+                scenario.onActivity(a->{try{
+                    View panel=(View)field(a,"floatingPanel");
+                    assertNotNull(panel);
+                    int target=Math.round(148*a.getResources().getDisplayMetrics().density);
+                    assertEquals("Home round must not shrink to a tiny thumbnail",target,panel.getWidth());
                 }catch(Exception e){throw new AssertionError(e);}});
                 device.executeShellCommand("screencap -p /sdcard/Download/round-home-transport.png");
                 scenario.onActivity(a1->{try{
