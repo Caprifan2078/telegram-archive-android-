@@ -375,7 +375,7 @@ public class MainActivity extends Activity {
         reduceMotion=prefs.getBoolean("appearance_less_motion",false);
         performanceMode=Math.max(0,Math.min(3,prefs.getInt("appearance_performance",0)));
         glassStyle=prefs.getBoolean("appearance_glass",true);
-        thumbs.resize(PerformanceAdvisor.thumbnailCacheBytes(memoryClassMb(),performanceMode));
+        thumbs.resize(PerformanceAdvisor.thumbnailCacheBytes(memoryClassMb(),effectivePerformanceMode()));
         ViewerPalette palette=ViewerPalette.of(themeIndex);
         BG=palette.background;PANEL=palette.surface;INCOMING=palette.incoming;OUTGOING=palette.outgoing;
         FG=palette.text;SUB=palette.muted;ACCENT=palette.accent;CHIP=palette.chip;HIGHLIGHT=palette.highlight;
@@ -537,10 +537,11 @@ public class MainActivity extends Activity {
         LinearLayout controls=column();
         controls.setPadding(px(20),0,px(20),0);
         content.addView(controls);
-        Button motion=new Button(this);
-        motion.setAllCaps(false);
-        motion.setText(reduceMotion?"С анимацией":"Без анимации");
-        controls.addView(motion,new LinearLayout.LayoutParams(-1,-2));
+        Button motion=btn(reduceMotion?"С анимацией":"Без анимации");
+        motion.setMinHeight(px(48));
+        LinearLayout.LayoutParams motionParams=new LinearLayout.LayoutParams(-1,-2);
+        motionParams.bottomMargin=px(8);
+        controls.addView(motion,motionParams);
         AlertDialog dialog=new FontDialog.Builder(this)
             .setTitle("Скорость и память")
             .setView(content)
@@ -556,12 +557,17 @@ public class MainActivity extends Activity {
             android.widget.RadioButton option=new android.widget.RadioButton(this);
             option.setText(options[i]);
             option.setChecked(i==performanceMode);
-            option.setPadding(0,px(10),0,px(10));
+            option.setTextSize(15);
+            option.setTextColor(FG);
+            option.setButtonTintList(ColorStateList.valueOf(ACCENT));
+            option.setMinHeight(px(48));
+            option.setGravity(Gravity.CENTER_VERTICAL);
+            option.setPadding(0,px(8),0,px(8));
             controls.addView(option,new LinearLayout.LayoutParams(-1,-2));
             option.setOnClickListener(v->{
                 getPreferences(MODE_PRIVATE).edit().putInt("appearance_performance",selection).apply();
                 performanceMode=selection;
-                thumbs.resize(PerformanceAdvisor.thumbnailCacheBytes(memoryClassMb(),performanceMode));
+                thumbs.resize(PerformanceAdvisor.thumbnailCacheBytes(memoryClassMb(),effectivePerformanceMode()));
                 dialog.dismiss();autoLoaded=PAGE;searchLoaded=PAGE;showPage();
             });
         }
