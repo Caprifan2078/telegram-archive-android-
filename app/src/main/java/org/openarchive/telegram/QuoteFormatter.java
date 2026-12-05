@@ -5,8 +5,12 @@ final class QuoteFormatter {
     private QuoteFormatter(){}
     static String excerpt(String original,int start,int end){
         if(original==null)return "";
-        if(start<0||end<0||start>=end||end>original.length())return original.trim();
-        return original.substring(start,end).trim();
+        if(start<0||end<0||start==end||start>original.length()||end>original.length())return original.trim();
+        int from=Math.min(start,end),to=Math.max(start,end);
+        // Keep UTF-16 surrogate pairs intact when selection handles split emoji.
+        if(from>0&&from<original.length()&&Character.isLowSurrogate(original.charAt(from))&&Character.isHighSurrogate(original.charAt(from-1)))from--;
+        if(to>0&&to<original.length()&&Character.isHighSurrogate(original.charAt(to-1))&&Character.isLowSurrogate(original.charAt(to)))to++;
+        return original.substring(from,to).trim();
     }
     static String format(String text,String author,String date,String chat){
         if(text==null||text.trim().isEmpty())throw new IllegalArgumentException("Пустая цитата");
