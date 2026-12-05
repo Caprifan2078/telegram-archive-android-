@@ -49,7 +49,7 @@ public final class FreshImportQueueRegressionTest {
                 out.write("<div class='history'>");
                 for(int i=1;i<=messages;i++){
                     out.write("<div class='message default' id='message"+i+"'><div class='body'><div class='from_name'>"+(i%2==0?"Анна":"Борис")+"</div><div class='date details' title='2026-03-01 11:15:00'></div><div class='text'>"+label+" сообщение "+i+" — встреча, документы, фото 😀</div>");
-                    if(i%20==0)out.write("<a href='files/payload.bin'>Вложение</a>");
+                    if(i%20==0)out.write("<a href='files/payload.pdf'>Вложение</a>");
                     out.write("</div></div>");
                 }
                 out.write("</div>");
@@ -63,7 +63,7 @@ public final class FreshImportQueueRegressionTest {
                 p.setEncryptFiles(encrypted);
                 if(encrypted){p.setEncryptionMethod(EncryptionMethod.AES);p.setAesKeyStrength(AesKeyStrength.KEY_STRENGTH_256);}
                 writer.addFile(html,p);
-                p.setFileNameInZip("files/payload.bin");writer.addFile(media,p);
+                p.setFileNameInZip("files/payload.pdf");writer.addFile(media,p);
             }
             return zip;
         }catch(Exception e){zip.delete();throw e;}
@@ -155,7 +155,13 @@ public final class FreshImportQueueRegressionTest {
                 assertNotNull(device.wait(Until.findObject(By.text("QUEUE_EXISTING_1")),10000));
                 for(int i=0;i<3;i++){
                     MessageDb imported=new MessageDb(ctx,added.get(i));
-                    try{assertEquals(counts[i],imported.totalMessages());assertTrue(imported.page(0,1,"",false,"",false,false).get(0).body.startsWith("queue-"+i+" сообщение 1"));}
+                    try{
+                        assertEquals(counts[i],imported.totalMessages());
+                        assertTrue(imported.page(0,1,"",false,"",false,false).get(0).body.startsWith("queue-"+i+" сообщение 1"));
+                        try(android.database.Cursor attachments=imported.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM attachments",null)){
+                            assertTrue(attachments.moveToFirst());assertEquals(counts[i]/20,attachments.getInt(0));
+                        }
+                    }
                     finally{imported.close();}
                 }
                 android.util.Log.i("ImportQueueQA","imported=3 messages=24000 media_bytes="+(3L*8*1024*1024)+" elapsed_ms="+(android.os.SystemClock.elapsedRealtime()-importStart));
