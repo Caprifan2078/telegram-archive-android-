@@ -85,7 +85,7 @@ public final class LocalSpeechRuntime {
                     String result=recognizer.getResult(stream).getText().trim();
                     if(SpeechQualityPolicy.repeatedLoop(result))
                         throw new DecoderLoop(stamp);
-                    if(!result.isEmpty()){
+                    if(SpeechQualityPolicy.hasLexicalContent(result)){
                         if(text.length()+result.length()+20>32000)throw new IOException("Слишком длинная расшифровка; раздели запись");
                         if(text.length()>0)text.append("\n\n");
                         text.append("[").append(stamp).append("] ").append(result);
