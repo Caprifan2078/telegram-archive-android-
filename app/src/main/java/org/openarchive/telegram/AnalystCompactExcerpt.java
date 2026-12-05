@@ -1,9 +1,7 @@
 package org.openarchive.telegram;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,7 +21,7 @@ final class AnalystCompactExcerpt {
             }
         }
     }
-    private static String fold(String s){return Normalizer.normalize(s,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replace('ё','е').replaceAll("(?<=[а-я])\\u0301", "");}
+    private static String fold(String s){return AnalystRanker.normalize(s).replace('ё','е');}
     private static final class Hit {
         final int start,end,mask;
         Hit(int start,int end,int mask){this.start=start;this.end=end;this.mask=mask;}
