@@ -195,13 +195,7 @@ public class MainActivity extends Activity {
     private VerticalTimeline verticalTimeline;
     private TextView chatFastLabel;
     private TextView chatDateBadge;
-    // Keep dates attached to row identity, including prepended/evicted windows.
-    // Weak keys ensure discarded rows do not retain their messages.
-    private final Map<View,String> chatRowDays=new java.util.WeakHashMap<>();
-    private boolean chatDateReady,chatDateFramePending,chatDateShown;
-    private String chatBadgeDay;
-    private final Runnable chatDateFrame=()->updateFloatingChatDate();
-    private final Runnable chatDateHide=()->fadeFloatingChatDate();
+    private FloatingChatDateController floatingChatDate;
     private ValueAnimator chatJumpAnimator,nearbyFocusAnimator;
     private View nearbyFocusRow;
     private long chatJumpRequest;
@@ -3273,6 +3267,9 @@ public class MainActivity extends Activity {
         dateBounds.topMargin=px(7);dateBounds.rightMargin=px(24);
         scrollHost.addView(chatDateBadge,dateBounds);
         list=column();list.setPadding(px(3),px(6),px(3),px(14));scroll.addView(list);
+        if(floatingChatDate!=null)floatingChatDate.reset();
+        floatingChatDate=new FloatingChatDateController(scroll,list,chatDateBadge,handler,
+            ()->!home&&"chat".equals(screen)&&activeKey.equals(renderedReadingArchive),this::motionDuration);
         LinearLayout bottom=row();bottom.setGravity(Gravity.CENTER_VERTICAL);
         bottomPager=bottom;base.addView(bottom,p(-1,52));
         // Long labels in 13sp + font scaling used to crowd the page counter on small phones.
@@ -5250,79 +5247,14 @@ public class MainActivity extends Activity {
     private String clip(String s,int max){if(s==null)return "";return s.length()>max?s.substring(0,max)+"…":s;}
     private String day(String s){if(s==null)return "";if(s.length()<10)return s;return s.substring(0,10);}
     private static final java.util.regex.Pattern CLOCK_PATTERN=java.util.regex.Pattern.compile("\\b([0-2]?\\d:[0-5]\\d)(?::[0-5]\\d)?\\b");
-    private static final java.time.format.DateTimeFormatter CHAT_DATE_FORMAT=java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy",Locale.forLanguageTag("ru-RU"));
     private String clock(String s){if(s==null)return "";
         java.util.regex.Matcher m=CLOCK_PATTERN.matcher(s);
         return m.find()?m.group(1):clip(s,22);
     }
-    private static final java.time.format.DateTimeFormatter FLOATING_CHAT_DATE_FORMAT=
-        java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy, EEEE",Locale.forLanguageTag("ru-RU"));
-    private String floatingDateLabel(String day){
-        if(day==null||day.isEmpty())return "Дата неизвестна";
-        try{
-            ChatTrends.Moment moment=ChatTrends.parse(day);
-            if(moment!=null)return moment.day.format(FLOATING_CHAT_DATE_FORMAT);
-        }catch(Exception ignored){}
-        return day;
-    }
-    private boolean floatingChatDateAllowed(){
-        return chatDateReady&&!home&&"chat".equals(screen)&&activeKey.equals(renderedReadingArchive)
-            &&scroll!=null&&scroll.isShown()&&chatDateBadge!=null&&list!=null;
-    }
-    private void resetFloatingChatDate(){
-        chatDateReady=false;chatDateShown=false;chatBadgeDay=null;
-        if(scroll!=null)scroll.removeCallbacks(chatDateFrame);
-        chatDateFramePending=false;handler.removeCallbacks(chatDateHide);
-        if(chatDateBadge!=null){chatDateBadge.animate().cancel();chatDateBadge.setAlpha(1f);chatDateBadge.setVisibility(View.GONE);}
-    }
-    private void scheduleFloatingChatDate(){
-        if(!floatingChatDateAllowed()||chatDateFramePending)return;
-        chatDateFramePending=true;scroll.postOnAnimation(chatDateFrame);
-    }
-    private void updateFloatingChatDate(){
-        chatDateFramePending=false;
-        if(!floatingChatDateAllowed())return;
-        int y=scroll.getScrollY(),end=y+scroll.getHeight();
-        // Rows are laid out monotonically; skip non-message separators after binary search.
-        int lo=0,hi=list.getChildCount();
-        while(lo<hi){
-            int mid=lo+(hi-lo)/2;
-            if(list.getChildAt(mid).getBottom()<=y)lo=mid+1;else hi=mid;
-        }
-        String date=null;
-        for(int i=lo;i<list.getChildCount();i++){
-            View child=list.getChildAt(i);
-            if(child.getTop()>=end)break;
-            if(child.getHeight()>0&&child.getBottom()>y&&child.getTag() instanceof Long){
-                date=chatRowDays.get(child);if(date!=null)break;
-            }
-        }
-        if(date==null){fadeFloatingChatDate();return;}
-        if(!date.equals(chatBadgeDay)){chatBadgeDay=date;chatDateBadge.setText(floatingDateLabel(date));}
-        if(!chatDateShown){
-            chatDateShown=true;chatDateBadge.animate().cancel();
-            if(chatDateBadge.getVisibility()!=View.VISIBLE){chatDateBadge.setAlpha(0f);chatDateBadge.setVisibility(View.VISIBLE);}
-            int duration=motionDuration(140);
-            if(duration==0)chatDateBadge.setAlpha(1f);
-            else chatDateBadge.animate().alpha(1f).setDuration(duration).setInterpolator(new DecelerateInterpolator()).start();
-        }
-        handler.removeCallbacks(chatDateHide);handler.postDelayed(chatDateHide,1350);
-    }
-    private void fadeFloatingChatDate(){
-        if(chatDateBadge==null||!chatDateShown)return;
-        chatDateShown=false;chatDateBadge.animate().cancel();
-        int duration=motionDuration(160);
-        if(duration==0){chatDateBadge.setVisibility(View.GONE);chatDateBadge.setAlpha(1f);return;}
-        chatDateBadge.animate().alpha(0f).setDuration(duration).withEndAction(()->{
-            if(!chatDateShown){chatDateBadge.setVisibility(View.GONE);chatDateBadge.setAlpha(1f);}
-        }).start();
-    }
+    private void resetFloatingChatDate(){if(floatingChatDate!=null)floatingChatDate.reset();}
+    private void scheduleFloatingChatDate(){if(floatingChatDate!=null)floatingChatDate.schedule();}
     private void dateSeparator(String date){
-        String label=date.isEmpty()?"Дата неизвестна":date;
-        try{
-            ChatTrends.Moment parsed=ChatTrends.parse(date);
-            if(parsed!=null)label=parsed.day.format(CHAT_DATE_FORMAT);
-        }catch(Exception ignored){} // Unrecognized export dates remain visible verbatim.
+        String label=FloatingChatDateController.label(date,false);
         TextView d=text(label,11,SUB);d.setGravity(Gravity.CENTER);
         d.setPadding(px(12),px(7),px(12),px(7));d.setBackground(ViewerUi.surface(this,PANEL,14,themeIndex==2,false));
         LinearLayout r=row();r.setTag("chat-date:"+date);r.setGravity(Gravity.CENTER);LinearLayout.LayoutParams rp=p(-1,38);rp.topMargin=px(10);list.addView(r,rp);r.addView(d);
@@ -5347,7 +5279,7 @@ public class MainActivity extends Activity {
             boolean continued=!results&&previousSender!=null&&previousSender.equalsIgnoreCase(sender);
             boolean own=!mine.isEmpty()&&mine.equalsIgnoreCase(sender);
             LinearLayout line=row();line.setTag(Long.valueOf(m.id));line.setGravity(own?Gravity.RIGHT:Gravity.LEFT);
-            if(!results&&"chat".equals(screen))chatRowDays.put(line,date);
+            if(!results&&"chat".equals(screen)&&floatingChatDate!=null)floatingChatDate.record(line,date);
             LinearLayout.LayoutParams linep=p(-1,-2);
             linep.setMargins(px(2),continued?0:px(3),px(2),continued?px(1):px(3));
             list.addView(line,linep);
@@ -5465,7 +5397,7 @@ public class MainActivity extends Activity {
             previousSender=sender;
         }
         lastRenderedDay=last;
-        if(!append&&!results&&"chat".equals(screen)&&!home)chatDateReady=true;
+        if(!append&&!results&&"chat".equals(screen)&&!home&&floatingChatDate!=null)floatingChatDate.markReady();
         // Layout can recreate the source without a scroll callback; check the return
         // after the new chat tiles have attached rather than holding a stale bubble.
         if((autoFloating||(playingAttachment!=null&&"round".equals(playingAttachment.kind)))
