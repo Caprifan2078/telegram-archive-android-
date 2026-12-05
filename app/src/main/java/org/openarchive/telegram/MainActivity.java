@@ -477,14 +477,16 @@ public class MainActivity extends Activity {
             if(chatKeys.isEmpty()){toast("Сначала добавь переписку");return;}
             new FontDialog.Builder(this).setTitle("Для какого чата установить фон?")
                 .setItems(chatNames.toArray(new String[0]),(dialog,index)->{
-                    pendingImageChatKey=chatKeys.get(index);pickPersonalImage(60);
+                    pickPersonalImage(60,chatKeys.get(index),java.util.Collections.emptyList());
                 }).setNegativeButton("Отмена",null).show();
             return;
         }
+        final MessageDb source=db;final String archive=activeKey;final int token=loadToken;
         String[] choices={"Океанские линии","Тёплое сияние","Нефритовые волны","Геометрия","Своя фотография"};
         new FontDialog.Builder(this).setTitle("Фон переписки")
             .setSingleChoiceItems(choices,wallpaperIndex,(dialog,idx)->{
-                if(idx==4){dialog.dismiss();pickPersonalImage(60);return;}
+                if(!sameScreenRequest(source,archive,token)){dialog.dismiss();toast("Переписка изменилась");return;}
+                if(idx==4){dialog.dismiss();pickPersonalImage(60,archive,java.util.Collections.emptyList());return;}
                 getPreferences(MODE_PRIVATE).edit().putInt("appearance_wallpaper",idx).remove(PersonalImages.wallpaperKey(activeKey)).apply();
                 wallpaperIndex=idx;dialog.dismiss();opacityDialog();
             }).setNeutralButton("Прозрачность",(d,w)->opacityDialog()).setPositiveButton("Готово",null).show();
@@ -510,12 +512,17 @@ public class MainActivity extends Activity {
                 bubbleRadius=radius.getProgress();showPage();
             }).show();
     }
-    private void pickPersonalImage(int request){
-        if(pendingImageChatKey.isEmpty())pendingImageChatKey=activeKey;
+    private void pickPersonalImage(int request,String archive,List<String> participants){
+        if(!pendingImageChatKey.isEmpty()){toast("Сначала заверши выбор изображения");return;}
+        if(!canOpenQuoteArchive(archive)||importing||restoringBackup){toast("Переписка недоступна");return;}
+        pendingImageChatKey=archive;pendingAvatarUsers=new ArrayList<>(participants);
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivityForResult(i,request);
+        try{startActivityForResult(i,request);}
+        catch(RuntimeException failure){
+            pendingImageChatKey="";pendingAvatarUsers.clear();toast("Не удалось открыть выбор изображения");
+        }
     }
     private String pendingImageChatKey="";
     private void avatarSelection(){
@@ -528,7 +535,7 @@ public class MainActivity extends Activity {
             if(keys.isEmpty()){toast("Сначала добавь переписку");return;}
             new FontDialog.Builder(this).setTitle("Аватар чата / группы")
                 .setItems(names.toArray(new String[0]),(dialog,index)->{
-                    pendingImageChatKey=keys.get(index);pickPersonalImage(62);
+                    pickPersonalImage(62,keys.get(index),java.util.Collections.emptyList());
                 }).show();
             return;
         }
@@ -541,13 +548,15 @@ public class MainActivity extends Activity {
                 String[] names=authors.toArray(new String[0]);boolean[] selected=new boolean[names.length];
                 new FontDialog.Builder(this).setTitle("Аватары участников")
                     .setMultiChoiceItems(names,selected,(d,i,enabled)->selected[i]=enabled)
-                    .setNegativeButton("Отмена",null).setNeutralButton("Аватар чата",(d,w)->pickPersonalImage(62))
+                    .setNegativeButton("Отмена",null).setNeutralButton("Аватар чата",(d,w)->{
+                        if(sameScreenRequest(source,archive,token))pickPersonalImage(62,archive,java.util.Collections.emptyList());
+                    })
                     .setPositiveButton("Выбрать фото",(d,w)->{
                         ArrayList<String> chosen=new ArrayList<>();
                         for(int i=0;i<selected.length;i++)if(selected[i])chosen.add(names[i]);
                         if(chosen.isEmpty()){toast("Выбери хотя бы одного участника");return;}
                         if(!sameScreenRequest(source,archive,token)){toast("Переписка изменилась");return;}
-                        pendingAvatarUsers=chosen;pendingImageChatKey=archive;pickPersonalImage(61);
+                        pickPersonalImage(61,archive,chosen);
                     }).show();
             });
         });
@@ -555,11 +564,11 @@ public class MainActivity extends Activity {
     private ArrayList<String> pendingAvatarUsers=new ArrayList<>();
     private void applyPersonalImage(Uri uri,int request){
         final ArrayList<String> chosen=new ArrayList<>(pendingAvatarUsers);
-        final String targetChat=pendingImageChatKey.isEmpty()?activeKey:pendingImageChatKey;
+        final String targetChat=pendingImageChatKey;
         // Consume picker state before posting work. A later selection must not
         // change the destination or be cleared by the earlier completion.
         pendingImageChatKey="";pendingAvatarUsers.clear();
-        if(!canOpenQuoteArchive(targetChat)){toast("Переписка больше недоступна");return;}
+        if(targetChat.isEmpty()||!canOpenQuoteArchive(targetChat)||importing||restoringBackup){toast("Назначение изображения недоступно. Выбери его заново.");return;}
         if(request==61&&chosen.isEmpty()){toast("Участники не выбраны");return;}
         worker.execute(()->{
             try{
@@ -1695,7 +1704,7 @@ public class MainActivity extends Activity {
             if(picture!=null){avatar.setText("");avatar.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(),PersonalImages.circular(picture,px(46))));}
             item.addView(avatar,p(46,46));
             avatar.setContentDescription("Установить аватар чата "+name);
-            avatar.setOnClickListener(v->{pendingImageChatKey=key;pickPersonalImage(62);});
+            avatar.setOnClickListener(v->pickPersonalImage(62,key,java.util.Collections.emptyList()));
             LinearLayout info=column();info.setPadding(px(11),0,0,0);item.addView(info,new LinearLayout.LayoutParams(0,-2,1));
             TextView nameLabel=text((isChatPinned(key)?"★  ":"")+name,15,FG);
             nameLabel.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
@@ -2155,7 +2164,7 @@ public class MainActivity extends Activity {
         new FontDialog.Builder(this).setTitle(name)
             .setItems(options,(dialog,choice)->{
                 if(choice==0)renameChat(key,name);
-                else if(choice==1){pendingImageChatKey=key;pickPersonalImage(62);}
+                else if(choice==1){pickPersonalImage(62,key,java.util.Collections.emptyList());}
                 else if(choice==2)toggleChatPin(key);
                 else if(choice==3){
                     boolean hidden=!isChatHidden(key);
@@ -5603,6 +5612,8 @@ public class MainActivity extends Activity {
     }
     /** Opt-in personal timeline. A user chooses every label and both message boundaries. */
     private void selectPeriodBoundary(MessageDb.Item message,boolean start){
+        final MessageDb origin=db;final String archive=activeKey;final int token=loadToken;
+        if(origin==null||home)return;
         LinearLayout content=column();content.setPadding(px(18),px(8),px(18),px(6));
         String description=start?"Это НАЧАЛО этапа. Зажми текст, выдели слово или поставь курсор. Если ничего не выделено, начало — первый символ сообщения.":
                 "Это КОНЕЦ этапа. Зажми текст, выдели слово или поставь курсор. Если ничего не выделено, конец — последний символ сообщения.";
@@ -5612,12 +5623,13 @@ public class MainActivity extends Activity {
         original.setBackground(glass(PANEL,12));content.addView(original,p(-1,-2));
         new FontDialog.Builder(this).setTitle(start?"◷ Начало периода":"◷ Конец периода")
             .setView(content).setNegativeButton("Отмена",null).setPositiveButton("Отметить",(dialog,which)->{
+                if(!sameScreenRequest(origin,archive,token)){toast("Переписка изменилась");return;}
                 String source=message.body==null?"":message.body;
                 int a=Selection.getSelectionStart(original.getText()),b=Selection.getSelectionEnd(original.getText());
                 int offset=start?(a>=0?Math.min(a,b):0):(b>=0?Math.max(a,b):source.length());
                 offset=Math.max(0,Math.min(source.length(),offset));
                 ConversationPeriods.Boundary selected=new ConversationPeriods.Boundary(message.id,offset);
-                if(start){pendingPeriodStart=selected;pendingPeriodArchive=activeKey;
+                if(start){pendingPeriodStart=selected;pendingPeriodArchive=archive;
                     toast("Начало отмечено. Найди последнее сообщение этапа и выбери «Конец периода».");
                 }else{
                     if(pendingPeriodStart==null||!activeKey.equals(pendingPeriodArchive)){
