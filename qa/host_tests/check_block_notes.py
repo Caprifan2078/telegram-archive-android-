@@ -38,6 +38,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class BlockNotesHostCheck {
  public static void main(String[] args)throws Exception {
    int passed=0;
+   if(args.length>0&&args[0].equals("sanitized")){
+     for(boolean[] layout:new boolean[][]{{false,false},{true,false},{true,true}}){
+       FullChatModelScan.Report r=new FullChatModelScan.Report();
+       int limit=layout[1]?400:layout[0]?280:720;
+       String raw="[#1] "+"а".repeat(limit+5)+" Сохранённый факт [#1] [#999]";
+       FullChatModelScan.Session s=new FullChatModelScan.Session(r,"Что произошло?",layout[0],true,layout[1],new AtomicBoolean(),p->raw,(a,b,c)->{});
+       s.add(1,"А","date","сообщение");s.finish();
+       if(r.unverified&&r.blockNotes.get(0).contains("Сохранённый факт")&&
+          r.blockNotes.get(0).contains("[неизвестный источник]")&&
+          !r.blockNotes.get(0).contains("[#999]")&&!r.notes.contains("Сохранённый факт")&&
+          !r.expandedNotes.contains("Сохранённый факт")&&!r.independentRefs.contains(999L))passed++;
+     }
+     System.out.println("Sanitized diagnostic retention: "+passed+"/3 layouts");
+     if(passed!=3)System.exit(1);
+     return;
+   }
    for(boolean[] layout:new boolean[][]{{false,false},{true,false},{true,true}}){
      FullChatModelScan.Report r=new FullChatModelScan.Report();
      FullChatModelScan.Session s=new FullChatModelScan.Session(r,"Что произошло?",layout[0],true,layout[1],new AtomicBoolean(),p->{
@@ -56,7 +72,7 @@ public class BlockNotesHostCheck {
 }"""
 }
 
-def run(base=False):
+def run(base=False, revision=BASE, mode=''):
     with tempfile.TemporaryDirectory() as work:
         work = pathlib.Path(work)
         files = []
@@ -69,12 +85,12 @@ def run(base=False):
             source = SRC / (name + ".java")
             f = work / (name + ".java")
             if base and name == "FullChatModelScan":
-                f.write_bytes(subprocess.check_output(["git", "show", BASE+":"+str(source.relative_to(ROOT))],cwd=ROOT))
+                f.write_bytes(subprocess.check_output(["git", "show", revision+":"+str(source.relative_to(ROOT))],cwd=ROOT))
             else:
                 f.write_bytes(source.read_bytes())
             files.append(str(f))
         subprocess.run(["javac","-encoding","UTF-8","-d",str(work),*files],check=True)
-        return subprocess.run(["java","-cp",str(work),PACKAGE+".BlockNotesHostCheck"],capture_output=True,text=True)
+        return subprocess.run(["java","-cp",str(work),PACKAGE+".BlockNotesHostCheck",mode],capture_output=True,text=True)
 
 if __name__ == "__main__":
     before=run(True)
@@ -83,3 +99,10 @@ if __name__ == "__main__":
     after=run()
     print("AFTER:",after.stdout,end="")
     assert after.returncode==0 and "3/3 layouts" in after.stdout, after.stderr+after.stdout
+
+    before_sanitized=run(True,"c5f10156b051b0affd810681fc109dec930d5c36","sanitized")
+    print("BEFORE:",before_sanitized.stdout,end="")
+    assert before_sanitized.returncode==1 and "0/3 layouts" in before_sanitized.stdout, before_sanitized.stderr+before_sanitized.stdout
+    after_sanitized=run(mode="sanitized")
+    print("AFTER:",after_sanitized.stdout,end="")
+    assert after_sanitized.returncode==0 and "3/3 layouts" in after_sanitized.stdout, after_sanitized.stderr+after_sanitized.stdout
