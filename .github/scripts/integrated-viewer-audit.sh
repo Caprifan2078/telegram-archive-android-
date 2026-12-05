@@ -7,7 +7,7 @@ if [[ -n "$shard" && "$suite" != integrated_release ]]; then
 fi
 case "$suite" in
   touch_controls) classes=(RoundRingContinuityTest VoiceSeekUiRegressionTest UiChromeOverlapRegressionTest ChatVisualConsistencyRegressionTest MediaFastScrollRegressionTest MediaInfiniteGalleryRegressionTest MediaGridResponsiveAndroidTest FloatingRoundLifecycleRegressionTest SearchLifecycleRegressionTest UiMenuTourRegressionTest) ;;
-  fresh_import_queue) classes=(FreshImportQueueRegressionTest QaStandaloneHtmlImportRegressionTest ArchivePasswordUiRegressionTest ArchivePasswordOnDemandRegressionTest LargeHtmlImportRegressionTest) ;;
+  fresh_import_queue) classes=(ImportCancellationRegressionTest FreshImportQueueRegressionTest QaStandaloneHtmlImportRegressionTest ArchivePasswordUiRegressionTest ArchivePasswordOnDemandRegressionTest LargeHtmlImportRegressionTest) ;;
   import) classes=(DrawerAesZipRegressionTest IndependentAesZipRegressionTest EncryptedTelegramImportRegressionTest ArchivePasswordOnDemandRegressionTest ArchivePasswordUiRegressionTest ArchiveReadOnlySafPipeRegressionTest SevenZTelegramImportRegressionTest RarCompatibilityRegressionTest ArchiveEndToEndRegressionTest) ;;
   menu_tour) classes=(UiMenuTourRegressionTest) ;;
   visual_audit) classes=(QaVisualAuditScreenshotsTest) ;;
