@@ -16,7 +16,7 @@ import tempfile
 import wave
 from pathlib import Path
 
-REVISION = "d9197eacfb0afff29d90a2d4e7d0d98a5dfb54bc"
+REVISION = "2ee9531804d719cb34f44072355f57f28c22b39e"
 SHARD = "data/test-00000-of-00002-e3baf0fee2116c5f.parquet"
 DATASET = "bond005/sova_rudevices"
 COUNT = 12
