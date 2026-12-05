@@ -1,12 +1,12 @@
-name: QA200 answer cue and native model recheck
+name: QA203 integrated native model recheck
 on:
   push:
-    branches: [qa/qa200-model-completion-cue-20261205]
+    branches: [qa/qa203-answer-echo-gate-20261205]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: qa200-native-${{ github.ref }}
+  group: qa203-native-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   host:
@@ -45,6 +45,11 @@ jobs:
           java -cp "$new" org.openarchive.telegram.AnalystPromptTailHostCheck
       - name: Require independent block retention regression
         run: python3 qa/host_tests/check_block_notes.py
+      - name: Require prompt echo and citation gate regression
+        run: |
+          src=app/src/main/java/org/openarchive/telegram
+          javac -encoding UTF-8 -d /tmp/echo-check "$src"/AnalystAnswerRecovery.java "$src"/AnalystPartEvidence.java "$src"/AnalystPromptTail.java qa/host_tests/AnalystAnswerEchoHostCheck.java
+          java -cp /tmp/echo-check org.openarchive.telegram.AnalystAnswerEchoHostCheck
   native_model:
     needs: host
     if: github.event.repository.private == false && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -72,12 +77,7 @@ jobs:
       - name: SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Assemble native inference build and test APK
-        run: |
-          for attempt in 1 2; do
-            if gradle --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true; then exit 0; fi
-            sleep 10
-          done
-          exit 1
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true -PqaLocalModel=true
       - name: KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -114,7 +114,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: war-and-peace-native-model-qa200-${{ matrix.model }}
+          name: war-and-peace-native-model-qa203-${{ matrix.model }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/
