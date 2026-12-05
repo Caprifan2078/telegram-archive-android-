@@ -50,6 +50,7 @@ class TelegramImporter {
             try(InputStream stream=resolver.openInputStream(folder.uriFor(entry.id))){
                 if(stream==null)throw new IllegalStateException("Файл недоступен");
                 String authorCandidate=lastAuthor;int written=0,medias=0;
+                long lastProgress=android.os.SystemClock.elapsedRealtime();
                 d.beginTransaction();
                 try(TelegramHtmlStream messages=new TelegramHtmlStream(stream);MessageDb.StageWriter writer=new MessageDb.StageWriter(d)){
                     Element msg;boolean found=false;
@@ -80,6 +81,13 @@ class TelegramImporter {
                             }
                             for(Media a:media){writer.attachment(messageId,a.path,a.kind);medias++;}
                             written++;
+                            if((written&127)==0){
+                                long now=android.os.SystemClock.elapsedRealtime();
+                                if(now-lastProgress>=750){
+                                    lastProgress=now;
+                                    progress.post("Читаю HTML "+(f+1)+" из "+parts.size()+": "+(saved+written)+" сообщений · "+(mediaCount+medias)+" вложений");
+                                }
+                            }
                         }
                     }
                     if(!found)throw new IllegalArgumentException("В HTML не найдено сообщений");
