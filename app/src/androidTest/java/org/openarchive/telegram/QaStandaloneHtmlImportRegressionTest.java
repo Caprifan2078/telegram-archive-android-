@@ -70,17 +70,27 @@ public final class QaStandaloneHtmlImportRegressionTest {
         try {
             instrumentation.runOnMainSync(()->{
                 try{
-                    invoke(activity,"importSingleHtml",new Class<?>[]{Uri.class,String.class},
-                        Uri.fromFile(original),name);
+                    set(activity,"home",true);set(activity,"screen","chat");invoke(activity,"showPage",new Class<?>[0]);
+                    activity.onActivityResult(57,android.app.Activity.RESULT_OK,new android.content.Intent().setData(Uri.fromFile(original)));
                 }catch(Exception e){throw new AssertionError(e);}
             });
+            androidx.test.uiautomator.UiDevice device=androidx.test.uiautomator.UiDevice.getInstance(instrumentation);
+            androidx.test.uiautomator.UiObject2 confirm=device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("Импортировать")),15000);
+            assertNotNull("HTML confirmation must remain available",confirm);confirm.click();
+            final boolean[] done={false};
+            long deadline=android.os.SystemClock.elapsedRealtime()+30000;
+            while(!done[0]&&android.os.SystemClock.elapsedRealtime()<deadline){
+                instrumentation.runOnMainSync(()->{try{done[0]=field(activity,"freshImport")==null&&((JSONArray)field(activity,"archives")).length()==before.length()+1;}catch(Exception e){throw new AssertionError(e);}});
+                if(!done[0])android.os.SystemClock.sleep(80);
+            }
+            assertTrue("Standalone HTML queue job must complete",done[0]);
             awaitWorker(activity);
             JSONArray latest=(JSONArray)field(activity,"archives");
             assertEquals("Single HTML created one registered chat",before.length()+1,latest.length());
             JSONObject added=latest.optJSONObject(latest.length()-1);
             assertNotNull(added);
             freshKey=added.optString("key");
-            assertEquals(name,added.optString("name"));
+            assertEquals(original.getName(),added.optString("name"));
             assertTrue(added.optString("tree").startsWith("local:"));
             assertEquals(freshKey,field(activity,"activeKey"));
             assertEquals(false,field(activity,"home"));
