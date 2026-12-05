@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa226-${{ github.ref }}
+  group: qa226-native-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   native:
