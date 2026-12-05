@@ -57,7 +57,7 @@ final class AnalystPartEvidence {
         sent.addAll(allowed);
         boolean invalid=invalidSyntax(answer)||hasSanitizedMarker(answer)||!allowed.containsAll(actual);
         unknown|=invalid;
-        boolean ok=hasProse(answer)&&!actual.isEmpty()&&!invalid;
+        boolean ok=!invalid&&AnalystAnswerRecovery.usable(answer,prompt);
         if(ok)cited.addAll(actual);
         incomplete|=!ok;
         return ok;

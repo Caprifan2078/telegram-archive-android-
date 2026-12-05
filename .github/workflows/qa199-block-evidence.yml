@@ -1,11 +1,11 @@
-name: QA201 large archive streaming and block retention
+name: QA203 integrated large archive streaming
 on:
   push:
-    branches: [qa/qa201-stream-large-body-20261205]
+    branches: [qa/qa203-answer-echo-gate-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa201-${{ github.ref }}
+  group: qa203-stream-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   host:
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa201-stream-scan-results
+          name: qa203-stream-scan-results
           retention-days: 7
           path: |
             app/build/test-results/

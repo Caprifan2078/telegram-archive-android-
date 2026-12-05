@@ -43,6 +43,22 @@ public class DualAnalystContextTest {
         assertFalse(d.citesBoth("[#1] [#16]",prompt));
         assertFalse(DeepChatContext.sentSource(prompt,16));
     }
+    @Test public void numericEvidenceFromBothArchivesDoesNotDisplaceEitherSide(){
+        List<DeepChatContext.Source> left=new ArrayList<>(),right=new ArrayList<>();
+        for(int i=1;i<=8;i++){
+            left.add(new DeepChatContext.Source(i,"Имя","",i==7?"Встреча в 2025 году была в мае.":"Обычная запись"));
+            right.add(new DeepChatContext.Source(i,"Имя","",i==8?"Встреча в 2025 году была в июне.":"Обычная запись"));
+        }
+        DualAnalystContext d=DualAnalystContext.combine("a",new DeepChatContext(left,8,"","test"),
+            "b",new DeepChatContext(right,8,"","test"));
+        String prompt=d.context.compactPrompt("Сравни встречи в 2025 году",true);
+        assertTrue(prompt,DeepChatContext.sentSource(prompt,13));
+        assertTrue(prompt,DeepChatContext.sentSource(prompt,16));
+        assertEquals(2,d.links.values().stream().filter(x->x.side.equals("А")&&DeepChatContext.sentSource(prompt,x.promptId)).count());
+        assertEquals(2,d.links.values().stream().filter(x->x.side.equals("Б")&&DeepChatContext.sentSource(prompt,x.promptId)).count());
+        assertTrue(prompt.length()<=1000);
+        assertTrue(d.citesBoth("А: май [#13]; Б: июнь [#16]",prompt));
+    }
     @Test public void comparativeFollowupPreservesClarificationAndRejectsMixedInvalidReferences(){
         DualAnalystContext d=DualAnalystContext.combine("first",sample("A",16),"second",sample("B",16));
         String last="Кто первым предложил встречу?";
