@@ -127,6 +127,19 @@ public final class MessageAnnotationAuditTest {
                 click(By.desc("Убрать из избранного"));await(()->!check.isFavorite(id));
                 scenario.onActivity(a->invoke(a,"messageActions",new Class<?>[]{MessageDb.Item.class},m));
                 click(By.desc("Открепить"));await(()->!check.isPinned(id));
+                MessageDb.Item second=new MessageDb.Item();second.id=end;second.body="Последнее сообщение";second.author="QA author";second.date="2026-01-02 10:00:00";
+                scenario.onActivity(a->invoke(a,"messageActions",new Class<?>[]{MessageDb.Item.class},second));
+                click(By.desc("Скрыть сообщение в переписке"));
+                click(By.text(java.util.regex.Pattern.compile("Скрыть",java.util.regex.Pattern.CASE_INSENSITIVE|java.util.regex.Pattern.UNICODE_CASE)));
+                await(()->check.isMessageCollapsed(end));
+                assertNotNull(device.wait(Until.findObject(By.desc("Скрытое сообщение. Показать сообщение")),10000));
+                assertTrue(device.wait(Until.gone(By.text(second.body)),10000));
+                assertEquals(2,check.totalMessages());assertTrue(check.hasMessage(end));
+                scenario.recreate();
+                assertNotNull(device.wait(Until.findObject(By.desc("Скрытое сообщение. Показать сообщение")),15000));
+                click(By.desc("Скрытое сообщение. Показать сообщение"));
+                await(()->!check.isMessageCollapsed(end));
+                assertNotNull(device.wait(Until.findObject(By.text(second.body)),15000));
             }
         }finally{
             for(SavedStore.Note n:saved.recent(200))if(key.equals(n.originArchive)||note.equals(n.body))saved.delete(n.id);
