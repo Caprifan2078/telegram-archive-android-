@@ -3860,9 +3860,11 @@ public class MainActivity extends Activity {
             boolean extracted=false;
             try{
                 if(freshImportDestroyed)throw new IOException("Импорт отменён");
+                long started=android.os.SystemClock.elapsedRealtime();
                 java.io.File root="html".equals(extension)?extractSingleHtml(source,key):
                     ArchiveFileImport.extract(this,source,extension,key,password,p->freshProgress(job,p));
                 extracted=true;
+                long extractedAt=android.os.SystemClock.elapsedRealtime();
                 freshProgress(job,"Архив распакован. Читаю сообщения Telegram…");
                 if(freshImportDestroyed)throw new IOException("Импорт отменён");
                 MessageDb fresh=new MessageDb(this,key);
@@ -3871,6 +3873,7 @@ public class MainActivity extends Activity {
                         new DocumentFolder(getContentResolver(),root),fresh,p->freshProgress(job,p));
                     if(fresh.totalMessages()==0)throw new IOException("В архиве не найдены сообщения Telegram.");
                 }finally{fresh.close();}
+                android.util.Log.i("ImportPerf","format="+extension+" extract_ms="+(extractedAt-started)+" index_ms="+(android.os.SystemClock.elapsedRealtime()-extractedAt));
                 if(freshImportDestroyed){discardUnpublishedImport(key);return;}
                 runOnUiThread(()->{
                     if(freshImportDestroyed||isFinishing()||isDestroyed()||freshImport!=job){
