@@ -16,15 +16,7 @@ final class AnalystRankFocus {
             boolean prefix=base.matches("[а-яё]+")&&base.length()>=4;
             String tail=prefix?"*":"";
             Set<String> variants=new LinkedHashSet<>();
-            variants.add("body:"+base+tail);
-            int expanded=0;
-            for(int i=0;i<base.length()&&expanded<2;i++){
-                char ch=base.charAt(i);
-                if(ch=='е'||ch=='ё'){
-                    variants.add("body:"+base.substring(0,i)+(ch=='е'?'ё':'е')+base.substring(i+1)+tail);
-                    expanded++;
-                }
-            }
+            for(String spelling:AnalystRanker.spellings(base))variants.add("body:"+spelling+tail);
             // Sort spelling variants to avoid counting the same root twice.
             List<String> sorted=new ArrayList<>(variants);
             java.util.Collections.sort(sorted);
