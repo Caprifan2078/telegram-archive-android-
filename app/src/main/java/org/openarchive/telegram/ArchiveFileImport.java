@@ -14,7 +14,7 @@ import java.util.zip.*;
  * Never trusts entry paths and never writes outside its own dedicated directory.
  */
 final class ArchiveFileImport {
-    interface Progress { void update(String message); }
+    interface Progress { void update(String message); default void checkpoint(){} }
     /** Signals an actual password barrier, never a generic broken archive. */
     static final class PasswordRequired extends IOException {
         PasswordRequired(String message){super(message);}
@@ -25,6 +25,7 @@ final class ArchiveFileImport {
         ExportNotFound(String message){super(message);}
     }
     static boolean isPasswordFailure(Throwable error){
+        if(error instanceof java.util.concurrent.CancellationException)return false;
         if(error instanceof ExportNotFound)return false;
         for(Throwable e=error;e!=null;e=e.getCause()){
             if(e instanceof PasswordRequired)return true;
@@ -78,15 +79,18 @@ final class ArchiveFileImport {
         final int priorCount;
         final File storage;
         long nextSpaceCheck=0, remainingSpace=0, lastProgress=0;
+        Runnable checkpoint=()->{};
         Budget(long priorTotal,int priorCount,File storage){this.priorTotal=priorTotal;this.priorCount=priorCount;this.storage=storage;}
         int sevenZDeclared=-1,sevenZHtml=-1,sevenZHtmlCandidates=-1;
         String sevenZReadMode="";
         long sevenZSourceBytes=-1;
         void next(String name) throws IOException{
+            checkpoint.run();
             if(++count>MAX_FILES-priorCount)throw new IOException("Слишком много файлов в архиве");
             if(name.length()>1500)throw new IOException("Очень длинное имя файла в архиве");
         }
         void add(long count,long fileBytes) throws IOException{
+            checkpoint.run();
             if(count<0||fileBytes>MAX_ENTRY||total>MAX_TOTAL-priorTotal-count)
                 throw new IOException("Лимит безопасной распаковки превышен");
             if(total>=nextSpaceCheck||count>remainingSpace){
@@ -114,10 +118,12 @@ final class ArchiveFileImport {
             long priorBytes=0;
             int priorEntries=0;
             for(int depth=0;depth<=MAX_NESTED_LEVELS;depth++){
-                Budget budget=new Budget(priorBytes,priorEntries,stage);
+                progress.checkpoint();
+                Budget budget=new Budget(priorBytes,priorEntries,stage);budget.checkpoint=progress::checkpoint;
                 try{
                     decodeLayer(ctx,source,format,stage,password,budget,progress);
                 }catch(Exception failure){
+                    ImportCancellation.rethrowIfCancelled(failure);progress.checkpoint();
                     if(depth>0&&password!=null&&password.length>0&&
                         (isPasswordFailure(failure)||("7z".equals(format)&&
                          String.valueOf(failure.getMessage()).toLowerCase(Locale.ROOT).matches("(?s).*(crc|checksum).*"))))
@@ -157,6 +163,7 @@ final class ArchiveFileImport {
             throw new ExportNotFound("Не найден экспорт Telegram");
         }catch(Exception|OutOfMemoryError fail){
             deleteTree(root);
+            ImportCancellation.rethrowIfCancelled(fail);progress.checkpoint();
             if((password==null||password.length==0)&&isPasswordFailure(fail))
                 throw new PasswordRequired("Архив защищён паролем. Введи пароль от архива.",fail);
             throw fail;
@@ -200,6 +207,7 @@ final class ArchiveFileImport {
                 try{
                     extractZipWithPassword(ctx,uri,root,password,budget,progress);
                 }catch(Exception primary){
+                    ImportCancellation.rethrowIfCancelled(primary);progress.checkpoint();
                     if(!unsupportedZipCodec(primary))throw primary;
                     progress.update("Использую дополнительный распаковщик ZIP…");
                     deleteTree(root);
@@ -227,8 +235,15 @@ final class ArchiveFileImport {
         if(!target.getCanonicalPath().startsWith(rootPath))throw new IOException("Опасный путь в архиве");
         return target;
     }
+    private static void copyProgress(Budget budget,Progress progress,long bytes){
+        progress.checkpoint();long now=android.os.SystemClock.elapsedRealtime();
+        if(budget.lastProgress==0||now-budget.lastProgress>=750){
+            budget.lastProgress=now;progress.update("Читаю исходный архив: "+(bytes/1048576)+" МБ");
+        }
+    }
     private static void emit(Budget budget,Progress progress){
         long now=android.os.SystemClock.elapsedRealtime();
+        progress.checkpoint();
         if(budget.lastProgress==0||now-budget.lastProgress>=750){
             budget.lastProgress=now;
             progress.update("Распаковываю: "+budget.count+" записей · "+(budget.total/1048576)+" МБ");
@@ -254,7 +269,7 @@ final class ArchiveFileImport {
                             written+=n;
                             if(written>MAX_ENTRY)throw new IOException("Слишком большой файл в ZIP");
                             budget.add(n,written);
-                            out.write(bytes,0,n);
+                            out.write(bytes,0,n);emit(budget,progress);
                         }
                     }
                     zip.closeEntry();emit(budget,progress);
@@ -326,7 +341,7 @@ final class ArchiveFileImport {
                 if(source==null)throw new IOException("Не удалось открыть исходный ZIP");
                 byte[] buf=new byte[128*1024];int n;
                 while((n=source.read(buf))!=-1){
-                    copied+=n;if(copied>limit)throw new IOException("Недостаточно свободного места для дополнительного распаковщика ZIP");
+                    copied+=n;copyProgress(budget,progress,copied);if(copied>limit)throw new IOException("Недостаточно свободного места для дополнительного распаковщика ZIP");
                     out.write(buf,0,n);
                 }
             }
@@ -432,7 +447,7 @@ final class ArchiveFileImport {
                 if(source==null)throw new IOException("Повторно открыть ZIP не удалось");
                 byte[] buffer=new byte[128*1024];int n;
                 while((n=source.read(buffer))!=-1){
-                    copied+=n;
+                    copied+=n;copyProgress(budget,progress,copied);
                     if(copied>copyLimit)
                         throw new IOException("Недостаточно свободного места для временного открытия большого ZIP. Освободи место на телефоне и повтори. Исходный файл не изменён.");
                     destination.write(buffer,0,n);
@@ -510,7 +525,7 @@ final class ArchiveFileImport {
                     if(input==null)throw new IOException("Не удалось повторно открыть 7z");
                     byte[] block=new byte[128*1024];int count;
                     while((count=input.read(block))!=-1){
-                        copied+=count;
+                        copied+=count;copyProgress(budget,progress,copied);
                         if(copied>copyLimit)throw new IOException("Недостаточно свободного места для совместимого открытия 7z. Исходный архив не изменён.");
                         output.write(block,0,count);
                     }
@@ -521,6 +536,7 @@ final class ArchiveFileImport {
                 }
             }finally{temporary.delete();}
         }catch(Exception failure){
+            ImportCancellation.rethrowIfCancelled(failure);progress.checkpoint();
             if((password==null||password.length==0)&&isPasswordFailure(failure))
                 throw new PasswordRequired("7z защищён паролем. Введи пароль от архива.",failure);
             throw failure;
@@ -593,7 +609,7 @@ final class ArchiveFileImport {
                 byte[] buffer=new byte[128*1024];int n;
                 long archiveBytes=0;
                 while((n=source.read(buffer))!=-1){
-                    archiveBytes+=n;
+                    archiveBytes+=n;copyProgress(budget,progress,archiveBytes);
                     if(archiveBytes>copyLimit)
                         throw new IOException("Недостаточно свободного места для временного открытия RAR. Освободи место на телефоне; исходный архив не изменён.");
                     out.write(buffer,0,n);
@@ -621,10 +637,10 @@ final class ArchiveFileImport {
                         OutputStream bounded=new FilterOutputStream(rawOutput){
                             long size;
                             @Override public void write(int one) throws IOException{
-                                size++;budget.add(1,size);out.write(one);
+                                size++;budget.add(1,size);out.write(one);emit(budget,progress);
                             }
                             @Override public void write(byte[] data,int off,int len) throws IOException{
-                                size+=len;budget.add(len,size);out.write(data,off,len);
+                                size+=len;budget.add(len,size);out.write(data,off,len);emit(budget,progress);
                             }
                         };
                         rar.extractFile(entry,bounded);bounded.flush();
