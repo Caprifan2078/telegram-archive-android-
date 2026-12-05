@@ -107,6 +107,8 @@ final class ChatQuestionAnalyst {
                     result=new Accumulator(query);
                     scan(database,result,cancelled,"SELECT id,author,NULL,NULL FROM messages ORDER BY id");
                 }
+            }else if(lengthQuestion(query.kind)){
+                scanLengths(database,result,cancelled);
             }else{
                 // Calendar-only queries never need the potentially large message body.
                 boolean calendar=query.kind==Kind.ACTIVE_DAYS||query.kind==Kind.BUSIEST_DAY||query.kind==Kind.LONGEST_GAP||
@@ -116,6 +118,32 @@ final class ChatQuestionAnalyst {
             }
         }
         return cancelled.get()?null:result.finish();
+    }
+    static boolean lengthQuestion(Kind kind){
+        return kind==Kind.TEXT_COUNT||kind==Kind.LONGEST_TEXT||kind==Kind.AVG_LENGTH;
+    }
+    static void scanLengths(android.database.sqlite.SQLiteDatabase db,Accumulator result,java.util.concurrent.atomic.AtomicBoolean cancelled){
+        String sql="SELECT id,author,date_text,CASE WHEN length(CAST(body AS BLOB))<=65536 AND instr(body,char(0))=0 THEN body ELSE NULL END,COALESCE(length(CAST(body AS BLOB)),0) FROM messages ORDER BY id";
+        try(android.database.Cursor rows=db.rawQuery(sql,null)){
+            while(!cancelled.get()&&rows.moveToNext()){
+                long id=rows.getLong(0),size=rows.getLong(4);
+                String author=rows.getString(1),date=rows.getString(2);
+                if(size==0||!rows.isNull(3)){result.add(id,author,date,rows.getString(3));continue;}
+                ScanBodyStream.Metrics metrics=new ScanBodyStream.Metrics();
+                try{
+                    FullChatModelScan.streamBody(db,id,size,part->{
+                        if(cancelled.get())throw new java.io.InterruptedIOException("Cancelled");
+                        metrics.accept(part);
+                    });
+                }catch(Exception failure){
+                    if(cancelled.get())return;
+                    throw new IllegalStateException("Cannot read archive text metrics",failure);
+                }
+                if(cancelled.get())return;
+                result.total++;
+                result.addLength(id,author,date,metrics.preview(),metrics.nonBlank,metrics.codePoints);
+            }
+        }
     }
     private static void scan(android.database.sqlite.SQLiteDatabase db,Accumulator result,java.util.concurrent.atomic.AtomicBoolean cancelled,String sql){
         try(android.database.Cursor rows=db.rawQuery(sql,null)){
@@ -183,13 +211,8 @@ final class ChatQuestionAnalyst {
                 }
                 phraseMatcher.reset("");return;
             }
-            if(query.kind==Kind.TEXT_COUNT||query.kind==Kind.LONGEST_TEXT||query.kind==Kind.AVG_LENGTH){
-                if(body!=null&&!body.trim().isEmpty()){
-                    matched++;int chars=body.codePointCount(0,body.length());textChars+=chars;
-                    if(query.kind==Kind.LONGEST_TEXT&&chars>longestChars){
-                        longestChars=chars;longest=new Evidence(id,author,date,body,ChatTrends.parse(date),"");
-                    }
-                }
+            if(lengthQuestion(query.kind)){
+                addLength(id,author,date,body,body!=null&&!body.trim().isEmpty(),body==null?0:body.codePointCount(0,body.length()));
                 return;
             }
             if(query.kind==Kind.PEAK_HOUR||query.kind==Kind.WEEKEND){
@@ -266,6 +289,13 @@ final class ChatQuestionAnalyst {
                 }else if(order==0&&id!=current.id){
                     if(earliest)firstTie=true;else lastTie=true;
                 }
+            }
+        }
+        void addLength(long id,String author,String date,String preview,boolean nonBlank,long chars){
+            if(!nonBlank)return;
+            matched++;textChars+=chars;
+            if(query.kind==Kind.LONGEST_TEXT&&chars>longestChars){
+                longestChars=chars;longest=new Evidence(id,author,date,preview,ChatTrends.parse(date),"");
             }
         }
         Answer finish(){
