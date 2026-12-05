@@ -255,6 +255,8 @@ public class MainActivity extends Activity {
     private String roundPlaybackArchive="";
     private RoundPlaybackWatchdog roundWatchdog;
     private boolean roundFrameSeen;
+    private TextureView roundTransferSource;
+    private SurfaceTexture retainedRoundSurface;
     // Remember the original message tile when a playing round video floats away.
     // It must be restored when the user scrolls back, not left as a grey placeholder.
     private FrameLayout autoFloatSourceHolder;
@@ -8183,6 +8185,7 @@ public class MainActivity extends Activity {
             try{player.release();}catch(Exception ignored){}
             player=null;
         }
+        releaseRetainedRoundSurface();
         if(activeTexture!=null){
             TextureView previous=activeTexture;
             activeTexture=null;
@@ -8243,6 +8246,17 @@ public class MainActivity extends Activity {
     }
     /** Switch output surfaces on the same prepared MediaPlayer; do not seek,
      * restart the decoder, or modify its pause/speed intent. */
+    private boolean retainRetiringRoundSurface(TextureView view,SurfaceTexture surface){
+        if(view!=roundTransferSource)return false;
+        roundTransferSource=null;
+        if(retainedRoundSurface!=null&&retainedRoundSurface!=surface)retainedRoundSurface.release();
+        retainedRoundSurface=surface;
+        return true;
+    }
+    private void releaseRetainedRoundSurface(){
+        roundTransferSource=null;
+        if(retainedRoundSurface!=null){retainedRoundSurface.release();retainedRoundSurface=null;}
+    }
     private boolean transferPreparedRound(FrameLayout target){
         if(!roundDecoderPrepared||player==null||activeTexture==null||target==null||
             !(target.getTag() instanceof RoundControls)||!target.isAttachedToWindow())return false;
@@ -8250,6 +8264,9 @@ public class MainActivity extends Activity {
         final TextureView previous=activeTexture;
         final RoundControls old=activeRound,next=(RoundControls)target.getTag();
         if(old==next)return true;
+        // Hold the retiring surface until the replacement output is installed.
+        // Destroying it first can interrupt video decoding on some Android codecs.
+        if(previous.isAvailable())roundTransferSource=previous;
         if(old!=null){
             old.preview.setVisibility(View.VISIBLE);old.overlay.setVisibility(View.VISIBLE);
             if(old.seek!=null){old.seek.setEnabled(false);old.seek.setVisibility(View.GONE);}
@@ -8268,6 +8285,7 @@ public class MainActivity extends Activity {
                 try{
                     Surface output=new Surface(surface);
                     try{decoder.setSurface(output);}finally{output.release();}
+                    releaseRetainedRoundSurface();
                     updateRoundTransform(texture,decoder,w,h);
                     next.preview.bringToFront();next.overlay.bringToFront();if(next.seek!=null)next.seek.bringToFront();
                 }catch(RuntimeException failure){
@@ -8279,6 +8297,7 @@ public class MainActivity extends Activity {
                 if(current())updateRoundTransform(texture,decoder,w,h);
             }
             @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface){
+                if(retainRetiringRoundSurface(texture,surface))return false;
                 if(current()){
                     activeTexture=null;
                     handler.post(()->{
@@ -8417,6 +8436,7 @@ public class MainActivity extends Activity {
                     if(generation==playbackGeneration&&player!=null&&roundDecoderPrepared&&activeTexture==texture)updateRoundTransform(texture,player,w,h);
                 }
                 @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface){
+                    if(retainRetiringRoundSurface(texture,surface))return false;
                     if(activeTexture==texture){
                         // Do not remove a TextureView from its parent from inside
                         // its own destruction callback (can crash during back navigation).
@@ -9436,7 +9456,7 @@ public class MainActivity extends Activity {
                         }return true;
                     case MotionEvent.ACTION_UP:
                         if(!dragged){
-                            if(android.os.SystemClock.uptimeMillis()-downAt>=550)mediaActions(a);
+                            if(android.os.SystemClock.uptimeMillis()-downAt>=550&&activeKey.equals(roundPlaybackArchive))mediaActions(a);
                             else v.performClick();
                         }return true;
                     case MotionEvent.ACTION_CANCEL:return true;
