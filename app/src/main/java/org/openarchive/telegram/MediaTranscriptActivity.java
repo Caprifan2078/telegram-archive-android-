@@ -52,13 +52,7 @@ public final class MediaTranscriptActivity extends Activity {
         android.content.SharedPreferences prefs=getSharedPreferences("speech_settings",MODE_PRIVATE);
         String preferred=prefs.getString("model",null);
         language=SpeechLanguagePolicy.normalize(prefs.getString("language","ru"));
-        ActivityManager manager=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
-        ActivityManager.MemoryInfo memory=new ActivityManager.MemoryInfo();
-        if(manager!=null)manager.getMemoryInfo(memory);
-        File modelRoot=getNoBackupFilesDir();
-        spec=SpeechModelFiles.initialSelection(preferred,language,SpeechModelFiles.present(modelRoot,SpeechModelFiles.GIGA),
-            SpeechModelFiles.present(modelRoot,SpeechModelFiles.BASE),SpeechModelFiles.present(modelRoot,SpeechModelFiles.TINY),
-            manager!=null&&!memory.lowMemory&&memory.availMem>=1100L*1024*1024);
+        spec=SpeechModelFiles.initialSelection(this,preferred,language);
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(14),dp(12),dp(14),dp(20));body.setBackgroundColor(palette.background);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(body);setContentView(scroll);
