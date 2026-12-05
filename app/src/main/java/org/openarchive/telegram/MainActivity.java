@@ -147,6 +147,7 @@ public class MainActivity extends Activity {
     private volatile boolean freshImportDestroyed;
     private String freshImportProgress="";
     private boolean freshBatchAutoOpen;
+    private boolean deferredAppearanceRefresh;
     private static final class FreshImport {
         final Uri source;final int startToken;final boolean fromHome;
         String label="",extension="";
@@ -429,12 +430,21 @@ public class MainActivity extends Activity {
     private String lastAnimatedScreen="",lastAnimatedArchive="";
 
     private int bubbleInset(){return densityIndex==0?4:densityIndex==2?10:6;}
+    private void requestAppearanceRefresh(){
+        if(isFinishing()||isDestroyed())return;
+        if(freshImport!=null){
+            deferredAppearanceRefresh=true;
+            toast("Оформление применится после завершения очереди импорта");
+            return;
+        }
+        recreate();
+    }
     private void appearanceDialog(){
         String[] themes={"Океан · тёмно-синяя","Графит · строгая тёмная","Жемчуг · светлая"};
         new FontDialog.Builder(this).setTitle("Тема оформления")
             .setSingleChoiceItems(themes,themeIndex,(dialog,index)->{
                 getPreferences(MODE_PRIVATE).edit().putInt("appearance_theme",index).apply();
-                dialog.dismiss();loadAppearance();recreate();
+                dialog.dismiss();requestAppearanceRefresh();
             })
             .setPositiveButton("Готово",null).show();
     }
@@ -539,7 +549,7 @@ public class MainActivity extends Activity {
         new FontDialog.Builder(this).setTitle("Плотность переписки")
             .setSingleChoiceItems(options,densityIndex,(dialog,index)->{
                 getPreferences(MODE_PRIVATE).edit().putInt("appearance_density",index).apply();
-                dialog.dismiss();recreate();
+                dialog.dismiss();requestAppearanceRefresh();
             }).setNeutralButton("Скорость и плавность",(dialog,index)->performanceDialog())
             .setPositiveButton("Готово",null).show();
     }
@@ -1245,7 +1255,7 @@ public class MainActivity extends Activity {
             .setView(sample).setNegativeButton("Другой шрифт",(d,w)->showFontStudio())
             .setPositiveButton("Применить",(d,w)->{
                 FontManager.select(this,key);
-                recreate();
+                requestAppearanceRefresh();
             }).show();
     }
     private void pickFontFile(){
@@ -1266,7 +1276,7 @@ public class MainActivity extends Activity {
                 if(failure!=null)new FontDialog.Builder(this).setTitle("Шрифт не установлен")
                     .setMessage(failure+". Предыдущий шрифт сохранён.")
                     .setPositiveButton("Понятно",null).show();
-                else{toast("Шрифт установлен · Telegram Archive");recreate();}
+                else{toast("Шрифт установлен · Telegram Archive");requestAppearanceRefresh();}
             });
         });
     }
@@ -3705,6 +3715,7 @@ public class MainActivity extends Activity {
             return;
         }
         if(request!=PICK_FOLDER||result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(freshImport!=null){toast("Сначала заверши очередь новых архивов");return;}
         Uri uri=data.getData();
         try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
         catch(Exception e){status.setText("Нет доступа к папке: "+e.getMessage());return;}
@@ -3818,7 +3829,10 @@ public class MainActivity extends Activity {
     private void finishFreshImport(FreshImport job){
         if(freshImport!=job)return;
         freshImport=null;freshImportProgress="";
-        if(!freshImportDestroyed&&!isFinishing())startNextFreshImport();
+        if(!freshImportDestroyed&&!isFinishing()){
+            startNextFreshImport();
+            if(freshImport==null&&deferredAppearanceRefresh){deferredAppearanceRefresh=false;requestAppearanceRefresh();}
+        }
     }
     private java.io.File extractSingleHtml(Uri source,String key,FreshImport job)throws IOException{
         java.io.File root=new java.io.File(new java.io.File(getFilesDir(),"telegram_imports"),key);
@@ -8823,7 +8837,7 @@ public class MainActivity extends Activity {
         }catch(Exception e){status.setText("Ошибка чтения: "+e.getMessage());}
     }
     private void runDryRestore(Uri uri,char[] pass){
-        if(importing||restoringBackup){if(pass!=null)java.util.Arrays.fill(pass,(char)0);return;}
+        if(importing||restoringBackup||freshImport!=null){if(pass!=null)java.util.Arrays.fill(pass,(char)0);toast("Сначала заверши импорт архивов");return;}
         restoringBackup=true;status.setText("Проверяю временные базы, чаты не изменяются…");
         worker.execute(()->{
             try{
@@ -8854,7 +8868,7 @@ public class MainActivity extends Activity {
         }catch(Exception problem){status.setText("Невозможно открыть копию: "+problem.getMessage());}
     }
     private void runBackupVerify(Uri uri,char[] password){
-        if(importing||restoringBackup){if(password!=null)java.util.Arrays.fill(password,(char)0);return;}restoringBackup=true;
+        if(importing||restoringBackup||freshImport!=null){if(password!=null)java.util.Arrays.fill(password,(char)0);toast("Сначала заверши импорт архивов");return;}restoringBackup=true;
         status.setText("Проверяю резервную копию, чаты не изменяются…");
         worker.execute(()->{
             try{
