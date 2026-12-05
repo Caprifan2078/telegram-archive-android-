@@ -1,21 +1,94 @@
-name: QA216 phone test handoff
+name: QA217 comprehensive function audit and single Full APK
 on:
   push:
-    branches: [qa/qa216-phone-test-handoff-20261205]
+    branches: [qa/qa217-full-function-audit-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa216-${{ github.ref }}
+  group: qa217-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  phone:
+  host:
     if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Stress real media geometry implementation
+        run: |
+          javac -encoding UTF-8 -d /tmp/visual-check app/src/main/java/org/openarchive/telegram/ChatControlSizing.java qa/host_tests/VisualMediaSizingHostCheck.java qa/host_tests/ChatControlSizingHostCheck.java
+          java -cp /tmp/visual-check org.openarchive.telegram.VisualMediaSizingHostCheck
+          java -cp /tmp/visual-check org.openarchive.telegram.ChatControlSizingHostCheck
+  audit:
+    needs: host
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        variant: [lite, full]
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Independent encrypted fixtures
+        run: |
+          bash .github/scripts/generate-zip-codec-probe.sh
+          bash .github/scripts/generate-external-7zip.sh
+      - name: Build app and instrumentation
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true
+      - name: JVM suite
+        if: matrix.shard == 0
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Integrated Android audit
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          AUDIT_SHARD: ${{ matrix.shard }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 4096M
+          disk-size: 8192M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: bash .github/scripts/integrated-viewer-audit.sh integrated_release
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa217-audit-shard-${{ matrix.shard }}
+          path: |
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            app/build/ui-audit/
+          retention-days: 14
+  phone:
+    needs: audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,42 +104,32 @@ jobs:
       - name: SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Verify native speech dependency
-        if: matrix.variant == 'full'
         run: bash .github/scripts/fetch-speech-runtime.sh
-      - name: Build phone candidate
-        env:
-          VARIANT: ${{ matrix.variant }}
-        run: |
-          set -euo pipefail
-          args=(--no-daemon --max-workers=2 assembleProtectedArchiveQa -PqaArm64Only=true -PqaRoundManualCandidate=true -PqaVersionCode=215 -PqaVersionName=0.52)
-          if [[ "$VARIANT" == full ]]; then args+=(-PqaLocalModel=true -PqaLocalSpeech=true); fi
-          bash .github/scripts/gradle-ci-retry.sh "${args[@]}"
-      - name: Validate APK and create handoff manifest
-        env:
-          VARIANT: ${{ matrix.variant }}
+      - name: Build one full phone candidate
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa -PqaArm64Only=true -PqaRoundManualCandidate=true -PqaLocalModel=true -PqaLocalSpeech=true -PqaVersionCode=217 -PqaVersionName=0.52
+      - name: Validate APK manifest, signature and native libraries
         run: |
           set -euo pipefail
           mkdir -p handoff
           mapfile -t apks < <(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk')
           [[ "${#apks[@]}" == 1 ]]
-          apk="handoff/Telegram-Archive-Viewer-QA215-$VARIANT-arm64.apk"
+          apk="handoff/Telegram-Archive-Viewer-QA217-Full-arm64.apk"
           cp "${apks[0]}" "$apk"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs "$apk" > handoff/signature.txt
           "$tools/aapt" dump badging "$apk" > handoff/badging.txt
-          grep -F "package: name='org.openarchive.telegram.qa.round${VARIANT}20261205' versionCode='215'" handoff/badging.txt
-          grep -F "versionName='0.52-qa215-$VARIANT'" handoff/badging.txt
-          if [[ "$VARIANT" == full ]]; then
-            grep -F "native-code: 'arm64-v8a'" handoff/badging.txt
-          fi
-          (
-            cd handoff
-            sha256sum ./*.apk > SHA256SUMS.txt
-          )
-          printf 'Source commit: %s\nApplication ID: org.openarchive.telegram.qa.round%s20261205\nVariant: %s\nDebug-signed; side-by-side installation, not an update to existing data.\nEmulator regression run: 47477494875 (check separately).\n' "$GITHUB_SHA" "$VARIANT" "$VARIANT" > handoff/BUILD.txt
+          grep -F "package: name='org.openarchive.telegram.qa.roundaudit20261205' versionCode='217'" handoff/badging.txt
+          grep -F "versionName='0.52-qa217-full'" handoff/badging.txt
+          grep -F "native-code: 'arm64-v8a'" handoff/badging.txt
+          unzip -Z1 "$apk" > handoff/apk-entries.txt
+          for lib in liblitertlm_jni.so libonnxruntime.so libsherpa-onnx-jni.so; do
+            grep -Fx "lib/arm64-v8a/$lib" handoff/apk-entries.txt
+          done
+          (cd handoff && sha256sum ./*.apk > SHA256SUMS.txt)
+          printf 'Source commit: %s\nOne full APK; model runtimes included, external model weights not embedded.\nDebug-signed separate package, not an update to old APK.\n' "$GITHUB_SHA" > handoff/BUILD.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Telegram-Archive-Viewer-QA215-${{ matrix.variant }}-arm64
+          name: Telegram-Archive-Viewer-QA217-Full-arm64
           path: handoff/
           retention-days: 14
           if-no-files-found: error
