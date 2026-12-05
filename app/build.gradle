@@ -224,13 +224,14 @@ android {
     buildTypes {
         protectedArchiveQa {
             initWith compactQa
-            // QA215 handoff variants use new package IDs so no installed archives
-            // are replaced by an ephemeral CI signing certificate.
+            // One complete QA217 phone artifact, isolated from the earlier
+            // ephemeral QA215 signing certificate and installed archive data.
             if (project.findProperty('qaRoundManualCandidate') == 'true') {
-                if (project.findProperty('qaArm64Only') != 'true')
-                    throw new GradleException('Round manual candidate requires ARM64')
-                applicationIdSuffix (project.findProperty('qaLocalSpeech') == 'true' ? '.roundfull20261205' : '.roundlite20261205')
-                versionNameSuffix (project.findProperty('qaLocalSpeech') == 'true' ? '-qa215-full' : '-qa215-lite')
+                if (project.findProperty('qaArm64Only') != 'true' ||
+                    project.findProperty('qaLocalModel') != 'true' || project.findProperty('qaLocalSpeech') != 'true')
+                    throw new GradleException('Manual candidate requires ARM64, local model and local speech')
+                applicationIdSuffix '.roundaudit20261205'
+                versionNameSuffix '-qa217-full'
             }
             else if (project.findProperty('qaPhoneCandidate') == 'true') {
                 if (project.findProperty('qaArm64Only') != 'true' || project.findProperty('qaLocalSpeech') != 'true')
