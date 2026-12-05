@@ -1,11 +1,11 @@
-name: QA204 integrated media regression
+name: QA206 document and media action contracts
 on:
   push:
-    branches: [qa/qa204-media-integration-20261205]
+    branches: [qa/qa206-media-contract-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa204-${{ github.ref }}
+  group: qa206-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   viewer:
@@ -25,11 +25,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - name: Compare original and corrected document MIME policy
+        run: |
+          set -euo pipefail
+          src=app/src/main/java/org/openarchive/telegram
+          old="$RUNNER_TEMP/qa206-old"
+          new="$RUNNER_TEMP/qa206-new"
+          mkdir -p "$old" "$new"
+          git show d564154f7a41d0c31d5effab62401a420f5c135e:"$src/MediaSavePolicy.java" > "$old/MediaSavePolicy.java"
+          testfile=qa/host_tests/MediaSaveDocumentHostCheck.java
+          javac -encoding UTF-8 -d "$old" "$old/MediaSavePolicy.java" "$src/MediaCitation.java" "$testfile"
+          set +e
+          java -cp "$old" org.openarchive.telegram.MediaSaveDocumentHostCheck
+          rc=$?
+          set -e
+          test "$rc" = 1
+          javac -encoding UTF-8 -d "$new" "$src/MediaSavePolicy.java" "$src/MediaCitation.java" "$testfile"
+          java -cp "$new" org.openarchive.telegram.MediaSaveDocumentHostCheck
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -71,7 +89,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: qa204-media-tested-emulator-apk
+          name: qa206-media-tested-emulator-apk
           retention-days: 7
           path: |
             app/build/outputs/apk/protectedArchiveQa/app-protectedArchiveQa.apk
@@ -80,7 +98,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa204-${{ matrix.suite }}
+          name: qa206-${{ matrix.suite }}
           retention-days: 7
           path: |
             app/build/test-results/
