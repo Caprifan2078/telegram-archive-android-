@@ -43,6 +43,24 @@ final class TranscriptStore extends SQLiteOpenHelper {
             return c.moveToFirst()?new Entry(c.getString(0),c.getString(1),c.getString(2),c.getInt(3)!=0):null;
         }
     }
+    /** Automatic recognition may replace a manual correction only with explicit
+     * approval of that exact snapshot. The transaction closes the read/write race. */
+    boolean putAutomatic(String key,Entry entry,Entry approved){
+        if(!valid(key)||entry==null||entry.corrected)throw new IllegalArgumentException("Invalid automatic transcript");
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            Entry existing=get(key);
+            if(existing!=null&&existing.corrected&&!sameCorrection(existing,approved))return false;
+            put(key,entry);
+            db.setTransactionSuccessful();
+            return true;
+        }finally{db.endTransaction();}
+    }
+    private static boolean sameCorrection(Entry a,Entry b){
+        return b!=null&&b.corrected&&java.util.Objects.equals(a.text,b.text)
+            &&java.util.Objects.equals(a.model,b.model)&&java.util.Objects.equals(a.language,b.language);
+    }
     void put(String key,Entry entry){
         if(!valid(key)||entry==null||entry.text==null||entry.text.trim().isEmpty()||entry.text.length()>TranscriptSummary.MAX_CHARS)
             throw new IllegalArgumentException("Invalid transcript");
