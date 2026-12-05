@@ -2477,6 +2477,85 @@ public class MainActivity extends Activity {
             });}
         });
     }
+    /** Load rows before the current window without recreating the visible bubbles. */
+    private void prependMessages(){
+        if(loadingMore||home||importing||!"chat".equals(screen)||chatOffset<=0||db==null||
+                !activeKey.equals(renderedReadingArchive))return;
+        int n=ChatWindowPolicy.prependCount(chatOffset,PAGE);
+        final int offset=chatOffset-n,token=loadToken;
+        final MessageDb source=db;final String archive=activeKey;
+        loadingMore=true;
+        worker.execute(()->{
+            try{
+                if(token!=loadToken)return;
+                List<MessageDb.Item> earlier=source.page(offset,n,"",false,"",false,false);
+                Map<Long,List<MessageDb.Attachment>> files=source.attachmentsForMessages(earlier);
+                Map<Long,MessageDb.ReplyInfo> replies=source.replyPreviews(earlier);
+                runOnUiThread(()->{
+                    if(!sameScreenRequest(source,archive,token)||home||!"chat".equals(screen))return;
+                    if(earlier.size()!=n){loadingMore=false;return;}
+                    final int oldY=scroll.getScrollY();
+                    View visible=null;
+                    for(int i=0;i<list.getChildCount();i++){
+                        View v=list.getChildAt(i);
+                        if(v.getTag() instanceof Long&&v.getBottom()>oldY){visible=v;break;}
+                    }
+                    if(visible==null){loadingMore=false;return;}
+                    final View anchor=visible;final int top=anchor.getTop()-oldY;
+                    if(list.getChildCount()>0&&"earlier-page".equals(list.getChildAt(0).getTag()))list.removeViewAt(0);
+                    // Bound the opposite end only when those rows are below the viewport.
+                    int trim=ChatWindowPolicy.trim(effectivePerformanceMode(),autoLoaded+n,PAGE),removed=0;
+                    while(trim>removed&&list.getChildCount()>0){
+                        View last=list.getChildAt(list.getChildCount()-1);
+                        if(last==anchor||last.getTop()<oldY+scroll.getHeight())break;
+                        if(last.getTag() instanceof Long){renderedMessageViews.remove((Long)last.getTag());removed++;}
+                        list.removeView(last);
+                    }
+                    if(removed>0){
+                        autoLoaded-=removed;
+                        // Remove a dangling trailing date separator, if any.
+                        while(list.getChildCount()>0&&!(list.getChildAt(list.getChildCount()-1).getTag() instanceof Long))
+                            list.removeViewAt(list.getChildCount()-1);
+                        lastLoadedMessageId=(Long)list.getChildAt(list.getChildCount()-1).getTag();
+                        lastRenderedDay="";
+                        for(int i=list.getChildCount()-1;i>=0;i--){
+                            Object tag=list.getChildAt(i).getTag();
+                            if(tag instanceof String&&((String)tag).startsWith("chat-date:")){
+                                lastRenderedDay=((String)tag).substring(10);break;
+                            }
+                        }
+                    }
+                    int oldChildren=list.getChildCount();
+                    String oldDay=lastRenderedDay;lastRenderedDay="";
+                    renderMessages(earlier,files,replies,false,true);
+                    int added=list.getChildCount()-oldChildren;
+                    for(int i=0;i<added;i++){
+                        View child=list.getChildAt(oldChildren+i);
+                        android.view.ViewGroup.LayoutParams lp=child.getLayoutParams();
+                        list.removeViewAt(oldChildren+i);list.addView(child,i,lp);
+                    }
+                    // Suppress a duplicate date marker across the join.
+                    if(added<list.getChildCount()&&("chat-date:"+lastRenderedDay).equals(list.getChildAt(added).getTag()))
+                        list.removeViewAt(added);
+                    lastRenderedDay=oldDay;
+                    chatOffset=offset;autoLoaded+=n;
+                    pageLabel.setText((chatOffset+1)+"–"+Math.min(total,chatOffset+autoLoaded)+" / "+total);
+                    verticalTimeline.setPosition(chatOffset,total);
+                    list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
+                        @Override public boolean onPreDraw(){
+                            if(list.getViewTreeObserver().isAlive())list.getViewTreeObserver().removeOnPreDrawListener(this);
+                            if(sameScreenRequest(source,archive,token)&&!home&&"chat".equals(screen)){
+                                if(anchor.getParent()==list)scroll.scrollTo(0,Math.max(0,anchor.getTop()-top));
+                                loadingMore=false;scheduleReadingSave();
+                            }
+                            return true;
+                        }
+                    });
+                    list.requestLayout();
+                });
+            }catch(Exception error){runOnUiThread(()->{if(token==loadToken){loadingMore=false;toast("Не удалось подгрузить предыдущие сообщения");}});}
+        });
+    }
     /** Opt-in bounded chat window: evict old Views only; SQLite remains untouched. */
     private void pruneChatWindow(){
         int mode=effectivePerformanceMode();
@@ -2501,8 +2580,8 @@ public class MainActivity extends Activity {
         TextView previous=text("↑ Загрузить предыдущие сообщения",13,ACCENT);
         previous.setGravity(Gravity.CENTER);previous.setPadding(px(8),px(13),px(8),px(13));
         previous.setBackground(shape(PANEL,12));
-        previous.setOnClickListener(v->{chatOffset=Math.max(0,chatOffset-PAGE);autoLoaded=PAGE;
-            lastLoadedMessageId=-1;showPage();});
+        previous.setTag("earlier-page");
+        previous.setOnClickListener(v->prependMessages());
         list.addView(previous,0,p(-1,-2));
         list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
             @Override public boolean onPreDraw(){
@@ -2990,8 +3069,28 @@ public class MainActivity extends Activity {
         filterBar=column();toolArea.addView(filterBar,p(-1,-2));
         searchArea=column();toolArea.addView(searchArea,p(-1,-2));
         status=text("",11,SUB);status.setPadding(px(8),px(3),px(8),px(4));status.setMaxLines(3);base.addView(status,p(-1,-2));
-        scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);
-        scroll.setOnScrollChangeListener((View.OnScrollChangeListener)(v,x,y,ox,oy)->{if(!home&&(screen.equals("chat")||screen.equals("search"))&&!loadingMore&&ChatWindowPolicy.shouldAppend(getOffset(),screen.equals("chat")?autoLoaded:searchLoaded,total,y,scroll.getHeight(),list.getHeight(),y-oy)){appendMessages();}if(!home&&"chat".equals(screen)){scheduleFloatingCheck();scheduleReadingSave();}});
+        scroll=new ScrollView(this){
+            private float gestureStartY;private boolean startedAtTop;
+            @Override public boolean dispatchTouchEvent(MotionEvent event){
+                int action=event.getActionMasked();
+                if(action==MotionEvent.ACTION_DOWN){
+                    gestureStartY=event.getY();startedAtTop=getScrollY()<=px(24);
+                }
+                boolean handled=super.dispatchTouchEvent(event);
+                if(action==MotionEvent.ACTION_UP&&startedAtTop&&event.getY()-gestureStartY>px(40)&&getScrollY()<=px(24))
+                    prependMessages();
+                if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)startedAtTop=false;
+                return handled;
+            }
+        };
+        scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOnScrollChangeListener((View.OnScrollChangeListener)(v,x,y,ox,oy)->{
+            if(!home&&!loadingMore){
+                if("chat".equals(screen)&&ChatWindowPolicy.shouldPrepend(chatOffset,y,scroll.getHeight(),y-oy))prependMessages();
+                else if(("chat".equals(screen)||"search".equals(screen))&&ChatWindowPolicy.shouldAppend(getOffset(),"chat".equals(screen)?autoLoaded:searchLoaded,total,y,scroll.getHeight(),list.getHeight(),y-oy))appendMessages();
+            }
+            if(!home&&"chat".equals(screen)){scheduleFloatingCheck();scheduleReadingSave();}
+        });
         scrollHost=new FrameLayout(this);
         base.addView(scrollHost,new LinearLayout.LayoutParams(-1,0,1));
         scrollHost.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
@@ -4961,7 +5060,7 @@ public class MainActivity extends Activity {
         }catch(Exception ignored){} // Unrecognized export dates remain visible verbatim.
         TextView d=text(label,11,SUB);d.setGravity(Gravity.CENTER);
         d.setPadding(px(12),px(7),px(12),px(7));d.setBackground(ViewerUi.surface(this,PANEL,14,themeIndex==2,false));
-        LinearLayout r=row();r.setGravity(Gravity.CENTER);LinearLayout.LayoutParams rp=p(-1,38);rp.topMargin=px(10);list.addView(r,rp);r.addView(d);
+        LinearLayout r=row();r.setTag("chat-date:"+date);r.setGravity(Gravity.CENTER);LinearLayout.LayoutParams rp=p(-1,38);rp.topMargin=px(10);list.addView(r,rp);r.addView(d);
     }
     private CharSequence highlighted(String body,String find,int background){
         if(body==null)return "";if(find==null||find.trim().isEmpty())return body;
