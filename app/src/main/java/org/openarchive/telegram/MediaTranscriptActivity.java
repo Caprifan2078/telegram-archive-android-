@@ -50,9 +50,15 @@ public final class MediaTranscriptActivity extends Activity {
             if((source==null&&!TranscriptStore.valid(transcriptKey))||message<=0||attachment<=0||!getDatabasePath(DeepChatContext.dbName(archive)).isFile()){finish();return;}
         }catch(IllegalArgumentException invalid){finish();return;}
         android.content.SharedPreferences prefs=getSharedPreferences("speech_settings",MODE_PRIVATE);
-        String preferred=prefs.getString("model","base");
-        spec="gigaam".equals(preferred)?SpeechModelFiles.GIGA:"tiny".equals(preferred)?SpeechModelFiles.TINY:SpeechModelFiles.BASE;
+        String preferred=prefs.getString("model",null);
         language="auto".equals(prefs.getString("language","ru"))?"auto":"ru";
+        ActivityManager manager=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
+        ActivityManager.MemoryInfo memory=new ActivityManager.MemoryInfo();
+        if(manager!=null)manager.getMemoryInfo(memory);
+        File modelRoot=getNoBackupFilesDir();
+        spec=SpeechModelFiles.initialSelection(preferred,language,SpeechModelFiles.present(modelRoot,SpeechModelFiles.GIGA),
+            SpeechModelFiles.present(modelRoot,SpeechModelFiles.BASE),SpeechModelFiles.present(modelRoot,SpeechModelFiles.TINY),
+            manager!=null&&!memory.lowMemory&&memory.availMem>=1100L*1024*1024);
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(14),dp(12),dp(14),dp(20));body.setBackgroundColor(palette.background);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(body);setContentView(scroll);
@@ -74,9 +80,9 @@ public final class MediaTranscriptActivity extends Activity {
         settingsToggle.setOnClickListener(v->{settingsOpen=!settingsOpen;refresh();});
         modelButton=button("");settingsPanel.addView(modelButton);
         languageButton=button(language.equals("ru")?"Язык: русский":"Язык: автоматически");settingsPanel.addView(languageButton);
-        settingsPanel.addView(text("Модели скачиваются отдельно. Слова на границах аудиоблоков могут теряться.",13));
+        settingsPanel.addView(text("GigaAM — лучший результат на небольшом тесте русской речи; для других языков выбери Whisper. Модели скачиваются отдельно. Слова на границах аудиоблоков могут теряться.",13));
         modelButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Модель распознавания")
-            .setSingleChoiceItems(new String[]{"Whisper Tiny · ~104 МБ","Whisper Base · ~161 МБ","GigaAM v3 · русский · ~170 МБ · эксперимент"},spec==SpeechModelFiles.TINY?0:spec==SpeechModelFiles.BASE?1:2,(d,n)->{
+            .setSingleChoiceItems(new String[]{"Whisper Tiny · ~104 МБ","Whisper Base · ~161 МБ","GigaAM v3 · русский · ~170 МБ · рекомендуем для RU"},spec==SpeechModelFiles.TINY?0:spec==SpeechModelFiles.BASE?1:2,(d,n)->{
                 spec=n==0?SpeechModelFiles.TINY:n==1?SpeechModelFiles.BASE:SpeechModelFiles.GIGA;
                 prefs.edit().putString("model",spec.key).apply();d.dismiss();refresh();
             }).setNegativeButton("Отмена",null).show());
@@ -149,7 +155,7 @@ public final class MediaTranscriptActivity extends Activity {
         modelButton.setText(spec.label+(SpeechModelFiles.present(getNoBackupFilesDir(),spec)?" · установлен":" · не скачан"));
         modelButton.setEnabled(!busy);languageButton.setEnabled(!busy&&spec!=SpeechModelFiles.GIGA);
         languageButton.setText(spec==SpeechModelFiles.GIGA?"Язык: русский (GigaAM)":language.equals("ru")?"Язык: русский":"Язык: автоматически");
-        settingsToggle.setText("Настройки · "+spec.key+" · "+("ru".equals(language)?"RU":"авто")+(settingsOpen?"  ▾":"  ›"));
+        settingsToggle.setText("Настройки · "+spec.key+" · "+(spec==SpeechModelFiles.GIGA||"ru".equals(language)?"RU":"авто")+(settingsOpen?"  ▾":"  ›"));
         settingsPanel.setVisibility(settingsOpen?android.view.View.VISIBLE:android.view.View.GONE);
         download.setEnabled(!busy&&available);recognize.setEnabled(!busy&&available&&source!=null);
         recognize.setText(transcript.isEmpty()?"Распознать звук":"Распознать заново");
