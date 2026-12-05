@@ -44,7 +44,7 @@ public class RoundRingContinuityTest {
                 View panel=(View)field(a,"floatingPanel");
                 View tile=(View)field(a,"inlineHolder");
                 RoundSeekRing seek=tile==null?null:ring(tile);
-                ready.set(Boolean.TRUE.equals(field(a,"roundDecoderPrepared"))&&p!=null&&p.isPlaying()&&strip.isShown()&&(panel!=null)==floating&&seek!=null&&seek.isShown());
+                ready.set(Boolean.TRUE.equals(field(a,"roundDecoderPrepared"))&&Boolean.TRUE.equals(field(a,"roundFrameSeen"))&&p!=null&&p.isPlaying()&&strip.isShown()&&(panel!=null)==floating&&seek!=null&&seek.isShown());
             }catch(IllegalStateException preparing){}catch(Exception e){throw new AssertionError(e);}});
             if(!ready.get())SystemClock.sleep(150);
         }
