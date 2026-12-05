@@ -1,7 +1,7 @@
 name: QA191 Russian retrieval and full novel host replay
 on:
   push:
-    branches: [qa/qa191-russian-stress-retrieval-20261204, qa/multi-yo-search-20261205]
+    branches: [qa/qa191-russian-stress-retrieval-20261204, qa/multi-yo-search-20261205, qa/qa195-stressed-excerpts-20261205]
 permissions:
   contents: read
 concurrency:
@@ -20,6 +20,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Verify compact excerpt regression
+        run: |
+          javac -encoding UTF-8 -d /tmp/excerpt-check app/src/main/java/org/openarchive/telegram/AnalystRanker.java app/src/main/java/org/openarchive/telegram/AnalystCompactExcerpt.java qa/host_tests/AnalystCompactExcerptHostCheck.java
+          java -cp /tmp/excerpt-check org.openarchive.telegram.AnalystCompactExcerptHostCheck
       - name: Fetch pinned public-domain novel
         run: python3 qa/host_tests/prepare_war_and_peace.py app/src/androidTest/assets/war-and-peace
       - name: Run real Java ranker on SQLite and full corpus
