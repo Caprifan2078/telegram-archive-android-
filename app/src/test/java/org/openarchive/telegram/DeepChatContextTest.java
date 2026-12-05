@@ -53,6 +53,12 @@ public class DeepChatContextTest {
         }
         assertTrue(prompt.contains("единственный источник авторства"));
     }
+    @Test public void stressedDirectEvidenceOutranksGenericTopic(){
+        Map<Long,DeepChatContext.Source> rows=new LinkedHashMap<>();
+        rows.put(1L,new DeepChatContext.Source(1,"А","","Обычная запись"));
+        rows.put(2L,new DeepChatContext.Source(2,"Б","","Пье́р встретил Карата́ева"));
+        assertEquals(Arrays.asList(2L,1L),DeepChatContext.rankDirect(rows,Arrays.asList("Пьер","Каратаева"),Arrays.asList("запись")));
+    }
     @Test public void directQueryMatchesOutrankGenericTopicCues(){
         Map<Long,DeepChatContext.Source> candidates=new LinkedHashMap<>();
         candidates.put(1L,new DeepChatContext.Source(1,"А","","Прости, я был неправ"));
