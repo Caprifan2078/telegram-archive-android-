@@ -514,16 +514,35 @@ final class DeepChatContext {
         out.append("Укажи [#число] для каждого вывода. Выборка неполная.\nИсточники:\n");
         List<Source> ranked=compactSources();
         AnalystCompactExcerpt excerpts=new AnalystCompactExcerpt(question);
-        List<String> bodies=new ArrayList<>();
-        for(Source source:ranked)bodies.add(source.body);
-        int preferred=excerpts.numericPriority(bodies,140);
-        if(preferred>0)ranked.add(0,ranked.remove(preferred));
+        if(comparison){
+            // DualAnalystContext interleaves A/B and owns these author prefixes.
+            // Promote within each side's slots; never displace the other archive.
+            promoteNumeric(ranked,excerpts,"А: ");
+            promoteNumeric(ranked,excerpts,"Б: ");
+        }else{
+            List<String> bodies=new ArrayList<>();
+            for(Source source:ranked)bodies.add(source.body);
+            int preferred=excerpts.numericPriority(bodies,140);
+            if(preferred>0)ranked.add(0,ranked.remove(preferred));
+        }
         int count=Math.min(4,ranked.size());
         for(int i=0;i<count;i++){
             Source row=ranked.get(i);
             out.append("[#").append(row.id).append("] ").append(data(row.author,32)).append(" | ").append(data(excerpts.select(row.body,140),140)).append("\n");
         }
         return out.append("Вопрос: ").append(data(AnalystFollowup.compactQuestion(question),180)).append("\nИтог:").toString();
+    }
+    private static void promoteNumeric(List<Source> ranked,AnalystCompactExcerpt excerpts,String side){
+        List<Integer> positions=new ArrayList<>();
+        List<String> bodies=new ArrayList<>();
+        for(int i=0;i<ranked.size();i++){
+            Source source=ranked.get(i);
+            if(source.author!=null&&source.author.startsWith(side)){
+                positions.add(i);bodies.add(source.body);
+            }
+        }
+        int preferred=excerpts.numericPriority(bodies,140);
+        if(preferred>0)Collections.swap(ranked,positions.get(0),positions.get(preferred));
     }
     static boolean sentSource(String prompt,long id){return prompt.contains("\n[#"+id+"] ");}
     static List<Long> unknownCitations(String answer,String prompt){
