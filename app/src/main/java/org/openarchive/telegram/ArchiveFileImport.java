@@ -639,7 +639,7 @@ final class ArchiveFileImport {
                         OutputStream bounded=new FilterOutputStream(rawOutput){
                             long size;
                             @Override public void write(int one) throws IOException{
-                                size++;budget.add(1,size);out.write(one);emit(budget,progress);
+                                size++;budget.add(1,size);out.write(one);if((size&65535)==0)emit(budget,progress);
                             }
                             @Override public void write(byte[] data,int off,int len) throws IOException{
                                 size+=len;budget.add(len,size);out.write(data,off,len);emit(budget,progress);
