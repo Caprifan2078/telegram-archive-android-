@@ -7,6 +7,30 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.Assert.*;
 public class DeepChatContextIntegrationTest {
+    @Test public void missingFtsTopicCueDoesNotMaskSpecificFact(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="no_fts_cues_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(c,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            for(int i=0;i<20;i++)db.stage(sql,"А","2026-02-01 10:00","Встреча",null,"");
+            long fact=db.stage(sql,"Б","2026-02-02 12:45","В библиотеке на Лесной, кабинет 42",null,"");
+            for(int i=0;i<20;i++)db.stage(sql,"А","2026-02-03 10:00","Встреча",null,"");
+            db.publishStaged(sql);
+            sql.execSQL("DROP TABLE messages_fts");
+            DeepChatContext found=DeepChatContext.read(c.getDatabasePath(DeepChatContext.dbName(key)),"Где встреча в библиотеке?",new AtomicBoolean());
+            assertTrue(found.method,found.method.contains("буквальный"));
+            assertFalse(found.method,found.method.contains("BM25"));
+            assertTrue("Specific evidence must not be masked by generic topic cues",
+                found.sources.stream().anyMatch(x->x.id==fact&&x.body.contains("кабинет 42")));
+            assertTrue(DeepChatContext.sentSource(found.compactPrompt("Где встреча в библиотеке?",false),fact));
+            assertTrue(found.sources.size()<=DeepChatContext.MAX_SOURCES);
+            assertEquals(41,found.total);
+            try(android.database.Cursor cursor=sql.rawQuery("SELECT count(*) FROM messages",null)){
+                assertTrue(cursor.moveToFirst());assertEquals(41,cursor.getInt(0));
+            }
+        }finally{db.close();c.deleteDatabase(DeepChatContext.dbName(key));}
+    }
     @Test public void missingFtsIndexUsesReadOnlyLiteralEvidence(){
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="no_fts_"+UUID.randomUUID().toString().replace("-","");
