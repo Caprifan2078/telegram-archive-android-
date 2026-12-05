@@ -188,6 +188,7 @@ public class MainActivity extends Activity {
     private FrameLayout root, floatingPanel, scrollHost;
     private boolean homeRoundDocked;
     private VerticalTimeline verticalTimeline;
+    private TextView chatFastLabel;
     private final int[] participantColors={0xff315c79,0xff665184,0xff326c65,0xff75513f,0xff5d607f,0xff724d68,0xff52683a,0xff426884};
     private LinearLayout base,list,filterBar,bottomNav,searchArea,toolArea,savedComposer;
     private LinearLayout importProgressPanel;private TextView importProgressText;
@@ -2626,11 +2627,15 @@ public class MainActivity extends Activity {
         if(visibleId<=0){visibleId=lastRenderedId;visibleTop=lastRenderedTop;}
         if(visibleId<=0)return;
         lastVisibleMessage=visibleId;lastVisibleTop=visibleTop;
-        int child=0;
+        int rowIndex=0;
         for(int i=0;i<list.getChildCount();i++){
-            if(list.getChildAt(i).getBottom()>y){child=i;break;}
+            View row=list.getChildAt(i);
+            if(!(row.getTag() instanceof Long))continue;
+            if(((Long)row.getTag())==visibleId)break;
+            rowIndex++;
         }
-        int approx=chatOffset+Math.min(Math.max(0,autoLoaded-1),Math.max(0,child/2));
+        int approx=chatOffset+Math.min(Math.max(0,autoLoaded-1),rowIndex);
+        if(verticalTimeline!=null)verticalTimeline.setPosition(approx,total);
         SharedPreferences.Editor editor=getPreferences(MODE_PRIVATE).edit();
         editor.putInt("read_offset_"+activeKey,approx);
         editor.putLong("read_id_"+activeKey,visibleId);
@@ -3115,7 +3120,7 @@ public class MainActivity extends Activity {
         mediaRecycler.setVisibility(View.GONE);
         mediaRecycler.setClipToPadding(false);
         // Reserve an actual touch-safe gutter for the right fast scrubber.
-        mediaRecycler.setPadding(px(2),px(6),px(37),px(16));
+        mediaRecycler.setPadding(px(2),px(6),px(ChatControlSizing.GUTTER),px(16));
         mediaRecycler.setItemAnimator(null);
         mediaAdapter=new MediaGalleryAdapter();
         mediaRecycler.setAdapter(mediaAdapter);
@@ -3130,7 +3135,7 @@ public class MainActivity extends Activity {
         mediaFastScroller=new MediaFastScroller(this);
         mediaFastScroller.setVisibility(View.GONE);
         mediaFastScroller.setOnSeek(this::jumpToMediaFraction);
-        scrollHost.addView(mediaFastScroller,new FrameLayout.LayoutParams(px(39),-1,Gravity.END));
+        scrollHost.addView(mediaFastScroller,new FrameLayout.LayoutParams(px(ChatControlSizing.RAIL),-1,Gravity.END));
         // A tooltip beside the track shows absolute position, not merely
         // the 30 thumbnails currently loaded from SQLite.
         mediaFastLabel=text("",12,FG);
@@ -3140,7 +3145,7 @@ public class MainActivity extends Activity {
         mediaFastLabel.setVisibility(View.GONE);
         FrameLayout.LayoutParams labelLp=new FrameLayout.LayoutParams(-2,-2,
             Gravity.END|Gravity.CENTER_VERTICAL);
-        labelLp.rightMargin=px(43);
+        labelLp.rightMargin=px(ChatControlSizing.GUTTER);
         scrollHost.addView(mediaFastLabel,labelLp);
         mediaFastScroller.setOnDrag((position,dragging)->{
             if(mediaFastLabel==null)return;
@@ -3148,7 +3153,15 @@ public class MainActivity extends Activity {
             mediaFastLabel.setVisibility(dragging?View.VISIBLE:View.GONE);
         });
         verticalTimeline=new VerticalTimeline();
-        scrollHost.addView(verticalTimeline,new FrameLayout.LayoutParams(px(20),-1,Gravity.END));
+        scrollHost.addView(verticalTimeline,new FrameLayout.LayoutParams(px(ChatControlSizing.RAIL),-1,Gravity.END));
+        chatFastLabel=text("",13,FG);chatFastLabel.setGravity(Gravity.CENTER);
+        chatFastLabel.setPadding(px(12),px(8),px(12),px(8));
+        chatFastLabel.setBackground(outlined(PANEL,12,true));
+        chatFastLabel.setVisibility(View.GONE);
+        chatFastLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams chatFastLabelParams=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.CENTER_VERTICAL);
+        chatFastLabelParams.rightMargin=px(ChatControlSizing.GUTTER);
+        scrollHost.addView(chatFastLabel,chatFastLabelParams);
         list=column();list.setPadding(px(3),px(6),px(3),px(14));scroll.addView(list);
         LinearLayout bottom=row();bottom.setGravity(Gravity.CENTER_VERTICAL);
         bottomPager=bottom;base.addView(bottom,p(-1,52));
@@ -3953,6 +3966,7 @@ public class MainActivity extends Activity {
     private void setOffset(int x){switch(screen){case "media":mediaOffset=x;break;case "search":searchOffset=x;break;case "favorites":favOffset=x;break;default:chatOffset=x;}}
     private void showPage(){
         lastAppliedJumpId=-1;
+        if(chatFastLabel!=null)chatFastLabel.setVisibility(View.GONE);
         // Every destination (cinema, chronology and combined timelines included)
         // must reset the notes' fixed bottom editor BEFORE early routing returns.
         // Otherwise switching from Saved can leave two bottom control rows stacked.
@@ -4064,6 +4078,8 @@ public class MainActivity extends Activity {
                     if("search".equals(tab))searchLoaded=messages.size();
                     renderedReadingArchive="chat".equals(tab)?archive:"";
                     renderedMessageViews.clear();
+                    // Reserve the rail gutter before measuring any bubble/media.
+                    if("chat".equals(tab))list.setPadding(px(3),px(6),px(count>120?ChatControlSizing.GUTTER:3),px(14));
                     if("chat".equals(tab)){
                         android.graphics.drawable.Drawable custom=PersonalImages.wallpaper(this,getPreferences(MODE_PRIVATE),activeKey,BG);
                         list.setBackground(custom!=null?custom:new ChatWallpaper(wallpaperIndex,wallpaperOpacity/100f,themeIndex==2));
@@ -4150,7 +4166,7 @@ public class MainActivity extends Activity {
                     verticalTimeline.setVisibility(hasScrubber?View.VISIBLE:View.GONE);
                     // The scrubber is an overlay at the right edge. Reserve a real
                     // message gutter or timestamps and bubble actions fall underneath it.
-                    list.setPadding(px(3),px(6),hasScrubber?px(27):px(3),px(14));
+                    list.setPadding(px(3),px(6),hasScrubber?px(ChatControlSizing.GUTTER):px(3),px(14));
                     if("chat".equals(tab))verticalTimeline.setPosition(pos,count);
                     pageLabel.setText(count==0?"Нет данных":(pos+1)+"–"+(pos+shown)+" / "+count);
                     backPage.setEnabled(pos>0);nextPage.setEnabled(pos+shown<count);
@@ -7034,8 +7050,11 @@ public class MainActivity extends Activity {
     private String mediaLabel(String k){switch(k){case "round":return "Видеосообщение";case "voice":return "Голосовое";case "video":return "Видео";case "audio":return "Аудио / музыка";case "image":return "Фото";case "gif":return "GIF";case "sticker":return "Стикер";default:return "Файл";}}
     private View mediaTile(MessageDb.Attachment a,boolean gallery){
         if(a.kind.equals("round")){
-            int dpWidth=Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
-            return circle(a,gallery?124:Math.min(224,Math.max(164,dpWidth-118)),!gallery);
+            int hostWidth=list!=null&&list.getWidth()>0?list.getWidth():getResources().getDisplayMetrics().widthPixels-px(20);
+            float density=getResources().getDisplayMetrics().density;
+            int gutter=list==null?ChatControlSizing.GUTTER:Math.round(list.getPaddingRight()/density);
+            int size=ChatControlSizing.inlineRound(Math.round(hostWidth/density),gutter,bubbleInset());
+            return circle(a,gallery?124:size,!gallery);
         }
         if(a.kind.equals("voice")||a.kind.equals("audio"))return voice(a,gallery);
         if(a.kind.equals("image")||a.kind.equals("gif")||a.kind.equals("sticker")||a.kind.equals("video")){
@@ -7163,14 +7182,23 @@ public class MainActivity extends Activity {
     }
     private View voice(MessageDb.Attachment a,boolean gallery){
         LinearLayout outer=column();outer.setBackground(shape(CHIP,14));outer.setPadding(px(8),px(5),px(8),px(5));
-        LinearLayout inner=row();outer.addView(inner,p(gallery?98:218,47));
-        TextView play=text("▶",23,FG);play.setGravity(Gravity.CENTER);inner.addView(play,p(32,42));
+        int available=240;
+        if(!gallery){
+            int hostWidth=list!=null&&list.getWidth()>0?list.getWidth():getResources().getDisplayMetrics().widthPixels-px(20);
+            float density=getResources().getDisplayMetrics().density;
+            int gutter=list==null?ChatControlSizing.GUTTER:Math.round(list.getPaddingRight()/density);
+            available=Math.max(1,Math.min(240,ChatControlSizing.inlineRound(Math.round(hostWidth/density),gutter,bubbleInset())-16));
+        }
+        LinearLayout inner=row();inner.setGravity(Gravity.CENTER_VERTICAL);
+        outer.addView(inner,p(gallery?98:available,gallery?47:-2));
+        TextView play=text("▶",23,FG);play.setGravity(Gravity.CENTER);
+        inner.addView(play,p(gallery?32:48,gallery?42:48));
         LinearLayout details=column();details.setPadding(px(5),0,0,0);inner.addView(details,new LinearLayout.LayoutParams(0,-2,1));
         final SeekBar voiceSeek;
         if("voice".equals(a.kind)){
             voiceSeek=new SeekBar(this);voiceSeek.setMax(1000);voiceSeek.setEnabled(false);
             voiceSeek.setContentDescription("Перемотка голосового сообщения");
-            details.addView(voiceSeek,p(-1,25));
+            details.addView(voiceSeek,p(-1,gallery?25:48));
             voiceSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                 @Override public void onProgressChanged(SeekBar bar,int value,boolean user){}
                 @Override public void onStartTrackingTouch(SeekBar bar){voiceSeekDragging=true;}
@@ -8883,34 +8911,98 @@ public class MainActivity extends Activity {
         });
     }
     private final class VerticalTimeline extends View {
-       private final Paint brush=new Paint(3);private int position,count;private int dragPosition=-1;
-       VerticalTimeline(){super(MainActivity.this);}
-       void setPosition(int p,int c){position=p;count=c;dragPosition=-1;invalidate();}
-       @Override protected void onDraw(Canvas c){
-         super.onDraw(c);float x=getWidth()-px(5),top=px(13),bottom=getHeight()-px(13);
-         brush.setColor(themeIndex==2?0x554b7897:0x88536f88);
-         brush.setStrokeWidth(px(2));c.drawLine(x,top,x,bottom,brush);
-         float ratio=count<=1?0:(float)(dragPosition>=0?dragPosition:position)/(count-1);
-         brush.setColor(ACCENT);c.drawCircle(x,top+(bottom-top)*ratio,px(3),brush);
-       }
-       @Override public boolean onTouchEvent(MotionEvent e){
-         if(!screen.equals("chat"))return false;
-         int action=e.getActionMasked();
-         if(action==MotionEvent.ACTION_CANCEL){dragPosition=-1;invalidate();return true;}
-         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP){
-           float frac=(e.getY()-px(13))/Math.max(1,getHeight()-px(26));
-           dragPosition=ChatWindowPolicy.scrubPosition(frac,count);invalidate();
-           if(action==MotionEvent.ACTION_UP){
-             chatOffset=dragPosition;position=dragPosition;dragPosition=-1;
-             // A distant seek loads one page, not every previously accumulated row.
-             autoLoaded=PAGE;lastLoadedMessageId=-1;pendingRestoreId=-1;highlightId=-1;
-             showPage();performClick();
-           }
-           return true;
-         }
-         return true;
-       }
-       @Override public boolean performClick(){super.performClick();return true;}
+        private final Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int position,count,dragPosition=-1;
+        VerticalTimeline(){
+            super(MainActivity.this);setFocusable(true);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            setContentDescription("Быстрая прокрутка переписки");
+        }
+        void setPosition(int p,int c){
+            count=Math.max(0,c);position=Math.max(0,Math.min(Math.max(0,count-1),p));
+            if(dragPosition>=count)cancelDrag();
+            setContentDescription("Быстрая прокрутка переписки, сообщение "+(count==0?0:position+1)+" из "+count);
+            invalidate();
+        }
+        private void cancelDrag(){
+            dragPosition=-1;
+            if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
+            if(chatFastLabel!=null)chatFastLabel.setVisibility(View.GONE);
+            invalidate();
+        }
+        @Override protected void onVisibilityChanged(View changed,int visibility){
+            super.onVisibilityChanged(changed,visibility);
+            if(visibility!=View.VISIBLE)cancelDrag();
+        }
+        @Override protected void onDetachedFromWindow(){cancelDrag();super.onDetachedFromWindow();}
+        @Override protected void onDraw(Canvas c){
+            super.onDraw(c);if(count<=1)return;
+            float x=getWidth()-px(17),top=px(24),bottom=Math.max(top+1,getHeight()-px(24));
+            brush.setStrokeCap(Paint.Cap.ROUND);
+            brush.setColor(themeIndex==2?0x88537691:0xaa536f88);
+            brush.setStrokeWidth(px(4));c.drawLine(x,top,x,bottom,brush);
+            float ratio=(float)(dragPosition>=0?dragPosition:position)/(count-1);
+            float y=top+(bottom-top)*ratio;
+            brush.setColor(ACCENT);brush.setStrokeWidth(px(6));c.drawLine(x,top,x,y,brush);
+            c.drawCircle(x,y,px(dragPosition>=0?ChatControlSizing.DRAG_THUMB:ChatControlSizing.THUMB),brush);
+            brush.setColor(themeIndex==2?0xffffffff:BG);c.drawCircle(x,y,px(3),brush);
+        }
+        private void seek(int target){
+            cancelDrag();
+            handler.removeCallbacks(deferredReadingSave);renderedReadingArchive="";
+            chatOffset=Math.max(0,Math.min(count-1,target));position=chatOffset;
+            autoLoaded=PAGE;lastLoadedMessageId=-1;pendingRestoreId=-1;highlightId=-1;
+            showPage();
+        }
+        @Override public boolean onTouchEvent(MotionEvent e){
+            int action=e.getActionMasked();
+            if(action==MotionEvent.ACTION_CANCEL){cancelDrag();return true;}
+            if(home||!"chat".equals(screen)||count<=1||!isEnabled())return false;
+            if(action==MotionEvent.ACTION_DOWN){
+                if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
+            }else if(dragPosition<0)return false;
+            if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP){
+                float frac=(e.getY()-px(24))/Math.max(1,getHeight()-px(48));
+                dragPosition=ChatWindowPolicy.scrubPosition(frac,count);invalidate();
+                if(chatFastLabel!=null){
+                    chatFastLabel.setText((dragPosition+1)+" / "+count);chatFastLabel.setVisibility(View.VISIBLE);
+                    chatFastLabel.setTranslationY(Math.max(-getHeight()/2f+px(26),Math.min(getHeight()/2f-px(26),e.getY()-getHeight()/2f)));
+                }
+                if(action==MotionEvent.ACTION_UP){int target=dragPosition;seek(target);performClick();}
+                return true;
+            }
+            return dragPosition>=0;
+        }
+        @Override public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info){
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName(SeekBar.class.getName());
+            if(count>1){
+                info.setRangeInfo(android.view.accessibility.AccessibilityNodeInfo.RangeInfo.obtain(
+                    android.view.accessibility.AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT,1,count,position+1));
+                info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+                if(position<count-1)info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                if(position>0)info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+            }
+        }
+        @Override public boolean performAccessibilityAction(int action,android.os.Bundle args){
+            android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction direct=android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS;
+            if(!home&&"chat".equals(screen)&&count>1&&isEnabled()&&dragPosition<0){
+                long target=position;
+                if(action==direct.getId()){
+                    if(args==null||!args.containsKey(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE))return false;
+                    float value=args.getFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE);
+                    if(!Float.isFinite(value))return false;
+                    target=(long)Math.round(value)-1;
+                }else if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)target+=PAGE;
+                else if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)target-=PAGE;
+                else return super.performAccessibilityAction(action,args);
+                int next=(int)Math.max(0,Math.min((long)count-1,target));
+                if(next==position)return false;
+                seek(next);return true;
+            }
+            return super.performAccessibilityAction(action,args);
+        }
+        @Override public boolean performClick(){super.performClick();return true;}
     }
     private void openRoundPlayer(MessageDb.Attachment a){
        resolveMedia(a.path,this::openRoundUri);
@@ -8926,13 +9018,13 @@ public class MainActivity extends Activity {
         if(scrollHost==null||base==null)return;
         boolean dock=home&&floatingPanel!=null;
         LinearLayout.LayoutParams host=(LinearLayout.LayoutParams)scrollHost.getLayoutParams();
-        int reserve=dock?px(128):0;
+        int reserve=dock?px(ChatControlSizing.DOCK_RESERVE):0;
         if(host.bottomMargin!=reserve){host.bottomMargin=reserve;scrollHost.setLayoutParams(host);}
         if(floatingPanel==null){homeRoundDocked=false;return;}
         if(!(floatingPanel.getLayoutParams() instanceof FrameLayout.LayoutParams))return;
         FrameLayout.LayoutParams panel=(FrameLayout.LayoutParams)floatingPanel.getLayoutParams();
         int widthDp=Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
-        int size=px(dock?112:Math.max(174,Math.min(214,widthDp-118)));
+        int size=px(ChatControlSizing.floatingRound(widthDp,dock));
         int bottom=dock?base.getPaddingBottom()+px(8):px(96);
         if(homeRoundDocked!=dock){floatingPanel.setTranslationX(0);floatingPanel.setTranslationY(0);}
         homeRoundDocked=dock;
@@ -8954,7 +9046,7 @@ public class MainActivity extends Activity {
         closeFloatingRound();
         final FrameLayout panel=new FrameLayout(this);floatingPanel=panel;
         int widthDp=Math.round(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
-        final int diameter=Math.max(174,Math.min(214,widthDp-118));
+        final int diameter=ChatControlSizing.floatingRound(widthDp,false);
         FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(px(diameter),px(diameter),Gravity.END|Gravity.BOTTOM);
         pos.rightMargin=px(12);pos.bottomMargin=px(96);root.addView(panel,pos);syncRoundDock();
         FrameLayout round=new FrameLayout(this);
