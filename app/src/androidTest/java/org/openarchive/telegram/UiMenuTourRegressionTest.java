@@ -239,10 +239,22 @@ public class UiMenuTourRegressionTest {
             openDialog("performanceDialog");
             expect("Скорость и память");
             if(n==0)screenshot("performance-dialog");
-            tap(modes[n]);
-            inst.waitForIdleSync();
-            int saved=activity.getActivity().getPreferences(Context.MODE_PRIVATE)
-                .getInt("appearance_performance",-1);
+            UiObject2 option=scrollFind(modes[n]);
+            assertNotNull("Performance choice missing: "+modes[n],option);
+            assertTrue("Performance target clipped: "+modes[n],
+                option.getVisibleBounds().height()>=Math.round(40*activity.getActivity().getResources().getDisplayMetrics().density));
+            option.click();
+            long deadline=android.os.SystemClock.uptimeMillis()+4000L;
+            int saved=prefs.getInt("appearance_performance",-1);
+            while(saved!=values[n]&&android.os.SystemClock.uptimeMillis()<deadline){
+                inst.waitForIdleSync();
+                android.os.SystemClock.sleep(100);
+                saved=prefs.getInt("appearance_performance",-1);
+            }
+            if(saved!=values[n]){
+                screenshot("performance-option-"+values[n]+"-not-saved");
+                device.executeShellCommand("uiautomator dump /sdcard/Download/ta_ui_tour_performance_failure.xml");
+            }
             android.util.Log.i("QA00", "selected="+values[n]+", saved="+saved);
             assertEquals("Performance option not saved: "+values[n],values[n],saved);
         }
