@@ -37,6 +37,16 @@ final class SpeechModelFiles {
             "38fc7475443ea2a26f63211ca350f73ac50fff824ab7a3876ee2bd610c53bbc4",
             "602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c",null},
         new long[]{240000000L,6000000L,4000000L,1000000L});
+    static final long MIB=1024L*1024L;
+    static long minimumMemoryBytes(Spec spec){
+        if(spec==GIGA)return 1100L*MIB;
+        if(spec==BASE)return 750L*MIB;
+        if(spec==TINY)return 500L*MIB;
+        throw new IllegalArgumentException("Unknown speech model");
+    }
+    static boolean hasEnoughMemory(Spec spec,long availableBytes,boolean lowMemory){
+        return !lowMemory&&availableBytes>=minimumMemoryBytes(spec);
+    }
     /** Respect explicit choices; otherwise select the strongest installed model that fits
      * current memory, then the best downloadable option. GigaAM led a 12-clip Russian pilot,
      * not a universal accuracy guarantee. */
@@ -53,14 +63,14 @@ final class SpeechModelFiles {
     static Spec initialSelection(String preferred,String language,boolean gigaPresent,boolean basePresent,
             boolean tinyPresent,boolean enoughGigaMemory){
         return initialSelection(preferred,language,gigaPresent,basePresent,tinyPresent,
-            (enoughGigaMemory?1100L:800L)*1024*1024);
+            (enoughGigaMemory?minimumMemoryBytes(GIGA):800L*MIB));
     }
     static Spec initialSelection(String preferred,String language,boolean gigaPresent,boolean basePresent,
             boolean tinyPresent,long availableBytes){
         if("gigaam".equals(preferred)||"base".equals(preferred)||"tiny".equals(preferred))return byKey(preferred);
-        boolean enoughGiga=availableBytes>=1100L*1024*1024;
-        boolean enoughBase=availableBytes>=750L*1024*1024;
-        boolean enoughTiny=availableBytes>=500L*1024*1024;
+        boolean enoughGiga=availableBytes>=minimumMemoryBytes(GIGA);
+        boolean enoughBase=availableBytes>=minimumMemoryBytes(BASE);
+        boolean enoughTiny=availableBytes>=minimumMemoryBytes(TINY);
         if("ru".equals(language)&&gigaPresent&&enoughGiga)return GIGA;
         if(basePresent&&enoughBase)return BASE;
         if(tinyPresent&&enoughTiny)return TINY;

@@ -102,7 +102,7 @@ public final class ChatVisualConsistencyRegressionTest {
                 int maxInset=Math.round(2*activity.getResources().getDisplayMetrics().density);
                 assertTrue("Photo frame should be at most 2dp",bubble.getPaddingLeft()<=maxInset&&bubble.getPaddingRight()<=maxInset);
                 assertNotNull("Title should explain media navigation",
-                    find(activity.getWindow().getDecorView(),"Медиа — по названию чата"));
+                    find(activity.getWindow().getDecorView(),"История сообщений"));
                 try{
                     assertEquals("A short chat needs no intrusive vertical timeline",
                         View.GONE,((View)get(activity,"verticalTimeline")).getVisibility());

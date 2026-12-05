@@ -26,8 +26,22 @@ public final class NotesPaginationAuditTest {
     private final Instrumentation inst=InstrumentationRegistry.getInstrumentation();
     private final UiDevice device=UiDevice.getInstance(inst);
     private void click(BySelector selector){
-        UiObject2 object=device.wait(Until.findObject(selector),10000);
-        assertNotNull("Missing "+selector,object);assertTrue(object.isEnabled());object.click();
+        long deadline=SystemClock.uptimeMillis()+10000;
+        androidx.test.uiautomator.StaleObjectException stale=null;
+        while(SystemClock.uptimeMillis()<deadline){
+            UiObject2 object=device.wait(Until.findObject(selector),1000);
+            if(object==null)continue;
+            try{
+                if(!object.isEnabled()){SystemClock.sleep(100);continue;}
+                object.click();
+                return;
+            }catch(androidx.test.uiautomator.StaleObjectException changed){
+                stale=changed;
+                SystemClock.sleep(100);
+            }
+        }
+        if(stale!=null)throw new AssertionError("Element kept changing while clicking "+selector,stale);
+        fail("Missing or disabled "+selector);
     }
     private void showNotes(MainActivity a){
         try{

@@ -240,7 +240,7 @@ public final class QaVisualAuditScreenshotsTest {
             assertNotNull("Chat must actually finish loading before a visual capture",
                 device.wait(androidx.test.uiautomator.Until.findObject(
                     androidx.test.uiautomator.By.text("Мария")),20000));
-            awaitText("Медиа — по названию чата");
+            awaitText("История сообщений");
             // A stale accessibility author can survive one transition; require a visible actual message body.
             long deadline=android.os.SystemClock.uptimeMillis()+20000;
             boolean body=false;

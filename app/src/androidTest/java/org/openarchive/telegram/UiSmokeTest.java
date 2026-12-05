@@ -30,6 +30,26 @@ public class UiSmokeTest {
         return null;
     }
 
+
+    @Test public void chatHeaderSubtitleDescribesMessageHistory() throws Exception {
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        AtomicBoolean correct=new AtomicBoolean(false);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
+            try{
+                MainActivity a=activity.getActivity();
+                java.lang.reflect.Field screen=MainActivity.class.getDeclaredField("screen");
+                screen.setAccessible(true);screen.set(a,"chat");
+                java.lang.reflect.Method refresh=MainActivity.class.getDeclaredMethod("refreshTabs");
+                refresh.setAccessible(true);refresh.invoke(a);
+                java.lang.reflect.Field subtitle=MainActivity.class.getDeclaredField("subtitle");
+                subtitle.setAccessible(true);
+                android.widget.TextView value=(android.widget.TextView)subtitle.get(a);
+                correct.set("История сообщений".contentEquals(value.getText()));
+            }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+        });
+        assertTrue("Chat header must describe message history, not media",correct.get());
+    }
+
     @Test public void launchesAndShowsHome(){
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         AtomicBoolean ok=new AtomicBoolean(false);

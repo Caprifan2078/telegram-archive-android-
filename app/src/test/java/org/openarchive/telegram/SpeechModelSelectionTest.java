@@ -2,6 +2,21 @@ package org.openarchive.telegram;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public final class SpeechModelSelectionTest {
+    @Test public void runtimeAndAutomaticSelectionShareExactMemoryPolicy(){
+        long tiny=SpeechModelFiles.minimumMemoryBytes(SpeechModelFiles.TINY);
+        long base=SpeechModelFiles.minimumMemoryBytes(SpeechModelFiles.BASE);
+        long giga=SpeechModelFiles.minimumMemoryBytes(SpeechModelFiles.GIGA);
+        assertEquals(500L*SpeechModelFiles.MIB,tiny);
+        assertEquals(750L*SpeechModelFiles.MIB,base);
+        assertEquals(1100L*SpeechModelFiles.MIB,giga);
+        assertTrue(SpeechModelFiles.hasEnoughMemory(SpeechModelFiles.TINY,tiny,false));
+        assertFalse(SpeechModelFiles.hasEnoughMemory(SpeechModelFiles.TINY,tiny-1,false));
+        assertTrue(SpeechModelFiles.hasEnoughMemory(SpeechModelFiles.BASE,base,false));
+        assertFalse(SpeechModelFiles.hasEnoughMemory(SpeechModelFiles.BASE,base-1,false));
+        assertTrue(SpeechModelFiles.hasEnoughMemory(SpeechModelFiles.GIGA,giga,false));
+        assertFalse(SpeechModelFiles.hasEnoughMemory(SpeechModelFiles.GIGA,giga-1,false));
+        assertFalse(SpeechModelFiles.hasEnoughMemory(SpeechModelFiles.TINY,2L*giga,true));
+    }
     @Test public void installedModelMustFitCurrentMemoryBeforeItIsSelected(){
         long mb=1024L*1024L;
         assertSame(SpeechModelFiles.BASE,SpeechModelFiles.initialSelection(null,"ru",true,true,true,800L*mb));

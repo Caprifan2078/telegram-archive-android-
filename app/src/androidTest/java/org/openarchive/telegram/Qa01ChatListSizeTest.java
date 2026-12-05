@@ -67,7 +67,7 @@ public class Qa01ChatListSizeTest {
                 assertNotNull("Last chat card unreachable for "+count,card);
                 card.click();device.waitForIdle();
                 assertNotNull("Last chat did not open",device.wait(
-                    Until.findObject(By.text("Медиа — по названию чата")),8000));
+                    Until.findObject(By.text("История сообщений")),8000));
                 assertNotNull("Wrong chat heading",device.wait(Until.findObject(By.textContains(last)),8000));
                 assertNotNull("Empty chat must explain that it has no messages",
                     device.wait(Until.findObject(By.text("В этой переписке пока нет сообщений.")),8000));
