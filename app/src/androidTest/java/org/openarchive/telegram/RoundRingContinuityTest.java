@@ -190,6 +190,37 @@ public class RoundRingContinuityTest {
                     assertTrue(host.getGlobalVisibleRect(chatBounds));
                     assertFalse("Home round must not overlap any chat-list click targets",Rect.intersects(bubbleBounds,chatBounds));
                 }catch(Exception e){throw new AssertionError(e);}});
+                // The transport strip must navigate to the exact source, not just toggle.
+                final android.media.MediaPlayer[] sameDecoder={null};
+                final int[] pausedAt={0};
+                final long[] sourceId={0};
+                scenario.onActivity(a1->{try{
+                    ((android.widget.Button)field(a1,"playerPause")).performClick();
+                    sameDecoder[0]=(android.media.MediaPlayer)field(a1,"player");
+                    pausedAt[0]=sameDecoder[0].getCurrentPosition();
+                    sourceId[0]=((MessageDb.Attachment)field(a1,"playingAttachment")).messageId;
+                    View labels=(View)field(a1,"playerText");
+                    assertTrue("Source navigation must be accessible by tapping the player title",labels.performClick());
+                }catch(Exception e){throw new AssertionError(e);}});
+                assertNotNull(device.wait(Until.findObject(By.text("Медиа — по названию чата")),15000));
+                long returnDeadline=SystemClock.uptimeMillis()+15000;AtomicBoolean returned=new AtomicBoolean();
+                while(!returned.get()&&SystemClock.uptimeMillis()<returnDeadline){
+                    scenario.onActivity(a1->{try{
+                        if(field(a1,"floatingPanel")!=null||!(boolean)field(a1,"roundDecoderPrepared"))return;
+                        assertSame("Returning a prepared round must not restart its decoder",sameDecoder[0],field(a1,"player"));
+                        assertEquals(sourceId[0],field(a1,"lastAppliedJumpId"));
+                        assertFalse("Paused round must remain paused",sameDecoder[0].isPlaying());
+                        assertTrue("Paused position must survive the move",Math.abs(pausedAt[0]-sameDecoder[0].getCurrentPosition())<120);
+                        returned.set(true);
+                    }catch(Exception e){throw new AssertionError(e);}});
+                    if(!returned.get())SystemClock.sleep(100);
+                }
+                assertTrue("Clicking the mini-player must return to the inline round",returned.get());
+                scenario.onActivity(a1->{try{((android.widget.Button)field(a1,"playerPause")).performClick();}catch(Exception e){throw new AssertionError(e);}});
+                awaitTransport(scenario,true);
+                device.pressBack();
+                assertNotNull(device.wait(Until.findObject(By.text("Мои переписки")),15000));
+                awaitPlayer(scenario,true);
                 UiObject2 original=device.findObject(By.text("QA ring chat"));
                 for(int attempt=0;original==null&&attempt<8;attempt++){
                     UiObject2 homeScroll=device.wait(Until.findObject(By.clazz("android.widget.ScrollView")),5000);
