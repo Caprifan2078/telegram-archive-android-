@@ -1,7 +1,7 @@
-name: QA192 compact evidence and fact-format recheck
+name: QA193 all catalog models and block evidence probe
 on:
   push:
-    branches: [qa/qa192-native-model-recheck-20261204]
+    branches: [qa/qa192-native-model-recheck-20261204, qa/qa193-all-models-block-probe-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        model: [gemmae2baltprobe, qwen06q4, qwen17]
+        model: [gemmae2baltprobe, qwen06q4, qwen17, qwen06, gemma4community, qwen3508, qwen352, lfm2526, huihui352, gemma4skillsafe, qwen2515]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -74,7 +74,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: war-and-peace-native-model-qa192-${{ matrix.model }}
+          name: war-and-peace-native-model-qa193-${{ matrix.model }}
           retention-days: 7
           path: |
             app/build/outputs/androidTest-results/

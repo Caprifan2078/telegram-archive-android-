@@ -12,7 +12,7 @@ final class NovelBenchmarkGrade {
     static String fold(String value){
         // Android ICU rejects Java's (?U) regex flag. Fold code points portably.
         String normalized=Normalizer.normalize(value==null?"":value,Normalizer.Form.NFKC)
-            .toLowerCase(Locale.ROOT).replace('ё','е');
+            .toLowerCase(Locale.ROOT).replace('ё','е').replaceAll("(?<=[а-я])\\u0301", "");
         StringBuilder out=new StringBuilder(normalized.length());
         boolean pending=false;
         for(int i=0;i<normalized.length();){
