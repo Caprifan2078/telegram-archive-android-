@@ -121,7 +121,7 @@ public class Qa00NavigationCoreTest {
                 set(a,"folder",null);set(a,"home",false);set(a,"screen","chat");call(a,"showPage");
             }catch(Exception e){throw new AssertionError(e);}});
             shown("QA00 help chat");tap("⋯");tap("Все инструменты");openHelpFromDrawer();enterHelpChapterAndReturn();
-            device.pressBack();device.waitForIdle();shown("QA00 help chat");shown("Медиа — по названию чата");
+            device.pressBack();device.waitForIdle();shown("QA00 help chat");shown("История сообщений");
             assertEquals("chat",field(a,"screen"));assertEquals(false,field(a,"home"));
         }finally{
             CountDownLatch idle=new CountDownLatch(1);((ExecutorService)field(a,"worker")).execute(idle::countDown);
@@ -189,7 +189,7 @@ public class Qa00NavigationCoreTest {
             shown("Медиа");
             tap("‹");
             assertEquals("chat",field(a,"screen"));
-            shown("Медиа — по названию чата");
+            shown("История сообщений");
             // The help module should return to the originating chat, not home.
             inst.runOnMainSync(()->{
                 try{call(a,"showHelp");}catch(Exception e){throw new AssertionError(e);}
@@ -255,7 +255,7 @@ public class Qa00NavigationCoreTest {
                 shown("Медиа");
                 tap("‹");
                 awaitScreen(a,"chat");
-                shown("Медиа — по названию чата");
+                shown("История сообщений");
             }
         }finally {
             CountDownLatch idle=new CountDownLatch(1);
@@ -293,9 +293,9 @@ public class Qa00NavigationCoreTest {
                 tap("‹");awaitScreen(a,"chat");
             }
             assertEquals("Returning from media must preserve chat screen","chat",field(a,"screen"));
-            shown("Медиа — по названию чата");
+            shown("История сообщений");
             tap("QA00 быстрые вкладки");shown("Медиа");
-            tap("‹");shown("Медиа — по названию чата");
+            tap("‹");shown("История сообщений");
         } finally {
             CountDownLatch idle=new CountDownLatch(1);
             ((ExecutorService)field(a,"worker")).execute(idle::countDown);
