@@ -1,11 +1,11 @@
-name: QA208 fast password probe and import regression
+name: QA209 bidirectional history and import regressions
 on:
   push:
-    branches: [qa/qa208-fast-password-probe-20261205]
+    branches: [qa/qa209-bidirectional-history-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa208-${{ github.ref }}
+  group: qa209-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   host:
@@ -67,11 +67,11 @@ jobs:
           disk-size: 8192M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: bash .github/scripts/integrated-viewer-audit.sh import
+          script: bash .github/scripts/integrated-viewer-audit.sh import && bash .github/scripts/integrated-viewer-audit.sh reading
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa208-import-results
+          name: qa209-history-import-results
           retention-days: 7
           path: |
             app/build/test-results/
