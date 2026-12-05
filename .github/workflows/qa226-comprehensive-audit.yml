@@ -1,0 +1,125 @@
+name: QA226 comprehensive post-migration function audit
+on:
+  push:
+    branches: [qa/qa226-speech-diagnostics-20261205]
+permissions:
+  contents: read
+concurrency:
+  group: qa226-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Stress real media geometry implementation
+        run: |
+          javac -encoding UTF-8 -d /tmp/visual-check app/src/main/java/org/openarchive/telegram/ChatControlSizing.java qa/host_tests/VisualMediaSizingHostCheck.java qa/host_tests/ChatControlSizingHostCheck.java
+          java -cp /tmp/visual-check org.openarchive.telegram.VisualMediaSizingHostCheck
+          java -cp /tmp/visual-check org.openarchive.telegram.ChatControlSizingHostCheck
+  prepare:
+    needs: host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Independent encrypted fixtures
+        run: |
+          bash .github/scripts/generate-zip-codec-probe.sh
+          bash .github/scripts/generate-external-7zip.sh
+      - name: Prepare Android dependencies and JVM tests before parallel runners
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
+      - name: Save shared dependency cache for this exact revision
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa226-android-dependencies-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa226-jvm-results
+          path: app/build/test-results/
+          retention-days: 14
+  audit:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Independent encrypted fixtures
+        run: |
+          bash .github/scripts/generate-zip-codec-probe.sh
+          bash .github/scripts/generate-external-7zip.sh
+      - name: Restore prepared dependency cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa226-android-dependencies-${{ github.sha }}
+      - name: Build app and instrumentation
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Integrated Android audit
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          AUDIT_SHARD: ${{ matrix.shard }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 4096M
+          disk-size: 8192M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: bash .github/scripts/integrated-viewer-audit.sh integrated_release
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa226-audit-shard-${{ matrix.shard }}
+          path: |
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            app/build/ui-audit/
+          retention-days: 14
