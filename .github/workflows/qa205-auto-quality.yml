@@ -1,0 +1,91 @@
+name: QA205 automatic quality gate
+on:
+  push:
+    branches: [qa/qa205-honest-auto-routing-20261205]
+permissions:
+  contents: read
+concurrency:
+  group: qa205-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compare original and corrected automatic routing
+        run: |
+          set -euo pipefail
+          src=app/src/main/java/org/openarchive/telegram
+          work="$RUNNER_TEMP/qa205"
+          mkdir -p "$work/old" "$work/new"
+          # Catalog references three pinned constants from the Android downloader.
+          # Extract those exact constants; no download or Android runtime is invoked.
+          { echo 'package org.openarchive.telegram; final class AnalystModelDownload {'
+            grep -E '^    static final (String URL|long SIZE|String SHA)=' "$src/AnalystModelDownload.java"
+            echo '}'
+          } > "$work/AnalystModelDownload.java"
+          git show 4d612f4a016dcf30f7f3c51b3bcc28062928ba98:"$src/AnalystAutoModel.java" > "$work/AnalystAutoModel.java"
+          testfile=qa/host_tests/AnalystAutoQualityHostCheck.java
+          javac -encoding UTF-8 -d "$work/old" "$work/AnalystAutoModel.java" "$work/AnalystModelDownload.java" "$src/AnalystModelCatalog.java" "$src/AnalystDeviceFit.java" "$testfile"
+          set +e
+          java -cp "$work/old" org.openarchive.telegram.AnalystAutoQualityHostCheck
+          rc=$?
+          set -e
+          test "$rc" = 1
+          javac -encoding UTF-8 -d "$work/new" "$src/AnalystAutoModel.java" "$work/AnalystModelDownload.java" "$src/AnalystModelCatalog.java" "$src/AnalystDeviceFit.java" "$testfile"
+          java -cp "$work/new" org.openarchive.telegram.AnalystAutoQualityHostCheck
+  android:
+    needs: host
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Build and verify full JVM regression suite
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Actual offline analytics UI
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 4096M
+          disk-size: 8192M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true -Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.DeepAnalystOfflineUiTest,org.openarchive.telegram.AnalystBackgroundSearchUiTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa205-auto-quality-results
+          retention-days: 7
+          path: |
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
