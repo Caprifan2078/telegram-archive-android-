@@ -17,7 +17,7 @@ import static org.junit.Assert.*;
 public final class SovaHumanSpeechBenchmarkTest {
     private static final String DIR="qa-human-speech/";
     private static final int COUNT=12;
-    private static final String REVISION="d9197eacfb0afff29d90a2d4e7d0d98a5dfb54bc";
+    private static final String REVISION="2ee9531804d719cb34f44072355f57f28c22b39e";
     private final Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final android.content.res.AssetManager assets=InstrumentationRegistry.getInstrumentation().getContext().getAssets();
 
