@@ -12,7 +12,7 @@ final class NovelBenchmarkGrade {
     static String fold(String value){
         // Android ICU rejects Java's (?U) regex flag. Fold code points portably.
         String normalized=Normalizer.normalize(value==null?"":value,Normalizer.Form.NFKC)
-            .toLowerCase(Locale.ROOT).replace('ё','е');
+            .toLowerCase(Locale.ROOT).replace('ё','е').replaceAll("(?<=[а-я])\\u0301", "");
         StringBuilder out=new StringBuilder(normalized.length());
         boolean pending=false;
         for(int i=0;i<normalized.length();){
@@ -26,10 +26,15 @@ final class NovelBenchmarkGrade {
         }
         return out.toString();
     }
+    // Only strip a standalone answer label. Never discard arbitrary prose or
+    // negations to make a wrong answer match an expected fact.
+    static String answerValue(String answer){
+        return fold(CITATION.matcher(answer==null?"":answer).replaceAll(""))
+            .replaceAll("^[\\s:;,.—–-]+|[\\s:;,.—–-]+$","").trim()
+            .replaceFirst("^(?:ответ|время):\\s*","");
+    }
     static boolean exactFact(String answer,String accepted){
-        String value=fold(CITATION.matcher(answer==null?"":answer).replaceAll(""))
-            .replaceAll("^[\\s:;,.—–-]+|[\\s:;,.—–-]+$","").trim();
-        return Pattern.matches(accepted,value);
+        return Pattern.matches(accepted,answerValue(answer));
     }
     static Set<Long> citations(String answer){
         Set<Long> ids=new LinkedHashSet<>();
