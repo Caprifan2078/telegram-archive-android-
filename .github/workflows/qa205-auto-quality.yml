@@ -1,11 +1,11 @@
-name: QA214 round origin and decoder continuity audit
+name: QA215 cross-archive round lifecycle audit
 on:
   push:
-    branches: [qa/qa214-round-origin-return-20261205]
+    branches: [qa/qa215-round-lifecycle-20261205]
 permissions:
   contents: read
 concurrency:
-  group: qa214-${{ github.ref }}
+  group: qa215-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   host:
@@ -51,6 +51,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+          # Trusted push-only branch: reuse successful dependency downloads on reruns.
+          cache-read-only: false
       - name: SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Generate independent ZIP and 7z fixtures
@@ -79,7 +81,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qa214-stability-audit-results
+          name: qa215-stability-audit-results
           retention-days: 7
           path: |
             app/build/test-results/
