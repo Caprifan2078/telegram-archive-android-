@@ -1,0 +1,134 @@
+name: QA257 disjoint SOVA holdout benchmark
+on:
+  push:
+    branches: [qa/qa257-sova-holdout-20261206]
+    paths:
+      - '.github/workflows/qa257-sova-holdout.yml'
+      - '.github/scripts/**'
+      - 'app/src/main/**'
+      - 'app/src/localSpeech/**'
+      - 'app/src/androidTest/java/**'
+      - 'app/src/androidTest/assets/qa-human-*/**'
+      - 'app/src/test/**'
+      - 'app/build.gradle'
+      - 'build.gradle'
+      - 'gradle/**'
+permissions:
+  contents: read
+concurrency:
+  group: qa257-gigaam-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  human_speech:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [gigaam, gigaam_v4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: Android SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Verify pinned native speech dependency
+        run: bash .github/scripts/fetch-speech-runtime.sh
+      - name: Prepare pilot and disjoint 36-clip holdout
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/qa251-env"
+          "$RUNNER_TEMP/qa251-env/bin/pip" install --disable-pip-version-check pyarrow==19.0.1
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+          "$RUNNER_TEMP/qa251-env/bin/python" .github/scripts/prepare-human-speech.py
+          test -s app/src/androidTest/assets/qa-human-speech/manifest.json
+          "$RUNNER_TEMP/qa251-env/bin/python" .github/scripts/prepare-human-speech.py --count 36 --seed 257 --exclude-manifest app/src/androidTest/assets/qa-human-speech/manifest.json --output app/src/androidTest/assets/qa-human-holdout
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          base=Path("app/src/androidTest/assets")
+          a=json.loads((base/"qa-human-speech/manifest.json").read_text())
+          b=json.loads((base/"qa-human-holdout/manifest.json").read_text())
+          assert a["revision"]==b["revision"] and a["shard"]==b["shard"]
+          assert a["seed"]==231 and b["seed"]==257
+          assert len(a["samples"])==12 and len(b["samples"])==36
+          for key in ("row","sha256","source_sha256"):
+              left={x[key] for x in a["samples"]}
+              right={x[key] for x in b["samples"]}
+              assert len(left)==12 and len(right)==36 and not left & right, key
+          print("PASS: disjoint pilot and holdout row IDs, WAV hashes, source hashes")
+          PY
+      - name: Compile native runtime, instrumentation and JVM regressions
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaLocalModel=true -PqaLocalSpeech=true -PqaProtectedArchiveInstrumentation=true
+      - name: Verify x86_64 native runtime inventory
+        run: |
+          set -euo pipefail
+          count="$(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk' | wc -l)"
+          [[ "$count" -eq 1 ]]
+          apk="$(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk' -print -quit)"
+          bash .github/scripts/verify-full-native.sh "$apk" app/libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar x86_64
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run isolated model benchmark
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 5120M
+          disk-size: 12288M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: bash .github/scripts/qa257-holdout.sh ${{ matrix.model }}
+      - name: Preserve metrics and machine-readable test results only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa257-holdout-${{ matrix.model }}
+          path: |
+            app/build/qa257-speech-audit/metrics.txt
+            app/build/qa257-speech-audit/manifest.sha256
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+          retention-days: 14
+
+  compare_corpus:
+    needs: human_speech
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa257-holdout-gigaam
+          path: evidence-v3
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa257-holdout-gigaam_v4
+          path: evidence-v4
+      - name: Require identical corpus manifests
+        run: |
+          set -euo pipefail
+          a="$(find evidence-v3 -name manifest.sha256 -type f)"
+          b="$(find evidence-v4 -name manifest.sha256 -type f)"
+          test -n "$a" && test -n "$b"
+          cmp "$a" "$b"
+          cat "$a"
+          echo "PASS: both model jobs used byte-identical holdout manifests"
