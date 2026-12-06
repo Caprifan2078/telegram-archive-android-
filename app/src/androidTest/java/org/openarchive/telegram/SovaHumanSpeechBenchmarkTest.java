@@ -28,6 +28,8 @@ public final class SovaHumanSpeechBenchmarkTest {
     /** A conservative pilot gate on pinned human speech, not a universal accuracy certificate. */
     @Test public void gigaAmHumanRussianQualityGate()throws Exception{benchmark(SpeechModelFiles.GIGA,true);}
 
+    @Test public void gigaAmV4HumanRussian()throws Exception{benchmark(SpeechModelFiles.GIGA4);}
+
     private JSONArray manifest()throws Exception{
         try(InputStream in=assets.open(DIR+"manifest.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;
@@ -49,6 +51,11 @@ public final class SovaHumanSpeechBenchmarkTest {
         SpeechModelFiles.install(target.getNoBackupFilesDir(),spec,cancel,ignored->{});
         java.lang.reflect.Method method=Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",
             Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class);
+        long installedBytes=0;
+        for(String name:spec.names)installedBytes+=new File(SpeechModelFiles.directory(target.getNoBackupFilesDir(),spec),name).length();
+        android.util.Log.i("SovaSpeechQA","model="+spec.key+" installed_bytes="+installedBytes);
+        SpeechMemorySampler sampler=new SpeechMemorySampler(target);
+        try{
         int words=0,errors=0,chars=0,charErrors=0,failures=0,passed=0,completed=0;
         long durationSamples=0,elapsed=0;
         HashSet<Integer> rows=new HashSet<>();
@@ -111,6 +118,10 @@ public final class SovaHumanSpeechBenchmarkTest {
             assertTrue("GigaAM aggregate human-speech WER must be <=20%; got "+microWer,microWer<=0.20);
             assertTrue("GigaAM aggregate human-speech CER must be <=8%; got "+microCer,microCer<=0.08);
             assertTrue("GigaAM must remain faster than 2x real time on the CI emulator; RTF="+rtf,rtf<=2.0);
+        }
+        }finally{
+            sampler.close();
+            android.util.Log.i("SovaSpeechQA","model="+spec.key+" "+sampler.report());
         }
     }
 }
