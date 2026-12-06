@@ -9,6 +9,10 @@ public final class SpeechLanguagePolicyTest {
             assertEquals(lang,SpeechLanguagePolicy.effective("tiny",lang));
             assertEquals("ru",SpeechLanguagePolicy.effective("gigaam",lang));
             assertEquals("RU",SpeechLanguagePolicy.shortLabel("gigaam",lang));
+            assertEquals("ru",SpeechLanguagePolicy.effective("gigaam_v4",lang));
+            assertEquals("RU",SpeechLanguagePolicy.shortLabel("gigaam_v4",lang));
+            assertTrue(SpeechLanguagePolicy.russianOnly("gigaam_v4"));
+            assertFalse(SpeechLanguagePolicy.russianOnly("base"));
         }
         assertEquals("en",SpeechLanguagePolicy.whisperLanguage("en"));
         assertEquals("ru",SpeechLanguagePolicy.whisperLanguage("ru"));
