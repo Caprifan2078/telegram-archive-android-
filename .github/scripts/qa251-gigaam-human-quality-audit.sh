@@ -40,7 +40,7 @@ assert len(re.findall(r"model=gigaam sample=\d+ failed=true", log)) == 0, "A Gig
 
 summary = re.search(
     r"summary model=gigaam attempted=12 completed=(\d+) failed=(\d+) quality_pass=(\d+) "
-    r"micro_wer=([0-9.]+) \\([0-9]+/[0-9]+\\) micro_cer=([0-9.]+) \\([0-9]+/[0-9]+\\) rtf=([0-9.]+)",
+    r"micro_wer=([0-9.]+) [(][0-9]+/[0-9]+[)] micro_cer=([0-9.]+) [(][0-9]+/[0-9]+[)] rtf=([0-9.]+)",
     log,
 )
 assert summary, "Missing GigaAM aggregate metrics"
