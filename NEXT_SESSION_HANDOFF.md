@@ -1,3 +1,21 @@
+## 06.12.2026 — QA251 human Russian speech gate (актуальная точка продолжения)
+
+**Продолжать с ветки:** `qa/qa251-gigaam-human-quality-gate-20261206`. Последний commit на момент записи: `3bd89d91201e249e260af5e5a0e21c1be08130de`. Не начинать проект заново и не менять `main`.
+
+**Проверенная база QA250:** commit `43f772a56fab262bcc63afcf068746fbf14466e9`, PR #272 открыт; QA249 PR #271 также открыт. `main` SHA `3d9c1a43842f8667b203c8b7bf62b4106cb5a79e` не менялся. QA250 CI [47554968589](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589) — 409/409 Android API35 emulator tests (91+72+169+77), 464/464 JVM, 0 skipped/failures. ARM64 preview собрана, v2 signature, package/version/label/ABI проверены. APK package `org.openarchive.telegram.qa.manualqa25020261205`, versionName `0.52-qa250-preview`, SHA-256 `07a36c46ddf7462d56cea9810bd82285e46edb69f3b027a1a6f61c5d818eaaad`. Отдельный applicationId и временный CI signing key; не совместимое обновление старой установки.
+
+**Что QA250 исправил:** заголовок чата → «История сообщений»; синхронизация UI тестов; NotesPaginationAuditTest безопасно повторно ищет transient stale Accessibility node; общая политика свободной RAM (Tiny 500 MiB / Base 750 MiB / GigaAM 1100 MiB) используется selection и обоими runtime entry points.
+
+**QA251 добавляет:** отдельный строгий пилотный GigaAM gate на закреплённом SOVA RuDevices test split из 12 реальных русских человеческих клипов; thresholds: 12/12 без decoder failure, минимум 10/12 per-clip WER<=35% и CER<=25%, aggregate WER<=20%, CER<=8%, RTF<=2.0. Также повторяет fixed/adaptive long-speech A/B на трёх составных записях. Raw audio/hypotheses не выгружаются; артефакты только агрегированные метрики/XML.
+
+**Проверить сначала:** workflow [47601214407](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601214407). Если run failure — прочитать конкретную assertion/trace, воспроизвести, исправить минимально и повторить. Если success — независимо сверить XML, 12 sample IDs, aggregate WER/CER/RTF, оба long-speech summary; затем открыть PR QA251 и обновить этот handoff/README. Не называть 12-клиповый пилот универсальной сертификацией.
+
+**Известные ограничения:** QA250 запускался на x86_64 Android API35 emulator; реальный ARM64 телефон ещё не проверен. QA250 APK не устанавливать поверх старой установки: исходный пользовательский сертификат неизвестен. Реальные Telegram-архивы/переписки не добавлять в GitHub; ручной тест проводить только на копии экспорта. eSpeak NG synthetic speech остаётся отдельной диагностикой: QA229 выявил плохие результаты GigaAM/Base и decoder loops Tiny на искусственной речи; не скрывать этот результат.
+
+**Документы обновлены на QA251 ветке:** `README.md`, `WORK_LOG.md`, `TEST_REPORT.md`, `BUG_STATUS.md`. Исторические записи ниже сохранены; при расхождении актуален этот верхний блок и проверенные CI артефакты.
+
+---
+
 ## 19.11.2026 — QA UX-структура, безопасная корзина (продолжение)
 
 **Рабочая ветка:** `qa/ux-structure-trash-20261118`. **Текущий код/тесты:** `c1ec5856cb2ed3ef5fefffd751894b1a49e14a59`. **`main` не трогать**, SHA `3d9c1a43842f8667b203c8b7bf62b4106cb5a79e`.
