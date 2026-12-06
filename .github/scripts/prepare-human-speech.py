@@ -49,13 +49,15 @@ def pcm(data):
     except (wave.Error, EOFError):
         return None
 
-def build(source, output):
+def build(source, output, count=COUNT, seed=SEED, excluded_rows=(), excluded_hashes=()):
     import pyarrow.parquet as pq
     parquet = pq.ParquetFile(source)
     total = parquet.metadata.num_rows
-    if total < COUNT:
+    if total < count:
         raise RuntimeError("Too few rows")
-    order = random.Random(SEED).sample(range(total), min(total, 96))
+    excluded_rows = set(excluded_rows)
+    eligible = [i for i in range(total) if i not in excluded_rows]
+    order = random.Random(seed).sample(eligible, min(len(eligible), max(96, count * 8)))
     wanted = set(order)
     selected = {}
     row_index = 0
@@ -71,7 +73,7 @@ def build(source, output):
             break
     output.mkdir(parents=True, exist_ok=True)
     records = []
-    seen_hashes = set()
+    seen_hashes = set(excluded_hashes)
     for index in order:
         if index not in selected:
             continue
@@ -89,23 +91,36 @@ def build(source, output):
         records.append(dict(name=name, row=index, reference=reference, samples=samples,
                             sha256=digest,
                             source_sha256=hashlib.sha256(raw).hexdigest()))
-        if len(records) == COUNT:
+        if len(records) == count:
             break
-    if len(records) != COUNT:
-        raise RuntimeError(f"Only {len(records)} usable samples; expected {COUNT}")
+    if len(records) != count:
+        raise RuntimeError(f"Only {len(records)} usable samples; expected {count}")
     manifest = dict(dataset=DATASET, revision=REVISION, shard=SHARD, split="test", seed=SEED,
                     license="CC-BY-4.0", attribution="Egor Zubarev, Timofey Moskalets and SOVA.ai",
                     transformation="16 kHz mono PCM16 WAV", samples=records)
     (output / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
-    print(f"Prepared {COUNT} human Russian clips, {sum(x['samples'] for x in records)/16000:.2f} seconds; no speech text logged.")
+    print(f"Prepared {count} human Russian clips, {sum(x['samples'] for x in records)/16000:.2f} seconds; no speech text logged.")
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--parquet", type=Path, help="Use a local shard for a host smoke test")
     parser.add_argument("--output", type=Path, default=Path("app/src/androidTest/assets/qa-human-speech"))
+    parser.add_argument("--count", type=int, default=COUNT)
+    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--exclude-manifest", type=Path)
     args = parser.parse_args()
+    if not 1 <= args.count <= 64:
+        parser.error("count must be 1..64")
+    excluded = []
+    if args.exclude_manifest:
+        previous = json.loads(args.exclude_manifest.read_text(encoding="utf-8"))
+        if previous["revision"] != REVISION or previous["shard"] != SHARD:
+            parser.error("exclusion manifest must describe the same pinned shard")
+        excluded = previous["samples"]
+    options = dict(count=args.count, seed=args.seed, excluded_rows={r["row"] for r in excluded},
+                   excluded_hashes={r["sha256"] for r in excluded})
     if args.parquet is not None:
-        build(args.parquet, args.output)
+        build(args.parquet, args.output, **options)
         return
     with tempfile.TemporaryDirectory() as temp:
         file = Path(temp) / "test.parquet"
@@ -115,7 +130,7 @@ def main():
                         "--max-time", "300", "--retry", "2", "--output", str(file), url], check=True)
         if not 1 <= file.stat().st_size <= 400_000_000:
             raise RuntimeError("Unexpected corpus shard size")
-        build(file, args.output)
+        build(file, args.output, **options)
 
 if __name__ == "__main__":
     main()
