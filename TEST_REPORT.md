@@ -1,3 +1,31 @@
+## 06.12.2026 — QA250 integrated regression and ARM64 preview
+
+**CI:** [run 47554968589](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589), commit `43f772a56fab262bcc63afcf068746fbf14466e9`, QA250 PR #272.
+- Android API35 x86_64 emulator shards: 91/91, 72/72, 169/169, 77/77 — **409/409 PASS**, 0 skipped, 0 failed.
+- JVM XML: **464/464 PASS**, 0 failures, 0 errors, 0 skipped; 96 XML files counted independently.
+- Host visual stress and prepare/build jobs PASS.
+- ARM64 manual preview: separate package `org.openarchive.telegram.qa.manualqa25020261205`, versionCode 52, versionName `0.52-qa250-preview`, app label `Telegram Archive 0.52 QA`, minSdk 26, targetSdk 35, ABI `arm64-v8a`; CI verified APK Signature Scheme v2 and metadata.
+- APK SHA-256: `07a36c46ddf7462d56cea9810bd82285e46edb69f3b027a1a6f61c5d818eaaad`. Artifact is a manual preview with a temporary CI signing key and isolated applicationId; it is not a compatible update for a pre-existing installation.
+
+**Changes covered:** chat subtitle now says «История сообщений»; linked UI navigation assertions updated; notes pagination click helper re-finds stale Accessibility nodes with a bounded retry; speech-model minimum RAM thresholds are centralized and shared by automatic selection, transcript activity and inline service. JVM boundary tests cover exact threshold inclusion/exclusion and low-memory rejection.
+
+## 06.12.2026 — QA251 human Russian speech quality gate (in progress)
+
+Branch: `qa/qa251-gigaam-human-quality-gate-20261206`, based on QA250. Workflow [47601214407](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601214407) launched.
+- Runs the pinned SOVA RuDevices test split (12 real human Russian clips) on API35 x86_64 emulator using the actual GigaAM native runtime.
+- Strict pilot gate: 12/12 inference completion, 0 decoder failures, >=10/12 clips with WER<=35% and CER<=25%, aggregate WER<=20%, aggregate CER<=8%, RTF<=2.0.
+- Repeats fixed-vs-adaptive long speech A/B on three paired concatenated recordings; this is diagnostic and does not require adaptive mode to win.
+- Only aggregate metrics and machine-readable test reports are uploaded; raw hypotheses/audio are not logged or uploaded.
+- This is a limited reproducible pilot, not a universal Russian ASR quality certificate or ARM64 hardware certification. Final status must be updated after run completion.
+
+## Historical speech diagnostics (not release certification)
+
+- [QA231 run 47518408866](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47518408866): GigaAM 12/12 completed, 11/12 per-clip pass, micro WER 14.17%, CER 3.48%, RTF 0.5683; Base WER 44.17%; Tiny WER 61.67%. Fixed 12-clip SOVA RuDevices pilot.
+- [QA236 run 47532650280](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47532650280): 3 paired long recordings, fixed WER 15.00%, adaptive WER 12.78%; 3/3 inferences completed per mode. Small diagnostic set; no universal accuracy claim.
+- QA229 native diagnostic [47517436773](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47517436773) failed: GigaAM and Base performed poorly on the generated eSpeak NG TTS sample, and Tiny showed decoder loops. Keep this synthetic speech/codec stress as a separate robustness signal; do not silently discard the failure or conflate it with human-speech results.
+
+---
+
 ## 18.11.2026 — UI чат/импорт и изолированная сборка APK
 
 [CI 44216022009](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/44216022009): Android 11 emulator, 15 тестов, **0 skipped/failed**, compile/JVM PASS. Классы: `QaUiChatNavigationRegressionTest`, `QaStandaloneHtmlImportRegressionTest`, `UiSmokeTest`, `Qa00NavigationCoreTest`. Воспроизведённые RED и их исправления задокументированы в `NEXT_SESSION_HANDOFF.md` и логе CI.
