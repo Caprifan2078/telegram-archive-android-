@@ -13,7 +13,7 @@ import java.util.function.Consumer;
 
 /** Bound, private speech process. No audio is sent to the network. */
 public final class InlineSpeechService extends Service {
-    static final int START=1, PROGRESS=2, DONE=3, ERROR=4, CANCEL=5, ACCEPTED=6;
+    static final int START=1, PROGRESS=2, DONE=3, ERROR=4, CANCEL=5, ACCEPTED=6, REPAIR_REQUIRED=7;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancel=new AtomicBoolean();
     private boolean running;
@@ -33,7 +33,7 @@ public final class InlineSpeechService extends Service {
         running=true;client=destination;cancel.set(false);
         reply(destination,ACCEPTED,"Проверяю звук и модель…");
         try{worker.execute(()->{
-            String result=null,error=null;boolean corrected=false;
+            String result=null,error=null;boolean corrected=false,repair=false;
             try(TranscriptStore store=new TranscriptStore(this)){
                 TranscriptStore.Entry existing=store.get(key);
                 if(existing!=null){result=existing.text;corrected=existing.corrected;}
@@ -44,7 +44,6 @@ public final class InlineSpeechService extends Service {
                     SpeechPreflight.require(this,spec);
                     if(install)SpeechModelFiles.install(getNoBackupFilesDir(),spec,cancel,progress);
                     SpeechModelFiles.cancelled(cancel);
-                    if(!SpeechModelFiles.present(getNoBackupFilesDir(),spec))throw new IOException("Сначала скачай модель");
                     SpeechPreflight.require(this,spec);
                     result=(String)Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",
                         Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class)
@@ -56,13 +55,14 @@ public final class InlineSpeechService extends Service {
                 }
             }catch(Exception|LinkageError|OutOfMemoryError problem){
                 Throwable cause=problem instanceof InvocationTargetException&&problem.getCause()!=null?problem.getCause():problem;
-                error=cancel.get()?"Отменено":cause instanceof IOException?cause.getMessage():"Не удалось распознать речь";
+                repair=!install&&!cancel.get()&&cause instanceof SpeechModelFiles.RepairRequired;
+                error=cancel.get()?"Отменено":cause instanceof IOException&&cause.getMessage()!=null?cause.getMessage():"Не удалось распознать речь";
             }finally{MediaTranscriptActivity.ENGINE_BUSY.set(false);}
-            final String output=result,failed=error;final boolean wasCorrected=corrected;
+            final String output=result,failed=error;final boolean wasCorrected=corrected,needsRepair=repair;
             new Handler(Looper.getMainLooper()).post(()->{
                 running=false;client=null;
                 if(cancel.get())reply(destination,ERROR,"Отменено");
-                else if(failed!=null)reply(destination,ERROR,failed);
+                else if(failed!=null)reply(destination,needsRepair?REPAIR_REQUIRED:ERROR,failed);
                 else reply(destination,DONE,output,wasCorrected);
             });
         });}catch(RejectedExecutionException stopped){
