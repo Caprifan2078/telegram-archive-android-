@@ -28,6 +28,8 @@ final class InlineTranscriptView extends LinearLayout {
     private boolean corrected;
     private boolean busy,expanded;
     private int generation;
+    private static final long CONNECTION_TIMEOUT_MS=30000;
+    private SpeechConnectionGate requestGate;
     private ServiceConnection connection;
     private Messenger remote,replyChannel;
     private boolean refreshOnReturn;
@@ -111,13 +113,32 @@ final class InlineTranscriptView extends LinearLayout {
     }
     private void resolve(int token,String model,String language,boolean install){
         toggle.setText("Открываю звук… · отмена");
-        postDelayed(()->{if(current(token)&&busy&&connection==null){generation++;fail("Не удалось открыть оригинал аудио");}},30000);
-        resolver.resolve(uri->{if(current(token)&&busy)bind(token,uri,model,language,install);},
-            ()->{if(current(token))fail("Оригинал аудио недоступен");});
+        final SpeechConnectionGate gate=new SpeechConnectionGate();
+        requestGate=gate;
+        postDelayed(()->{if(active(token,gate)&&gate.expire(SpeechConnectionGate.Phase.RESOLVING))fail("Не удалось открыть оригинал аудио");},CONNECTION_TIMEOUT_MS);
+        try{
+            resolver.resolve(uri->host.runOnUiThread(()->{
+                if(!active(token,gate))return;
+                if(uri==null){
+                    if(gate.expire(SpeechConnectionGate.Phase.RESOLVING))fail("Оригинал аудио недоступен");
+                    return;
+                }
+                if(gate.beginBinding())bind(token,gate,uri,model,language,install);
+            }),()->host.runOnUiThread(()->{
+                if(active(token,gate)&&gate.expire(SpeechConnectionGate.Phase.RESOLVING))fail("Оригинал аудио недоступен");
+            }));
+        }catch(RuntimeException error){
+            if(active(token,gate)&&gate.expire(SpeechConnectionGate.Phase.RESOLVING))fail("Не удалось открыть оригинал аудио");
+        }
     }
-    private void bind(int token,Uri uri,String model,String language,boolean install){
+    private boolean active(int token,SpeechConnectionGate gate){
+        return current(token)&&busy&&requestGate==gate;
+    }
+    private void bind(int token,SpeechConnectionGate gate,Uri uri,String model,String language,boolean install){
+        toggle.setText("Подключаю движок… · отмена");
+        postDelayed(()->{if(active(token,gate)&&gate.expire(SpeechConnectionGate.Phase.BINDING))fail("Движок не ответил при подключении. Попробуй снова.");},CONNECTION_TIMEOUT_MS);
         final Messenger reply=new Messenger(new Handler(Looper.getMainLooper(),msg->{
-            if(!current(token))return true;
+            if(!active(token,gate)||!gate.isConnected())return true;
             String value=msg.getData().getString("value","");
             if(msg.what==InlineSpeechService.PROGRESS){toggle.setText(value+" · отмена");}
             else if(msg.what==InlineSpeechService.DONE){release(false);corrected=msg.getData().getBoolean("corrected");show(value);}
@@ -127,7 +148,7 @@ final class InlineTranscriptView extends LinearLayout {
         replyChannel=reply;
         connection=new ServiceConnection(){
             @Override public void onServiceConnected(ComponentName name,IBinder binder){
-                if(!current(token))return;
+                if(!active(token,gate)||!gate.connected())return;
                 remote=new Messenger(binder);
                 Message request=Message.obtain(null,InlineSpeechService.START);
                 Bundle data=new Bundle();data.putString("key",key);data.putString("uri",uri.toString());
@@ -135,7 +156,7 @@ final class InlineTranscriptView extends LinearLayout {
                 request.setData(data);request.replyTo=reply;
                 try{remote.send(request);}catch(RemoteException error){release(false);fail("Движок недоступен");}
             }
-            @Override public void onServiceDisconnected(ComponentName name){if(current(token)){release(false);fail("Движок остановился");}}
+            @Override public void onServiceDisconnected(ComponentName name){if(active(token,gate)){release(false);fail("Движок остановился");}}
             @Override public void onBindingDied(ComponentName name){onServiceDisconnected(name);}
             @Override public void onNullBinding(ComponentName name){onServiceDisconnected(name);}
         };
@@ -146,12 +167,13 @@ final class InlineTranscriptView extends LinearLayout {
         }catch(RuntimeException error){connection=null;fail("Не удалось запустить распознавание");}
     }
     private void release(boolean stop){
+        if(requestGate!=null){requestGate.close();requestGate=null;}
         if(stop&&remote!=null)try{Message m=Message.obtain(null,InlineSpeechService.CANCEL);m.replyTo=replyChannel;remote.send(m);}catch(RemoteException ignored){}
         remote=null;replyChannel=null;
         if(connection!=null){ServiceConnection c=connection;connection=null;try{host.unbindService(c);}catch(IllegalArgumentException ignored){}}
     }
     private void cancel(){generation++;release(true);busy=false;render();}
-    private void fail(String error){busy=false;toggle.setText("Аа · Повторить");toggle.setContentDescription("Повторить расшифровку");
+    private void fail(String error){generation++;release(true);busy=false;toggle.setText("Аа · Повторить");toggle.setContentDescription("Повторить расшифровку");
         android.widget.Toast.makeText(host,error==null?"Ошибка распознавания":error,android.widget.Toast.LENGTH_LONG).show();}
     private void show(String value){
         busy=false;
