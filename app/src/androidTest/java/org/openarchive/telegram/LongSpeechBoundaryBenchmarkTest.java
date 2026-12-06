@@ -15,7 +15,9 @@ public final class LongSpeechBoundaryBenchmarkTest {
     private static final String DIR="qa-human-long/";
     private final Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final android.content.res.AssetManager assets=InstrumentationRegistry.getInstrumentation().getContext().getAssets();
-    @Test public void compareFixedAndAdaptiveGigaAm()throws Exception{
+    @Test public void compareFixedAndAdaptiveGigaAm()throws Exception{benchmark(SpeechModelFiles.GIGA);}
+    @Test public void compareFixedAndAdaptiveGigaAmV4()throws Exception{benchmark(SpeechModelFiles.GIGA4);}
+    private void benchmark(SpeechModelFiles.Spec spec)throws Exception{
         JSONArray entries;
         try(InputStream in=assets.open(DIR+"manifest.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;
@@ -26,10 +28,12 @@ public final class LongSpeechBoundaryBenchmarkTest {
         }
         assertEquals(3,entries.length());
         AtomicBoolean cancel=new AtomicBoolean();
-        SpeechModelFiles.install(target.getNoBackupFilesDir(),SpeechModelFiles.GIGA,cancel,ignored->{});
+        SpeechModelFiles.install(target.getNoBackupFilesDir(),spec,cancel,ignored->{});
         java.lang.reflect.Method method=Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getDeclaredMethod("recognizeWithBoundaryMode",
             Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class,boolean.class);
         method.setAccessible(true);
+        SpeechMemorySampler sampler=new SpeechMemorySampler(target);
+        try{
         int[] errors=new int[2],words=new int[2],charErrors=new int[2],chars=new int[2],failures=new int[2];
         long[] elapsed=new long[2];long durationSamples=0;
         int changed=0;
@@ -61,8 +65,8 @@ public final class LongSpeechBoundaryBenchmarkTest {
                     String text="";
                     boolean failed=false;
                     try{
-                        String result=(String)method.invoke(null,target,uri,"gigaam","ru",cancel,(Consumer<String>)ignored->{},mode==1);
-                        if(result==null||SpeechBenchmarkMetrics.normalized(result).isEmpty())failed=true;
+                        String result=(String)method.invoke(null,target,uri,spec.key,"ru",cancel,(Consumer<String>)ignored->{},mode==1);
+                        if(result==null||SpeechBenchmarkMetrics.normalized(result).isEmpty()||SpeechQualityPolicy.repeatedLoop(result))failed=true;
                         else text=result;
                     }catch(java.lang.reflect.InvocationTargetException e){
                         Throwable cause=e.getCause();
@@ -86,5 +90,9 @@ public final class LongSpeechBoundaryBenchmarkTest {
         assertEquals("Adaptive mode must complete",0,failures[1]);
         assertTrue("No fixture actually exercised changed boundaries",changed>0);
         // Diagnostic, not an accuracy certificate: the measured difference decides future tuning.
+        }finally{
+            sampler.close();
+            android.util.Log.i("LongSpeechQA","model="+spec.key+" "+sampler.report());
+        }
     }
 }
