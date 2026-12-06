@@ -37,9 +37,9 @@ final class SpeechModelFiles {
             "38fc7475443ea2a26f63211ca350f73ac50fff824ab7a3876ee2bd610c53bbc4",
             "602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c",null},
         new long[]{240000000L,6000000L,4000000L,1000000L});
-    // Candidate only: not auto-selected or exposed in the UI until the same-corpus A/B passes.
+    // Explicit experimental choice only; v3 remains the automatic Russian default.
     static final Spec GIGA4=new Spec("gigaam_v4","c31066d47cb52bca492b1f770c087fe95cdbe913",
-        "GigaAM v4 RU+EN · ~247 МБ",
+        "GigaAM v4 · русский · эксперимент · ~247 МБ",
         new String[]{"encoder.int8.onnx","decoder.onnx","joiner.onnx","tokens.txt"},
         new String[]{
             "fb46dc31e87e4984dae9a2505dceb2cb9bf7b45dc12992dd09425dc0a773ce9d",
@@ -80,7 +80,7 @@ final class SpeechModelFiles {
     }
     static Spec initialSelection(String preferred,String language,boolean gigaPresent,boolean basePresent,
             boolean tinyPresent,long availableBytes){
-        if("gigaam".equals(preferred)||"base".equals(preferred)||"tiny".equals(preferred))return byKey(preferred);
+        if("gigaam".equals(preferred)||"gigaam_v4".equals(preferred)||"base".equals(preferred)||"tiny".equals(preferred))return byKey(preferred);
         boolean enoughGiga=availableBytes>=minimumMemoryBytes(GIGA);
         boolean enoughBase=availableBytes>=minimumMemoryBytes(BASE);
         boolean enoughTiny=availableBytes>=minimumMemoryBytes(TINY);
