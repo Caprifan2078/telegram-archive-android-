@@ -226,7 +226,14 @@ android {
             initWith compactQa
             // One complete phone test artifact, isolated from the earlier
             // ephemeral QA215 signing certificate and installed archive data.
-            if (project.findProperty('qa262PhonePreview') == 'true') {
+            if (project.findProperty('qa266PhonePreview') == 'true') {
+                if (project.findProperty('qaArm64Only') != 'true' ||
+                    project.findProperty('qaLocalModel') != 'true' || project.findProperty('qaLocalSpeech') != 'true')
+                    throw new GradleException('QA266 preview requires ARM64, local model and local speech')
+                applicationIdSuffix '.manualqa26620261206'
+                versionNameSuffix '-qa266-preview'
+            }
+            else if (project.findProperty('qa262PhonePreview') == 'true') {
                 if (project.findProperty('qaArm64Only') != 'true' ||
                     project.findProperty('qaLocalModel') != 'true' || project.findProperty('qaLocalSpeech') != 'true')
                     throw new GradleException('QA262 preview requires ARM64, local model and local speech')
