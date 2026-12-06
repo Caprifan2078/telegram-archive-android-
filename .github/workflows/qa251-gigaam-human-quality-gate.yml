@@ -1,7 +1,7 @@
 name: QA251 GigaAM human Russian quality gate
 on:
   push:
-    branches: [qa/qa251-gigaam-human-quality-gate-20261206, qa/qa253-asr-evidence-integrity-20261206]
+    branches: [qa/qa251-gigaam-human-quality-gate-20261206, qa/qa253-asr-evidence-integrity-20261206, qa/qa254-inline-transcript-display-20261206]
     paths:
       - '.github/workflows/qa251-gigaam-human-quality-gate.yml'
       - '.github/scripts/**'

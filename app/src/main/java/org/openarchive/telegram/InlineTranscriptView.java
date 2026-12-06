@@ -144,7 +144,7 @@ final class InlineTranscriptView extends LinearLayout {
     private void show(String value){
         busy=false;
         if(value==null||value.trim().isEmpty()){fail("Речь не распознана");return;}
-        cached=value;body.setText(value);expanded=true;render();
+        cached=value;body.setText(TranscriptDisplay.inline(cached,corrected));expanded=true;render();
     }
     private void render(){
         details.setVisibility(expanded&&!cached.isEmpty()?VISIBLE:GONE);
@@ -179,7 +179,7 @@ final class InlineTranscriptView extends LinearLayout {
             final TranscriptStore.Entry result=entry;
             host.runOnUiThread(()->{
                 if(!current(token)||busy||result==null)return;
-                cached=result.text;corrected=result.corrected;body.setText(cached);render();
+                cached=result.text;corrected=result.corrected;body.setText(TranscriptDisplay.inline(cached,corrected));render();
             });
         });
     }
