@@ -14,6 +14,8 @@ gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest \
 adb logcat -d -s SovaSpeechQA:I LongSpeechQA:I '*:S' | tee app/build/qa251-speech-audit/metrics.txt
 (( rc == 0 )) || exit "$rc"
 
+python3 .github/scripts/verify_speech_evidence.py app/build/qa251-speech-audit/metrics.txt
+
 python3 - <<'PY'
 from pathlib import Path
 import re
