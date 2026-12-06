@@ -37,8 +37,21 @@ final class SpeechModelFiles {
             "38fc7475443ea2a26f63211ca350f73ac50fff824ab7a3876ee2bd610c53bbc4",
             "602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c",null},
         new long[]{240000000L,6000000L,4000000L,1000000L});
+    // Candidate only: not auto-selected or exposed in the UI until the same-corpus A/B passes.
+    static final Spec GIGA4=new Spec("gigaam_v4","c31066d47cb52bca492b1f770c087fe95cdbe913",
+        "GigaAM v4 RU+EN · ~247 МБ",
+        new String[]{"encoder.int8.onnx","decoder.onnx","joiner.onnx","tokens.txt"},
+        new String[]{
+            "fb46dc31e87e4984dae9a2505dceb2cb9bf7b45dc12992dd09425dc0a773ce9d",
+            "af4b2b18119edd8886f7f1707e425fdf6d33b04fecee10694946c097b75073d2",
+            "5dd00da87105cefba92ee239a04d6e1fdb8b22c3e8240223aa435da732828aee",
+            "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923"
+        },
+        new long[]{240077125L,4600143L,2712927L,9982L});
+    static boolean isGigaAm(Spec spec){return spec==GIGA||spec==GIGA4;}
     static final long MIB=1024L*1024L;
     static long minimumMemoryBytes(Spec spec){
+        if(spec==GIGA4)return 1400L*MIB; // provisional conservative floor; validate on physical ARM64
         if(spec==GIGA)return 1100L*MIB;
         if(spec==BASE)return 750L*MIB;
         if(spec==TINY)return 500L*MIB;
@@ -86,6 +99,7 @@ final class SpeechModelFiles {
     }
     static Spec byKey(String key){
         if("gigaam".equals(key))return GIGA;
+        if("gigaam_v4".equals(key))return GIGA4;
         if("tiny".equals(key))return TINY;
         if("base".equals(key))return BASE;
         throw new IllegalArgumentException("Unknown speech model");
@@ -93,7 +107,7 @@ final class SpeechModelFiles {
     static File directory(File root,Spec spec){return new File(new File(root,"speech-models-v1"),spec.key);}
     static boolean present(File root,Spec spec){
         File dir=directory(root,spec);
-        if(spec==GIGA&&!new File(dir,"verified.properties").isFile())return false;
+        if(isGigaAm(spec)&&!new File(dir,"verified.properties").isFile())return false;
         for(int i=0;i<spec.names.length;i++){File f=new File(dir,spec.names[i]);if(!f.isFile()||f.length()<=0||f.length()>spec.limits[i])return false;}
         return true;
     }
@@ -117,6 +131,7 @@ final class SpeechModelFiles {
         if(!present(root,spec))throw new IOException("Модель не установлена");
         File dir=directory(root,spec);
         if(spec==GIGA){GigaAmBundle.verify(dir,cancel);return dir;}
+        if(spec==GIGA4){GigaAmV4Bundle.verify(dir,cancel);return dir;}
         for(int i=0;i<spec.names.length;i++)
             if(!spec.hashes[i].equals(hash(new File(dir,spec.names[i]),cancel)))throw new IOException("Контрольная сумма не совпала: "+spec.names[i]);
         return dir;
@@ -141,6 +156,7 @@ final class SpeechModelFiles {
     }
     static File install(File root,Spec spec,AtomicBoolean cancel,Consumer<String> progress)throws Exception{
         if(spec==GIGA)return GigaAmBundle.install(root,cancel,progress);
+        if(spec==GIGA4)return GigaAmV4Bundle.install(root,cancel,progress);
         File dir=directory(root,spec);
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Нет папки модели");
         long space=dir.getUsableSpace();
