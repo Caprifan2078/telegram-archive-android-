@@ -136,6 +136,19 @@ final class SpeechModelFiles {
             if(!spec.hashes[i].equals(hash(new File(dir,spec.names[i]),cancel)))throw new IOException("Контрольная сумма не совпала: "+spec.names[i]);
         return dir;
     }
+    /** Separate repairable local model failures from audio decoding or network errors. */
+    static final class RepairRequired extends IOException {
+        RepairRequired(Throwable cause){super("Файлы модели отсутствуют или повреждены. Проверь и восстанови модель.",cause);}
+    }
+    static File verifyForRecognition(File root,Spec spec,AtomicBoolean cancel)throws Exception{
+        cancelled(cancel);
+        try{return verify(root,spec,cancel);}
+        catch(InterruptedIOException interrupted){throw interrupted;}
+        catch(IOException|IllegalArgumentException invalid){
+            cancelled(cancel);
+            throw new RepairRequired(invalid);
+        }
+    }
     // Never auto-follow a downgrade to plaintext HTTP or send credentials.
     static HttpURLConnection connect(String address,AtomicBoolean cancel)throws Exception{
         URL url=new URL(address);
