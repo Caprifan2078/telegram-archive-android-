@@ -34,12 +34,12 @@ for path in Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml"):
 assert set(found) == expected, "Missing passing native test results: " + str(expected - set(found))
 
 log = Path("app/build/qa251-speech-audit/metrics.txt").read_text(encoding="utf-8")
-sample_ids = sorted(map(int, re.findall(r"model=gigaam sample=(\\d+) failed=", log)))
+sample_ids = sorted(map(int, re.findall(r"model=gigaam sample=(\d+) failed=", log)))
 assert sample_ids == list(range(12)), "Expected all 12 unique GigaAM human-speech clips"
-assert len(re.findall(r"model=gigaam sample=\\d+ failed=true", log)) == 0, "A GigaAM inference failed"
+assert len(re.findall(r"model=gigaam sample=\d+ failed=true", log)) == 0, "A GigaAM inference failed"
 
 summary = re.search(
-    r"summary model=gigaam attempted=12 completed=(\\d+) failed=(\\d+) quality_pass=(\\d+) "
+    r"summary model=gigaam attempted=12 completed=(\d+) failed=(\d+) quality_pass=(\d+) "
     r"micro_wer=([0-9.]+) \\([0-9]+/[0-9]+\\) micro_cer=([0-9.]+) \\([0-9]+/[0-9]+\\) rtf=([0-9.]+)",
     log,
 )
@@ -54,7 +54,7 @@ assert cer <= 0.08, "Aggregate CER exceeded 8%: " + str(cer)
 assert rtf <= 2.0, "GigaAM exceeded 2x real time: " + str(rtf)
 
 for mode in ("fixed", "adaptive"):
-    ids = sorted(map(int, re.findall(r"mode=" + mode + r" sample=(\\d+) failed=", log)))
+    ids = sorted(map(int, re.findall(r"mode=" + mode + r" sample=(\d+) failed=", log)))
     assert ids == [0, 1, 2], "Incomplete long-speech A/B attempts for " + mode
     assert len(re.findall(r"summary mode=" + mode + r" attempted=3 failed=0 ", log)) == 1, "Missing successful summary for " + mode
 
