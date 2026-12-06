@@ -69,9 +69,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa261-settings-evidence
+          name: qa263-settings-evidence
           path: |
             app/build/test-results/
             app/build/outputs/androidTest-results/
             app/build/reports/androidTests/
+            app/build/qa263-ui-evidence/
           retention-days: 14
