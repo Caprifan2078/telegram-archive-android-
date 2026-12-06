@@ -2,23 +2,26 @@
 
 Android-приложение для локального просмотра экспортированных архивов Telegram: переписки, поиск, статистика, медиа, локальные заметки, резервные копии и учебный режим.
 
-## Текущий статус (проверено 11.11.2026)
+## Текущий статус (проверено 06.12.2026)
 
-**Рабочая проверенная ветка:** `qa/signed-upgrade-preflight-20261111`, основана на предыдущих QA-ветках с сохранением всей истории. **Основная `main` не изменена** и не включает последние QA-исправления. Версия Gradle: **0.51 QA**, это не Stable.
+**Актуальная проверенная QA-ветка:** `qa/qa250-memory-policy-unified-20261205`, commit `43f772a56fab262bcc63afcf068746fbf14466e9`. QA250 PR [#272](https://github.com/Caprifan2078/telegram-archive-android-/pull/272) открыт и не слит; его база — QA249 PR [#271](https://github.com/Caprifan2078/telegram-archive-android-/pull/271). **`main` не изменялась**, проверенный SHA: `3d9c1a43842f8667b203c8b7bf62b4106cb5a79e`. QA-ветки не являются Stable.
 
-Изначальная APK от 05.11.2026 соответствует исходному коммиту `9cbb121d`, но **не содержит новых исправлений от 09.11**; она подписана debug-сертификатом. Не устанавливать новую неподтверждённую APK поверх старой с данными — совместимость подписи ещё не доказана.
+**QA250 — полный CI SUCCESS:** [run 47554968589](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589).
+- Android API 35 emulator: **409/409 тестов**, четыре shard: 91 + 72 + 169 + 77; 0 skipped, 0 failed.
+- JVM: **464/464**, 0 failures, 0 errors, 0 skipped (XML-отчёты пересчитаны независимо).
+- Отдельная ARM64 APK собрана и проверена через `apksigner`: v2 signature PASS; package `org.openarchive.telegram.qa.manualqa25020261205`, versionCode 52, versionName `0.52-qa250-preview`, label `Telegram Archive 0.52 QA`, ABI `arm64-v8a`. APK изолирована отдельным applicationId и не является обновлением старой установки.
+- APK SHA-256: `07a36c46ddf7462d56cea9810bd82285e46edb69f3b027a1a6f61c5d818eaaad`. Артефакт: [QA250 ARM64 manual preview](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589).
 
-Подтверждённые этапы 09–10.11 (Android 11, синтетические данные):
-- Недоступные папки медиа больше не считаются пустыми при полном бэкапе: [4/4 targeted PASS](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/42538012659) и [35 смежных тестов завершены, CI SUCCESS](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/42538744939).
-- Обрезанный ZIP/ZIP64 не проходит проверку и восстановление: [6/6 targeted PASS](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/42547455526) и [40 смежных тестов завершены, CI SUCCESS](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/42547506039).
-- SAF экспорт подтверждается только после повторного чтения фактически записанного файла: [7/7 targeted PASS](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/42617337252) и [45 смежных тестов завершены, CI SUCCESS](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/42618114889).
-- Существующий, но нечитаемый каталог пользовательских аватаров/обоев не пропускается молча: [4/4 targeted PASS](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/42722616280), [43 смежных теста завершены, CI SUCCESS](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/42724116441).
-- Проверка подписи перед APK-обновлением: [12/12 офлайн PASS и три последовательных теста сохранности данных на Android 11](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/43013394656); чужой тестовый сертификат заблокирован, с тем же сертификатом данные сохранены. [Инструкция для сравнения установленной APK](docs/QA_APK_UPGRADE_PREFLIGHT_RU.md). Реальная установленная версия не сравнивалась, P0 остаётся.
+**QA250 исправления:** единая RAM-политика для выбора/запуска моделей Tiny/Base/GigaAM (500/750/1100 MiB); заголовок переписки исправлен на «История сообщений»; устаревшие UI-ожидания обновлены; тест пагинации заметок повторно находит устаревший Accessibility-узел вместо падения на transient stale object.
 
-**Ограничения:** реальный смартфон, все 18 QA-модулей, исходный ключ подписи и безопасное обновление пользовательской установки не подтверждены. Новая APK с последними исправлениями ещё не выпускалась. Общая готовность продукта не подтверждена.
+**Распознавание речи — отдельный статус:** предыдущий диагностический прогон на 12 публичных русских человеческих записях показал GigaAM WER 14,17%, CER 3,48%, 11/12 клипов в пределах per-clip порогов; Base WER 44,17%, Tiny 61,67%. На трёх составных длинных записях adaptive segmentation показала WER 12,78% против 15,00% у fixed; это небольшой диагностический A/B, не доказательство универсального улучшения. Синтетическая eSpeak-речь даёт отдельные сбои и остаётся диагностикой.
 
-Для возобновления прочесть **[NEXT_SESSION_HANDOFF.md](NEXT_SESSION_HANDOFF.md)**, **[паспорт восстановления](docs/qa/RECOVERY_VERIFIED_20261109_RU.md)** и `TEST_REPORT.md`, затем проверить актуальный HEAD этой QA-ветки. Не начинать проект заново и не изменять `main`.
+**Следующий этап:** QA251 — [GigaAM human Russian quality gate](https://github.com/Caprifan2078/telegram-archive-android-/pulls) на закреплённом 12-клиповом SOVA RuDevices test split, плюс повторный long-speech A/B. На момент обновления CI run [47601214407](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601214407) выполняется. Пилотный порог: 12/12 без decoder failure, не менее 10/12 клипов с WER <= 35% и CER <= 25%, aggregate WER <= 20%, CER <= 8%, RTF <= 2.0. Даже успешный результат не является сертификатом качества для всех акцентов/устройств.
 
+**Не подтверждено:** запуск QA250 APK на физическом ARM64-телефоне; совместимость подписи с ранее установленной пользовательской APK и обновление с сохранением данных; полный пользовательский прогон реального архива; качество ASR на широком независимом корпусе и всех телефонах. Не устанавливать QA APK поверх старой установки и не удалять оригинальные архивы. Stable-релиз не выпускался.
+
+Для продолжения читать этот README, `NEXT_SESSION_HANDOFF.md`, `TEST_REPORT.md`, `BUG_STATUS.md`; продолжать от последнего подтверждённого HEAD QA251, не начинать работу заново и не менять `main`.
+ 
 ## Приватность
 
 - В репозитории должны находиться только исходники, тесты и вымышленные учебные материалы.
