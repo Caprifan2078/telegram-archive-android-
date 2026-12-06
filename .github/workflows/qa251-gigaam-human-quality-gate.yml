@@ -2,6 +2,16 @@ name: QA251 GigaAM human Russian quality gate
 on:
   push:
     branches: [qa/qa251-gigaam-human-quality-gate-20261206]
+    paths:
+      - '.github/workflows/qa251-gigaam-human-quality-gate.yml'
+      - '.github/scripts/**'
+      - 'app/src/main/**'
+      - 'app/src/androidTest/java/**'
+      - 'app/src/androidTest/assets/qa-human-*/**'
+      - 'app/src/test/**'
+      - 'app/build.gradle'
+      - 'build.gradle'
+      - 'gradle/**'
 permissions:
   contents: read
 concurrency:
