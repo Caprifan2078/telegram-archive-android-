@@ -4,7 +4,7 @@ Android-приложение для локального просмотра эк
 
 ## Текущий статус (проверено 06.12.2026)
 
-**Актуальная QA-цепочка:** QA250 commit `43f772a56fab262bcc63afcf068746fbf14466e9` → QA251 branch `qa/qa251-gigaam-human-quality-gate-20261206`, текущий docs HEAD `5462d9f858caa905cdc7b0805c9a26eadba69242`. QA251 PR [#273](https://github.com/Caprifan2078/telegram-archive-android-/pull/273) открыт, не слит и основан на QA250 PR #272. QA249 PR #271 и QA250 PR #272 также остаются открытыми. **`main` не изменялась**, проверенный SHA: `3d9c1a43842f8667b203c8b7bf62b4106cb5a79e`. QA-ветки не являются Stable.
+**Актуальная QA-цепочка:** QA250 commit `43f772a56fab262bcc63afcf068746fbf14466e9` → QA251 branch `qa/qa251-gigaam-human-quality-gate-20261206`; QA251 code HEAD `4db55e1ca4930352a051a65883042d42d25ebfa7` прошёл CI, последующие коммиты обновляли только документы. QA251 PR [#273](https://github.com/Caprifan2078/telegram-archive-android-/pull/273) открыт, не слит и основан на QA250 PR #272. QA249 PR #271 и QA250 PR #272 также остаются открытыми. **`main` не изменялась**, проверенный SHA: `3d9c1a43842f8667b203c8b7bf62b4106cb5a79e`. QA-ветки не являются Stable.
 
 **QA250 — полный CI SUCCESS:** [run 47554968589](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589).
 - Android API 35 emulator: **409/409 тестов**, четыре shard: 91 + 72 + 169 + 77; 0 skipped, 0 failed.
