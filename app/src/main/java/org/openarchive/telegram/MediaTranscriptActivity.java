@@ -205,7 +205,7 @@ public final class MediaTranscriptActivity extends Activity {
         // Keep the last successful result until a replacement has succeeded.
         // Cancellation, model failure, or silence must not destroy useful text.
         worker.execute(()->{
-            String output=null,error=null;
+            String output=null,error=null;boolean repair=false;
             Consumer<String> progress=value->runOnUiThread(()->{if(!closed&&busy&&!cancel.get())status.setText(value);});
             try{
                 SpeechModelFiles.cancelled(cancel);
@@ -226,13 +226,22 @@ public final class MediaTranscriptActivity extends Activity {
                 }
             }catch(Exception|LinkageError|OutOfMemoryError problem){
                 Throwable cause=problem instanceof InvocationTargetException&&problem.getCause()!=null?problem.getCause():problem;
-                error=cancel.get()?"Операция отменена.":cause instanceof IOException?cause.getMessage():"Не удалось выполнить распознавание: проверь формат, модель и память.";
+                repair=!install&&!cancel.get()&&cause instanceof SpeechModelFiles.RepairRequired;
+                error=cancel.get()?"Операция отменена.":cause instanceof IOException&&cause.getMessage()!=null?cause.getMessage():"Не удалось выполнить распознавание: проверь формат, модель и память.";
             }finally{ENGINE_BUSY.set(false);}
-            final String decoded=output,failed=error;
+            final String decoded=output,failed=error;final boolean needsRepair=repair;
             runOnUiThread(()->{
                 if(closed)return;busy=false;
                 if(cancel.get()){status.setText("Операция отменена.");refresh();return;}
-                if(failed!=null){status.setText(failed);refresh();return;}
+                if(failed!=null){
+                    status.setText(failed);refresh();
+                    if(needsRepair)new FontDialog.Builder(this).setTitle("Восстановить модель?")
+                        .setMessage("Проверим файлы выбранной модели и скачаем повреждённые или недостающие. Предыдущий текст сохранён.")
+                        .setNegativeButton("Отмена",null).setPositiveButton("Восстановить",(d,n)->{
+                            if(!busy&&!closed&&spec==selected)runTask(true,transcribe,approved);
+                        }).show();
+                    return;
+                }
                 if(transcribe){
                     String replacement=decoded==null?"":decoded.trim();
                     if(replacement.isEmpty()){
