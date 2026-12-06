@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.sqlite.SQLiteDatabase;
 import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.core.app.ActivityScenario;
 import androidx.test.uiautomator.*;
 import java.io.File;
 import java.util.UUID;
@@ -17,7 +18,8 @@ public final class SpeechSettingsProcessUiTest {
     private final UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
 
     private UiObject2 require(BySelector selector) {
-        UiObject2 item=device.wait(Until.findObject(selector),10000);
+        UiObject2 item=device.wait(Until.findObject(selector),15000);
+        if(item==null) android.util.Log.e("QA263SpeechUI","Missing "+selector+"; current package="+device.getCurrentPackageName());
         assertNotNull("Missing control: "+selector,item);
         return item;
     }
@@ -39,12 +41,16 @@ public final class SpeechSettingsProcessUiTest {
             .putExtra("archive",key).putExtra("message",1L).putExtra("attachment",1L)
             .putExtra("kind","voice").putExtra("path","voice/synthetic.ogg")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try(SpeechSettingsStore reader=new SpeechSettingsStore(target)){
+        try(ActivityScenario<MainActivity> foreground=ActivityScenario.launch(MainActivity.class);
+            SpeechSettingsStore reader=new SpeechSettingsStore(target)){
             SpeechSettingsStore.Snapshot original=reader.read();
             try{
                 reader.setModel("base");
                 reader.setLanguage("en");
-                target.startActivity(launch);
+                foreground.onActivity(activity->{
+                    android.util.Log.i("QA263SpeechUI","Launching speech activity from visible main activity");
+                    activity.startActivity(new Intent(launch).setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                });
                 require(By.text("Расшифровка медиа"));
                 String pid=device.executeShellCommand("pidof "+target.getPackageName()+":speech").trim();
                 assertTrue("Separate speech process must exist",pid.matches("[0-9]+"));
@@ -62,7 +68,10 @@ public final class SpeechSettingsProcessUiTest {
                 assertTrue(device.wait(Until.gone(By.text("Расшифровка медиа")),10000));
                 reader.setModel("base");
                 reader.setLanguage("auto");
-                target.startActivity(launch);
+                foreground.onActivity(activity->{
+                    android.util.Log.i("QA263SpeechUI","Launching speech activity from visible main activity");
+                    activity.startActivity(new Intent(launch).setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                });
                 require(By.text("Расшифровка медиа"));
                 require(By.textStartsWith("Настройки · base · авто")).click();
                 require(By.text("Язык: автоматически")).click();
