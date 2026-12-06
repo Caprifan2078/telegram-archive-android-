@@ -49,10 +49,14 @@ public final class MediaTranscriptActivity extends Activity {
         try{
             if((source==null&&!TranscriptStore.valid(transcriptKey))||message<=0||attachment<=0||!getDatabasePath(DeepChatContext.dbName(archive)).isFile()){finish();return;}
         }catch(IllegalArgumentException invalid){finish();return;}
-        android.content.SharedPreferences prefs=getSharedPreferences("speech_settings",MODE_PRIVATE);
-        String preferred=prefs.getString("model",null);
-        language=SpeechLanguagePolicy.normalize(prefs.getString("language","ru"));
-        spec=SpeechModelFiles.initialSelection(this,preferred,language);
+        try(SpeechSettingsStore settings=new SpeechSettingsStore(this)){
+            SpeechSettingsStore.Snapshot snapshot=settings.read();
+            language=snapshot.language;
+            spec=SpeechModelFiles.initialSelection(this,snapshot.model,language);
+        }catch(RuntimeException failure){
+            Toast.makeText(this,"Не удалось открыть настройки распознавания",Toast.LENGTH_LONG).show();
+            finish();return;
+        }
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(14),dp(12),dp(14),dp(20));body.setBackgroundColor(palette.background);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(body);setContentView(scroll);
@@ -77,12 +81,18 @@ public final class MediaTranscriptActivity extends Activity {
         settingsPanel.addView(text("GigaAM v3 — быстрый вариант для русского. v4 экспериментальная: точнее на короткой чистой речи, но не всегда на длинной или шумной. Для других языков выбери Whisper. Модели скачиваются отдельно.",13));
         modelButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Модель распознавания")
             .setSingleChoiceItems(new String[]{"Whisper Tiny · ~104 МБ","Whisper Base · ~161 МБ","GigaAM v3 · русский · быстрый","GigaAM v4 · русский · эксперимент · ~247 МБ"},spec==SpeechModelFiles.TINY?0:spec==SpeechModelFiles.BASE?1:spec==SpeechModelFiles.GIGA?2:3,(d,n)->{
-                spec=n==0?SpeechModelFiles.TINY:n==1?SpeechModelFiles.BASE:n==2?SpeechModelFiles.GIGA:SpeechModelFiles.GIGA4;
-                prefs.edit().putString("model",spec.key).apply();d.dismiss();refresh();
+                SpeechModelFiles.Spec chosen=n==0?SpeechModelFiles.TINY:n==1?SpeechModelFiles.BASE:n==2?SpeechModelFiles.GIGA:SpeechModelFiles.GIGA4;
+                try(SpeechSettingsStore settings=new SpeechSettingsStore(this)){
+                    settings.setModel(chosen.key);spec=chosen;
+                }catch(RuntimeException failure){status.setText("Не удалось сохранить модель. Предыдущий выбор сохранён.");}
+                d.dismiss();refresh();
             }).setNegativeButton("Отмена",null).show());
         languageButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Язык речи")
             .setSingleChoiceItems(new String[]{"Русский","Английский","Определять автоматически"},SpeechLanguagePolicy.choice(language),(d,n)->{
-                language=SpeechLanguagePolicy.fromChoice(n);prefs.edit().putString("language",language).apply();
+                String chosen=SpeechLanguagePolicy.fromChoice(n);
+                try(SpeechSettingsStore settings=new SpeechSettingsStore(this)){
+                    settings.setLanguage(chosen);language=chosen;
+                }catch(RuntimeException failure){status.setText("Не удалось сохранить язык. Предыдущий выбор сохранён.");}
                 d.dismiss();refresh();
             }).setNegativeButton("Отмена",null).show());
         download=button("Скачать / проверить модель");settingsPanel.addView(download);
