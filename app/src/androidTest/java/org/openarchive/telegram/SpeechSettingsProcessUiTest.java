@@ -80,6 +80,18 @@ public final class SpeechSettingsProcessUiTest {
                 require(By.textStartsWith("Настройки · base · RU"));
                 assertEquals("base",reader.read().model);
                 assertEquals("ru",reader.read().language);
+                require(By.textStartsWith("Whisper Base ·")).click();
+                require(By.text("Автоматически (по языку и памяти)")).click();
+                require(By.textStartsWith("Настройки · авто → "));
+                assertNull("Automatic mode must clear explicit selection",reader.read().model);
+                assertTrue("Automatic mode must allow changing language",require(By.text("Язык: русский")).isEnabled());
+                require(By.text("Язык: русский")).click();
+                require(By.text("Английский")).click();
+                require(By.text("Язык: английский"));
+                assertNull(reader.read().model);
+                assertEquals("en",reader.read().language);
+                String automatic=require(By.textStartsWith("Настройки · авто → ")).getText();
+                assertFalse("Automatic English must not select Russian-only models",automatic.contains("gigaam"));
             }finally{
                 device.pressBack();
                 reader.setModel(original.model);
