@@ -145,6 +145,10 @@ final class InlineTranscriptView extends LinearLayout {
             }
             else if(msg.what==InlineSpeechService.PROGRESS&&gate.isConnected()){toggle.setText(value+" · отмена");}
             else if(msg.what==InlineSpeechService.DONE&&gate.isConnected()){release(false);corrected=msg.getData().getBoolean("corrected");show(value);}
+            else if(msg.what==InlineSpeechService.REPAIR_REQUIRED){
+                release(false);fail(value);
+                if(!install)offerRepair(model,language);
+            }
             else if(msg.what==InlineSpeechService.ERROR){release(false);fail(value);}
             return true;
         }));
@@ -173,6 +177,15 @@ final class InlineTranscriptView extends LinearLayout {
                 connection=null;fail("Не удалось запустить распознавание");
             }
         }catch(RuntimeException error){connection=null;fail("Не удалось запустить распознавание");}
+    }
+    private void offerRepair(String model,String language){
+        final int token=generation;
+        new FontDialog.Builder(host).setTitle("Восстановить модель?")
+            .setMessage("Проверим файлы выбранной модели и скачаем недостающие или повреждённые. Сохранённые расшифровки не изменятся.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Восстановить",(dialog,which)->{
+                if(!current(token)||busy)return;
+                busy=true;render();resolve(++generation,model,language,true);
+            }).show();
     }
     private void release(boolean stop){
         if(requestGate!=null){requestGate.close();requestGate=null;}
