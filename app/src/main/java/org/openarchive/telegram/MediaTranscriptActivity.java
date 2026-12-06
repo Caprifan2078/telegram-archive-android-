@@ -74,10 +74,10 @@ public final class MediaTranscriptActivity extends Activity {
         settingsToggle.setOnClickListener(v->{settingsOpen=!settingsOpen;refresh();});
         modelButton=button("");settingsPanel.addView(modelButton);
         languageButton=button(SpeechLanguagePolicy.label(spec.key,language));settingsPanel.addView(languageButton);
-        settingsPanel.addView(text("GigaAM — лучший результат на небольшом тесте русской речи; для других языков выбери Whisper. Модели скачиваются отдельно. Слова на границах аудиоблоков могут теряться.",13));
+        settingsPanel.addView(text("GigaAM v3 — быстрый вариант для русского. v4 экспериментальная: точнее на короткой чистой речи, но не всегда на длинной или шумной. Для других языков выбери Whisper. Модели скачиваются отдельно.",13));
         modelButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Модель распознавания")
-            .setSingleChoiceItems(new String[]{"Whisper Tiny · ~104 МБ","Whisper Base · ~161 МБ","GigaAM v3 · русский · ~170 МБ · рекомендуем для RU"},spec==SpeechModelFiles.TINY?0:spec==SpeechModelFiles.BASE?1:2,(d,n)->{
-                spec=n==0?SpeechModelFiles.TINY:n==1?SpeechModelFiles.BASE:SpeechModelFiles.GIGA;
+            .setSingleChoiceItems(new String[]{"Whisper Tiny · ~104 МБ","Whisper Base · ~161 МБ","GigaAM v3 · русский · быстрый","GigaAM v4 · русский · эксперимент · ~247 МБ"},spec==SpeechModelFiles.TINY?0:spec==SpeechModelFiles.BASE?1:spec==SpeechModelFiles.GIGA?2:3,(d,n)->{
+                spec=n==0?SpeechModelFiles.TINY:n==1?SpeechModelFiles.BASE:n==2?SpeechModelFiles.GIGA:SpeechModelFiles.GIGA4;
                 prefs.edit().putString("model",spec.key).apply();d.dismiss();refresh();
             }).setNegativeButton("Отмена",null).show());
         languageButton.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Язык речи")
@@ -147,7 +147,7 @@ public final class MediaTranscriptActivity extends Activity {
     private void refresh(){
         boolean available=runtimeAvailable();
         modelButton.setText(spec.label+(SpeechModelFiles.present(getNoBackupFilesDir(),spec)?" · установлен":" · не скачан"));
-        modelButton.setEnabled(!busy);languageButton.setEnabled(!busy&&spec!=SpeechModelFiles.GIGA);
+        modelButton.setEnabled(!busy);languageButton.setEnabled(!busy&&!SpeechLanguagePolicy.russianOnly(spec.key));
         languageButton.setText(SpeechLanguagePolicy.label(spec.key,language));
         settingsToggle.setText("Настройки · "+spec.key+" · "+SpeechLanguagePolicy.shortLabel(spec.key,language)+(settingsOpen?"  ▾":"  ›"));
         settingsPanel.setVisibility(settingsOpen?android.view.View.VISIBLE:android.view.View.GONE);
