@@ -25,6 +25,9 @@ public final class SovaHumanSpeechBenchmarkTest {
     @Test public void baseHumanRussian()throws Exception{benchmark(SpeechModelFiles.BASE);}
     @Test public void gigaAmHumanRussian()throws Exception{benchmark(SpeechModelFiles.GIGA);}
 
+    /** A conservative pilot gate on pinned human speech, not a universal accuracy certificate. */
+    @Test public void gigaAmHumanRussianQualityGate()throws Exception{benchmark(SpeechModelFiles.GIGA,true);}
+
     private JSONArray manifest()throws Exception{
         try(InputStream in=assets.open(DIR+"manifest.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;
@@ -38,7 +41,9 @@ public final class SovaHumanSpeechBenchmarkTest {
         }
     }
 
-    private void benchmark(SpeechModelFiles.Spec spec)throws Exception{
+    private void benchmark(SpeechModelFiles.Spec spec)throws Exception{benchmark(spec,false);}
+
+    private void benchmark(SpeechModelFiles.Spec spec,boolean enforcePilotGate)throws Exception{
         JSONArray entries=manifest();
         AtomicBoolean cancel=new AtomicBoolean();
         SpeechModelFiles.install(target.getNoBackupFilesDir(),spec,cancel,ignored->{});
@@ -92,10 +97,20 @@ public final class SovaHumanSpeechBenchmarkTest {
             }finally{file.delete();}
         }
         assertEquals(COUNT,completed+failures);
+        double microWer=(double)errors/words;
+        double microCer=(double)charErrors/chars;
+        double rtf=elapsed*16.0/durationSamples;
         android.util.Log.i("SovaSpeechQA",String.format(Locale.ROOT,
             "summary model=%s attempted=%d completed=%d failed=%d quality_pass=%d micro_wer=%.4f (%d/%d) micro_cer=%.4f (%d/%d) rtf=%.4f",
-            spec.key,COUNT,completed,failures,passed,(double)errors/words,errors,words,(double)charErrors/chars,charErrors,chars,elapsed*16.0/durationSamples));
-        // Diagnostic coverage only: the separate strict quality gate remains unchanged.
+            spec.key,COUNT,completed,failures,passed,microWer,errors,words,microCer,charErrors,chars,rtf));
         assertTrue("All human speech inferences failed for "+spec.key,completed>0);
+        if(enforcePilotGate){
+            assertEquals("Every pinned human speech clip must complete",COUNT,completed);
+            assertEquals("No decoder errors are accepted by the GigaAM pilot gate",0,failures);
+            assertTrue("At least 10/12 clips must meet per-clip WER 35% and CER 25%; got "+passed,passed>=10);
+            assertTrue("GigaAM aggregate human-speech WER must be <=20%; got "+microWer,microWer<=0.20);
+            assertTrue("GigaAM aggregate human-speech CER must be <=8%; got "+microCer,microCer<=0.08);
+            assertTrue("GigaAM must remain faster than 2x real time on the CI emulator; RTF="+rtf,rtf<=2.0);
+        }
     }
 }
