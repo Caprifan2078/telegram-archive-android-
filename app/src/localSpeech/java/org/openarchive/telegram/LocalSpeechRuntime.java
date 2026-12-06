@@ -19,11 +19,15 @@ public final class LocalSpeechRuntime {
     }
     // Internal comparison hook; normal application calls always use adaptive boundaries.
     static String recognizeWithBoundaryMode(Context context,Uri uri,String modelKey,String language,AtomicBoolean cancel,Consumer<String> progress,boolean adaptive)throws Exception{
+        return recognizeWithEnhancement(context,uri,modelKey,language,cancel,progress,adaptive,false);
+    }
+    // Diagnostic hook only. Production recognition remains bit-for-bit on the prior input path.
+    static String recognizeWithEnhancement(Context context,Uri uri,String modelKey,String language,AtomicBoolean cancel,Consumer<String> progress,boolean adaptive,boolean enhance)throws Exception{
         SpeechModelFiles.Spec spec=SpeechModelFiles.byKey(modelKey);
         File dir=SpeechModelFiles.verify(context.getNoBackupFilesDir(),spec,cancel);
         SpeechModelFiles.cancelled(cancel);
         try{
-            return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.TAIL_FRAMES,adaptive);
+            return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.TAIL_FRAMES,adaptive,enhance);
         }catch(DecoderLoop first){
             // Retry the same selected Whisper model with a different end-of-audio
             // padding, only for a detected repetition failure. Never store partial
@@ -32,7 +36,7 @@ public final class LocalSpeechRuntime {
             if(SpeechModelFiles.isGigaAm(spec))throw first;
             progress.accept("Повторы в ответе модели. Повторяю распознавание с другим окончанием звука…");
             try{
-                return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.RETRY_TAIL_FRAMES,adaptive);
+                return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.RETRY_TAIL_FRAMES,adaptive,enhance);
             }catch(DecoderLoop second){
                 second.addSuppressed(first);throw second;
             }
@@ -43,7 +47,7 @@ public final class LocalSpeechRuntime {
             ". Попробуй другую модель или язык; ненадёжный текст не сохранён.");}
     }
     private static String recognizeAttempt(Context context,Uri uri,SpeechModelFiles.Spec spec,File dir,
-            String language,AtomicBoolean cancel,Consumer<String> progress,int tailFrames,boolean adaptive)throws Exception{
+            String language,AtomicBoolean cancel,Consumer<String> progress,int tailFrames,boolean adaptive,boolean enhance)throws Exception{
         SpeechModelFiles.cancelled(cancel);
         OfflineModelConfig model=new OfflineModelConfig();
         if(SpeechModelFiles.isGigaAm(spec)){
@@ -83,7 +87,7 @@ public final class LocalSpeechRuntime {
                 progress.accept("Распознаю звук с "+stamp+"…");
                 OfflineStream stream=recognizer.createStream();
                 try{
-                    stream.acceptWaveform(samples,rate);
+                    stream.acceptWaveform(enhance?SpeechNoiseReduction.apply(samples,rate,cancel):samples,rate);
                     recognizer.decode(stream);
                     SpeechModelFiles.cancelled(cancel);
                     String result=recognizer.getResult(stream).getText().trim();
