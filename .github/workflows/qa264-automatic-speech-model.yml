@@ -1,0 +1,78 @@
+name: QA264 automatic speech model and language selection UI
+on:
+  push:
+    branches: [qa/qa264-automatic-speech-model-20261206]
+    paths:
+      - '.github/workflows/qa264-automatic-speech-model.yml'
+      - '.github/scripts/**'
+      - 'app/src/main/**'
+      - 'app/src/localSpeech/**'
+      - 'app/src/androidTest/java/**'
+      - 'app/src/androidTest/assets/qa-human-*/**'
+      - 'app/src/test/**'
+      - 'app/build.gradle'
+      - 'build.gradle'
+      - 'gradle/**'
+permissions:
+  contents: read
+concurrency:
+  group: qa264-settings-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  settings:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: Android SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Verify pinned native speech dependency
+        run: bash .github/scripts/fetch-speech-runtime.sh
+      - name: Compile native runtime, instrumentation and JVM regressions
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaLocalModel=true -PqaLocalSpeech=true -PqaProtectedArchiveInstrumentation=true
+      - name: Verify x86_64 native runtime inventory
+        run: |
+          set -euo pipefail
+          count="$(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk' | wc -l)"
+          [[ "$count" -eq 1 ]]
+          apk="$(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk' -print -quit)"
+          bash .github/scripts/verify-full-native.sh "$apk" app/libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar x86_64
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run manual and automatic model picker regression
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 5120M
+          disk-size: 12288M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: bash .github/scripts/qa263-speech-ui-process-audit.sh
+      - name: Preserve metrics and machine-readable test results only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa263-settings-evidence
+          path: |
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            app/build/qa263-ui-evidence/
+          retention-days: 14
