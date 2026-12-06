@@ -46,7 +46,7 @@ public final class SpeechModelSelectionTest {
         assertSame(SpeechModelFiles.GIGA,SpeechModelFiles.initialSelection("gigaam","en",true,true,true,300L*mb));
         assertSame(SpeechModelFiles.BASE,SpeechModelFiles.initialSelection("base","ru",true,true,true,300L*mb));
     }
-    @Test public void gigaAmV4IsPinnedButNeverAutoSelectedBeforeComparison(){
+    @Test public void gigaAmV4IsPinnedAndNeverAutoSelected(){
         SpeechModelFiles.Spec candidate=SpeechModelFiles.GIGA4;
         assertSame(candidate,SpeechModelFiles.byKey("gigaam_v4"));
         assertEquals("c31066d47cb52bca492b1f770c087fe95cdbe913",candidate.revision);
@@ -60,12 +60,12 @@ public final class SpeechModelSelectionTest {
         assertFalse(SpeechModelFiles.hasEnoughMemory(candidate,2L*SpeechModelFiles.MIB,true));
         assertTrue(SpeechModelFiles.isGigaAm(candidate));
         assertFalse(SpeechModelFiles.isGigaAm(SpeechModelFiles.BASE));
-        // Even when installed, v4 is opt-in until same-corpus quality and device RAM are measured.
+        // v4 remains an explicit experimental choice; automatic policy stays unchanged.
         assertSame(SpeechModelFiles.GIGA,SpeechModelFiles.initialSelection(null,"ru",true,true,true,2000L*SpeechModelFiles.MIB));
     }
     @Test public void existingChoiceAlwaysWins(){
-        for(String lang:new String[]{"ru","auto"})
-            for(String key:new String[]{"tiny","base","gigaam"})
+        for(String lang:new String[]{"ru","en","auto"})
+            for(String key:new String[]{"tiny","base","gigaam","gigaam_v4"})
                 assertSame(SpeechModelFiles.byKey(key),SpeechModelFiles.initialSelection(key,lang,true,true,true,false));
     }
     @Test public void newRussianUsersPreferGigaOnlyWhenMemoryAllows(){
