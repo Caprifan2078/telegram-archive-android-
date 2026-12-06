@@ -1,3 +1,23 @@
+## 06.12.2026 — QA251 PASS; следующий этап QA252 GigaAM v4
+
+**Продолжать с ветки:** `qa/qa251-gigaam-human-quality-gate-20261206`, с её текущего latest HEAD. Код, проверенный QA251, HEAD `4db55e1ca4930352a051a65883042d42d25ebfa7`; все последующие коммиты в этой ветке меняли только документы. PR [#273](https://github.com/Caprifan2078/telegram-archive-android-/pull/273) открыт, не слит.
+
+**QA250 подтверждён:** commit `43f772a56fab262bcc63afcf068746fbf14466e9`, PR #272 открыт; QA249 PR #271 также открыт. CI [47554968589](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589): 409/409 Android API35 emulator tests (91+72+169+77), 464/464 JVM, 0 skipped/failures. ARM64 manual preview собрана, v2 signature, package/version/label/ABI проверены. APK package `org.openarchive.telegram.qa.manualqa25020261205`, versionName `0.52-qa250-preview`, SHA-256 `07a36c46ddf7462d56cea9810bd82285e46edb69f3b027a1a6f61c5d818eaaad`. Отдельный applicationId и временный CI signing key; не совместимое обновление старой установки.
+
+**QA251 подтверждён:** CI [47601763246](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601763246) SUCCESS. JVM XML: 464/464; целевые Android instrumentation: 2/2; 0 failures/errors/skips. GigaAM v3 на SOVA RuDevices: 12/12 completed, 0 decoder failures, 11/12 per-clip pass, micro WER 14.17%, CER 3.48%, RTF 0.5275. Long A/B: fixed 3/3, WER 15.00%, CER 4.07%, RTF 0.2365; adaptive 3/3, WER 12.78%, CER 3.19%, RTF 0.2343. Adaptive хуже на первом файле, но выигрывает в агрегате. Это пилот на 12 клипах, не универсальная ASR-сертификация. Методика: `docs/qa/QA251_GIGAAM_HUMAN_RUSSIAN_GATE_RU.md`.
+
+**Следующая работа — QA252: GigaAM v4 side-by-side, не менять default заранее.**
+- Официальный GigaAM repo сообщает GigaAM-v4 (2026-11): Zapformer, RU+EN, streaming 160/320/640 ms, native VAD; вендор заявляет около 35% улучшения WER относительно v3. Это claim производителя, проверять на нашем корпусе.
+- Найден Community Sherpa-ONNX NeMo-transducer export, заявлено тестирование с Sherpa-ONNX 2.0.3 (та же версия AAR в приложении), offline RU+EN, 64 mel bins, MIT. HuggingFace repo `Dmitriy-yiu/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28`, immutable revision `c31066d47cb52bca492b1f770c087fe95cdbe913`. Files: encoder.int8.onnx 240,077,125 bytes SHA256 `fb46dc31e87e4984dae9a2505dceb2cb9bf7b45dc12992dd09425dc0a773ce9d`; decoder.onnx 4,600,143 bytes SHA256 `af4b2b18119edd8886f7f1707e425fdf6d33b04fecee10694946c097b75073d2`; joiner.onnx 2,712,927 bytes SHA256 `5dd00da87105cefba92ee239a04d6e1fdb8b22c3e8240223aa435da732828aee`; tokens.txt 9,982 bytes SHA256 `4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923`.
+- Model conversion is unofficial; source GigaAM-v4 MIT. Download only ONNX/token files, do not execute conversion code. Use immutable revision and verify every SHA256.
+- Add candidate as opt-in/test-only model. Keep GigaAM v3 default until v4 passes same 12 RU clips, English FLEURS clips, long audio and decoder stability. Measure RAM/PSS, free memory floor, disk use, cold load, RTF on x86_64 emulator; physical ARM64 remains a separate required check.
+- Independent long-call benchmark reports v4 can be worse than v3 on its meeting corpus; therefore no automatic upgrade based on vendor WER alone.
+
+**Не подтверждено:** QA250 APK на физическом ARM64 телефоне; совместимость подписи со старой пользовательской APK и обновление с сохранением данных; полный пользовательский прогон реального архива. Не устанавливать QA250 preview поверх старой установки. Ручной тест архива проводить только на копии. Пользовательские Telegram-архивы в GitHub/CI не передавать.
+
+**Документы обновлены:** README, WORK_LOG, TEST_REPORT, BUG_STATUS, PROJECT_PASSPORT, docs/STATUS_RU и QA251 gate note. Исторические записи ниже сохранены; продолжать с этого блока, не сбрасывать проект и не менять `main`.
+
+
 ## 19.11.2026 — QA UX-структура, безопасная корзина (продолжение)
 
 **Рабочая ветка:** `qa/ux-structure-trash-20261118`. **Текущий код/тесты:** `c1ec5856cb2ed3ef5fefffd751894b1a49e14a59`. **`main` не трогать**, SHA `3d9c1a43842f8667b203c8b7bf62b4106cb5a79e`.

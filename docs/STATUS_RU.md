@@ -1,5 +1,24 @@
 # Telegram Archive Viewer — проверенное состояние разработки
 
+## Актуальный срез 06.12.2026
+
+**Состояние Stable:** не выпущен. Все последние изменения находятся в последовательных QA-ветках; `main` не менялась (SHA `3d9c1a43842f8667b203c8b7bf62b4106cb5a79e`).
+
+**Последняя полностью подтверждённая версия — QA250:** PR #272, commit `43f772a56fab262bcc63afcf068746fbf14466e9`. CI [47554968589](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589): 409/409 Android API35 emulator tests (91+72+169+77), 464/464 JVM, 0 skipped/failures. Отдельная ARM64 preview собрана, проверены package/version/label/ABI и APK Signature Scheme v2. APK использует отдельный applicationId и временный CI signing key; безопасное обновление старой установки не подтверждено.
+
+**Исправления QA250:** заголовок переписки «История сообщений»; синхронизация связанных UI-проверок; bounded retry для transient Accessibility stale node в тесте пагинации заметок; единая политика RAM для Tiny/Base/GigaAM v3 (500/750/1100 MiB) во всех точках выбора и запуска.
+
+**QA251 — human Russian gate пройден:** PR #273 открыт на ветке `qa/qa251-gigaam-human-quality-gate-20261206`. [CI run 47601763246](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601763246) SUCCESS. GigaAM v3: 12/12 completed, 0 decoder failures, 11/12 per-clip pass, WER 14.17%, CER 3.48%, RTF 0.5275; 464/464 JVM и 2/2 целевых Android instrumentation теста. Long fixed WER 15.00%, adaptive 12.78%; обе ветки 3/3 без ошибок, но на первом файле adaptive хуже. Методика и ограничения: [QA251 GigaAM human Russian gate](qa/QA251_GIGAAM_HUMAN_RUSSIAN_GATE_RU.md).
+
+**Результаты речи до QA251:** диагностический SOVA run [47518408866](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47518408866): GigaAM 12/12 completed, 11/12 per-clip pass, micro WER 14.17%, CER 3.48%; Base WER 44.17%; Tiny WER 61.67%. Long-speech run [47532650280](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47532650280): на трёх составных записях fixed WER 15.00%, adaptive 12.78%; малая выборка, только диагностика. Синтетическая eSpeak NG речь отдельно выявила слабые результаты/пустые выводы и decoder loops; этот сигнал сохраняется.
+
+**Ограничения:** QA250/QA251 выполняются на Android API35 x86_64 emulator; реальный ARM64 телефон ещё не проверен. Не устанавливать QA250 preview поверх старой установки: исходный пользовательский сертификат неизвестен. Пользовательские Telegram-архивы в GitHub/CI не передавать; ручные проверки выполнять только на копии экспорта.
+
+**Продолжение:** читать `README.md`, `NEXT_SESSION_HANDOFF.md`, `WORK_LOG.md`, `TEST_REPORT.md`, `BUG_STATUS.md`. Исторические записи ниже сохранены; при расхождении актуален этот срез и фактические CI-артефакты.
+
+---
+
+
 **Срез:** 26 октября 2026. **Ветка продолжения:** `qa/v052-duplicate-id-safety-20261026`.
 **Репозиторий:** `Caprifan2078/telegram-archive-android-` (**Public** на момент проверки 26.10.2026; публичность в этом сеансе не изменялась).
 **Статус:** экспериментальная QA, не Stable. Версия Android Gradle пока **0.51**:

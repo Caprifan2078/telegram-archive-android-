@@ -1,5 +1,18 @@
 # Паспорт Telegram Archive — QA Work
 
+## Актуальный срез 06.12.2026
+
+- Репозиторий: `Caprifan2078/telegram-archive-android-`.
+- `main` SHA `3d9c1a43842f8667b203c8b7bf62b4106cb5a79e`, не изменён.
+- QA250: commit `43f772a56fab262bcc63afcf068746fbf14466e9`, PR #272 открыт. CI [47554968589](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589): 409/409 Android API35 emulator tests, 464/464 JVM, 0 skipped/failures. ARM64 manual preview package/version/signature/ABI checked; не обновление старой установки без исходного signing key.
+- QA251: PR #273 открыт, branch `qa/qa251-gigaam-human-quality-gate-20261206`; CI [47601763246](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601763246) PASS. 464/464 JVM, 2/2 targeted Android instrumentation tests. GigaAM v3 on 12 SOVA human Russian clips: 12/12 completed, 0 decoder failures, 11/12 per-clip pass, WER 14.17%, CER 3.48%, RTF 0.5275. Long A/B fixed WER 15.00%, adaptive 12.78%; 3 clips only, adaptive worse on sample 0.
+- QA251 gate methodology and limitations: `docs/qa/QA251_GIGAAM_HUMAN_RUSSIAN_GATE_RU.md`. This is a limited pilot, not a universal Russian ASR certificate.
+- QA252 next: compare GigaAM v4 with v3 on the same RU corpus, add English and long audio, measure RAM/PSS/RTF. Candidate ONNX model is an unofficial Sherpa-ONNX 2.0.3 conversion pinned to HF revision `c31066d47cb52bca492b1f770c087fe95cdbe913` with all four file hashes documented in `NEXT_SESSION_HANDOFF.md`. Do not switch default before tests.
+- Known limitation: QA tests used x86_64 Android emulator, not a physical ARM64 phone. Original user APK signing certificate unavailable; no safe update/upgrade claim. No personal Telegram archives in repo. Stable release not issued.
+
+Continue from QA251, preserve old QA history below, and do not reset or rewrite `main`.
+
+
 Репозиторий https://github.com/Caprifan2078/telegram-archive-android-; рабочая ветка `qa/work-modular-audit-00-18`. Продолжать от актуального HEAD ветки, не от main. Основа QA-00: 9caf6ca; код исправления диалога: a4db7ce; последующий тест прокрутки: 27fcb4e. Данные Telegram в GitHub не публиковать.
 
 Существующее локальное Android-приложение Java/SQLite для просмотра Telegram-экспортов. Gradle/Android, minSdk 26, targetSdk 35; конфигурация workQa: applicationId org.openarchive.telegram.qa.workqa20261028, versionCode 51 при значении по умолчанию, debug-подпись. Это значения конфигурации, не независимо разобранного manifest APK. Совместимость ключа пользовательской установки не подтверждена; удаление приложения запрещено.

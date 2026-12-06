@@ -1,3 +1,36 @@
+## 06.12.2026 — QA250 integrated regression and ARM64 preview
+
+**CI:** [run 47554968589](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589), commit `43f772a56fab262bcc63afcf068746fbf14466e9`, QA250 PR #272.
+- Android API35 x86_64 emulator shards: 91/91, 72/72, 169/169, 77/77 — **409/409 PASS**, 0 skipped, 0 failed.
+- JVM XML: **464/464 PASS**, 0 failures, 0 errors, 0 skipped; 96 XML files counted independently.
+- Host visual stress and prepare/build jobs PASS.
+- ARM64 manual preview: separate package `org.openarchive.telegram.qa.manualqa25020261205`, versionCode 52, versionName `0.52-qa250-preview`, app label `Telegram Archive 0.52 QA`, minSdk 26, targetSdk 35, ABI `arm64-v8a`; CI verified APK Signature Scheme v2 and metadata.
+- APK SHA-256: `07a36c46ddf7462d56cea9810bd82285e46edb69f3b027a1a6f61c5d818eaaad`. Artifact is a manual preview with a temporary CI signing key and isolated applicationId; it is not a compatible update for a pre-existing installation.
+
+**Changes covered:** chat subtitle now says «История сообщений»; linked UI navigation assertions updated; notes pagination click helper re-finds stale Accessibility nodes with a bounded retry; speech-model minimum RAM thresholds are centralized and shared by automatic selection, transcript activity and inline service. JVM boundary tests cover exact threshold inclusion/exclusion and low-memory rejection.
+
+## 06.12.2026 — QA251 human Russian speech quality gate PASS
+
+**CI:** [run 47601763246](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601763246), branch `qa/qa251-gigaam-human-quality-gate-20261206`, tested code HEAD `4db55e1ca4930352a051a65883042d42d25ebfa7`. PR #273 remains open; subsequent commits on the branch only refresh documentation.
+
+- JVM XML independently counted: **464/464 PASS**, 0 failures, 0 errors, 0 skipped across 93 result XML files.
+- Android instrumentation: **2/2 PASS**, 0 failures/errors/skips: `SovaHumanSpeechBenchmarkTest#gigaAmHumanRussianQualityGate` and `LongSpeechBoundaryBenchmarkTest#compareFixedAndAdaptiveGigaAm`.
+- GigaAM v3 on pinned SOVA RuDevices human Russian test split: attempted 12, completed 12, decoder failures 0, per-clip pass 11/12, micro WER **14.17%** (17/120), micro CER **3.48%** (20/574), RTF **0.5275**. All pilot gate conditions met: 12/12, 0 decoder failures, >=10/12 per-clip WER<=35% and CER<=25%, aggregate WER<=20%, CER<=8%, RTF<=2.0.
+- Long-speech fixed: 3/3, WER **15.00%**, CER **4.07%**, RTF **0.2365**.
+- Long-speech adaptive: 3/3, WER **12.78%**, CER **3.19%**, RTF **0.2343**. Adaptive loses on sample 0 (15.00% vs fixed 11.67%) but wins in aggregate; only three composite clips, so no universal claim.
+- Artifact [qa251-gigaam-human-quality-evidence](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601763246) downloaded and XML/metrics independently checked. Raw audio and hypotheses are not included.
+- This is a reproducible 12-clip pilot, not a universal Russian ASR certificate and not physical ARM64 certification. eSpeak NG synthetic diagnostic failures remain separate and visible.
+
+**Next:** QA252 side-by-side GigaAM v4 vs v3 on the same human Russian clips, plus English and long audio; measure memory/RTF before any default model change.
+
+## Historical speech diagnostics (not release certification)
+
+- [QA231 run 47518408866](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47518408866): GigaAM 12/12 completed, 11/12 per-clip pass, micro WER 14.17%, CER 3.48%, RTF 0.5683; Base WER 44.17%; Tiny WER 61.67%. Fixed 12-clip SOVA RuDevices pilot.
+- [QA236 run 47532650280](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47532650280): 3 paired long recordings, fixed WER 15.00%, adaptive WER 12.78%; 3/3 inferences completed per mode. Small diagnostic set; no universal accuracy claim.
+- QA229 native diagnostic [47517436773](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47517436773) failed: GigaAM and Base performed poorly on the generated eSpeak NG TTS sample, and Tiny showed decoder loops. Keep this synthetic speech/codec stress as a separate robustness signal; do not silently discard the failure or conflate it with human-speech results.
+
+---
+
 ## 18.11.2026 — UI чат/импорт и изолированная сборка APK
 
 [CI 44216022009](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/44216022009): Android 11 emulator, 15 тестов, **0 skipped/failed**, compile/JVM PASS. Классы: `QaUiChatNavigationRegressionTest`, `QaStandaloneHtmlImportRegressionTest`, `UiSmokeTest`, `Qa00NavigationCoreTest`. Воспроизведённые RED и их исправления задокументированы в `NEXT_SESSION_HANDOFF.md` и логе CI.
