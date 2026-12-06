@@ -1,5 +1,17 @@
 # Паспорт Telegram Archive — QA Work
 
+## Актуальный срез 06.12.2026
+
+- Репозиторий: `Caprifan2078/telegram-archive-android-`.
+- `main` SHA `3d9c1a43842f8667b203c8b7bf62b4106cb5a79e`, не изменён.
+- QA250: commit `43f772a56fab262bcc63afcf068746fbf14466e9`, PR #272 открыт. CI [47554968589](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589): 409/409 Android API35 emulator tests, 464/464 JVM, 0 skipped/failures. ARM64 manual preview package/version/signature/ABI checked; not a user-installable update without matching original signing key.
+- QA251: branch `qa/qa251-gigaam-human-quality-gate-20261206`; current handoff at top of `NEXT_SESSION_HANDOFF.md`. Run [47601214407](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601214407) tests native GigaAM on a pinned 12-clip SOVA human Russian corpus and reruns fixed/adaptive long-speech A/B. Verify final result before reporting.
+- Speech pilot evidence from earlier run: GigaAM 12/12 completed, 11/12 per-clip pass, WER 14.17%, CER 3.48%; Base WER 44.17%, Tiny WER 61.67%. Three long composite recordings: adaptive WER 12.78% vs fixed 15.00%; small diagnostic sample only.
+- Known limitation: QA tests used x86_64 Android emulator, not a physical ARM64 phone. Original user APK signing certificate unavailable; no safe update/upgrade claim. No personal Telegram archives in repo. Stable release not issued.
+
+Continue from QA251, preserve old QA history below, and do not reset or rewrite `main`.
+
+
 Репозиторий https://github.com/Caprifan2078/telegram-archive-android-; рабочая ветка `qa/work-modular-audit-00-18`. Продолжать от актуального HEAD ветки, не от main. Основа QA-00: 9caf6ca; код исправления диалога: a4db7ce; последующий тест прокрутки: 27fcb4e. Данные Telegram в GitHub не публиковать.
 
 Существующее локальное Android-приложение Java/SQLite для просмотра Telegram-экспортов. Gradle/Android, minSdk 26, targetSdk 35; конфигурация workQa: applicationId org.openarchive.telegram.qa.workqa20261028, versionCode 51 при значении по умолчанию, debug-подпись. Это значения конфигурации, не независимо разобранного manifest APK. Совместимость ключа пользовательской установки не подтверждена; удаление приложения запрещено.
