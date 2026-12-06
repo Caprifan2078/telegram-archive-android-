@@ -1,6 +1,6 @@
 # QA251 — пилотный gate GigaAM на человеческой русской речи
 
-**Состояние:** CI run 47601763246 выполняется; итоговые цифры внести только после проверки XML и метрик.  
+**Состояние:** PASS. [CI run 47601763246](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601763246), tested code HEAD `4db55e1ca4930352a051a65883042d42d25ebfa7`.  
 **Ветка:** `qa/qa251-gigaam-human-quality-gate-20261206`  
 **Основа:** QA250, commit `43f772a56fab262bcc63afcf068746fbf14466e9`.
 
@@ -51,14 +51,15 @@ Raw hypotheses и аудиофайлы в артефакты не выгружа
 - Отдельный eSpeak NG synthetic diagnostic ранее выявил слабые результаты/пустой вывод для GigaAM и Base и decoder loops у Tiny. Этот сигнал остаётся в диагностике; его нельзя удалять ради зелёного CI.
 - Успешный QA251 не доказывает готовность Stable и не заменяет тест на реальном телефоне.
 
-## Результат
+## Результат — PASS
 
-Запуск: [GitHub Actions 47601763246](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601763246).
+Запуск: [GitHub Actions 47601763246](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601763246). Artifact `qa251-gigaam-human-quality-evidence` независимо скачан и проверен.
 
-Заполнить после завершения:
-- Android instrumentation: TBD
-- GigaAM completed / failed / per-clip pass: TBD
-- micro WER / CER / RTF: TBD
-- long fixed WER / CER / RTF: TBD
-- long adaptive WER / CER / RTF: TBD
-- XML independent verification: TBD
+- Android instrumentation: **2/2 PASS**, 0 failures/errors/skips.
+- JVM XML: **464/464 PASS**, 0 failures/errors/skips across 93 XML files.
+- GigaAM: attempted 12, completed 12, failed 0, per-clip pass 11/12; micro WER **14.17%** (17/120), CER **3.48%** (20/574), RTF **0.5275**. Все pilot-пороги выполнены.
+- Long fixed: 3/3, WER **15.00%**, CER **4.07%**, RTF **0.2365**.
+- Long adaptive: 3/3, WER **12.78%**, CER **3.19%**, RTF **0.2343**. Adaptive хуже на первом файле (15.00% vs fixed 11.67%), но лучше в агрегате. Три составные записи недостаточны для универсального вывода.
+- XML и sample IDs перепроверены независимо; в артефакте только метрики/XML, raw hypotheses/audio не выгружались.
+
+**Вывод:** текущий GigaAM v3 проходит ограниченный воспроизводимый 12-клиповый пилот. Это не сертификат для всех акцентов, устройств или реальных разговоров и не ARM64 hardware certification.
