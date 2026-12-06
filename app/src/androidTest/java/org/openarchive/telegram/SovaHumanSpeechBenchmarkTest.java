@@ -18,6 +18,7 @@ public final class SovaHumanSpeechBenchmarkTest {
     private static final String DIR="qa-human-speech/";
     private static final int COUNT=12;
     private static final String HOLDOUT_DIR="qa-human-holdout/";
+    private static final String STRESS_DIR="qa-human-opus-noise/";
     private static final int HOLDOUT_COUNT=36;
     private static final int HOLDOUT_SEED=257;
     private static final String REVISION="2ee9531804d719cb34f44072355f57f28c22b39e";
@@ -36,6 +37,9 @@ public final class SovaHumanSpeechBenchmarkTest {
     @Test public void gigaAmV3HoldoutRussian()throws Exception{benchmark(SpeechModelFiles.GIGA,false,HOLDOUT_DIR,HOLDOUT_COUNT,HOLDOUT_SEED);}
     @Test public void gigaAmV4HoldoutRussian()throws Exception{benchmark(SpeechModelFiles.GIGA4,false,HOLDOUT_DIR,HOLDOUT_COUNT,HOLDOUT_SEED);}
 
+    @Test public void gigaAmV3NoisyOpus()throws Exception{benchmark(SpeechModelFiles.GIGA,false,STRESS_DIR,COUNT,231);}
+    @Test public void gigaAmV4NoisyOpus()throws Exception{benchmark(SpeechModelFiles.GIGA4,false,STRESS_DIR,COUNT,231);}
+
     private JSONArray manifest(String dir,int count,int seed)throws Exception{
         try(InputStream in=assets.open(dir+"manifest.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;
@@ -45,6 +49,11 @@ public final class SovaHumanSpeechBenchmarkTest {
             assertEquals(REVISION,m.getString("revision"));
             assertEquals("test",m.getString("split"));
             assertEquals(seed,m.getInt("seed"));
+            if(STRESS_DIR.equals(dir)){
+                assertEquals(258,m.getInt("stress_seed"));
+                assertEquals(10,m.getInt("snr_db"));
+                assertEquals("16k",m.getString("bitrate"));
+            }
             assertEquals(count,m.getJSONArray("samples").length());
             return m.getJSONArray("samples");
         }
@@ -73,7 +82,8 @@ public final class SovaHumanSpeechBenchmarkTest {
         HashSet<String> hashes=new HashSet<>();
         for(int i=0;i<entries.length();i++){
             JSONObject row=entries.getJSONObject(i);
-            String name=String.format(Locale.ROOT,"sample-%03d.wav",i);
+            String extension=STRESS_DIR.equals(dir)?".ogg":".wav";
+            String name=String.format(Locale.ROOT,"sample-%03d%s",i,extension);
             assertEquals(name,row.getString("name"));
             assertTrue("Duplicate corpus row",rows.add(row.getInt("row")));
             String hash=row.getString("sha256");
@@ -82,7 +92,7 @@ public final class SovaHumanSpeechBenchmarkTest {
             assertTrue("Missing reference",SpeechBenchmarkMetrics.normalized(reference).split(" ").length>=4);
             long samples=row.getLong("samples");
             assertTrue("Unexpected duration",samples>=16000&&samples<=160000);
-            File file=File.createTempFile("human-speech-",".wav",target.getCacheDir());
+            File file=File.createTempFile("human-speech-",extension,target.getCacheDir());
             try{
                 try(InputStream in=assets.open(dir+name);OutputStream out=new FileOutputStream(file)){
                     byte[] buf=new byte[8192];int n;long size=0;
