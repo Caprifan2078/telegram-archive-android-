@@ -13,7 +13,7 @@ import java.util.function.Consumer;
 
 /** Bound, private speech process. No audio is sent to the network. */
 public final class InlineSpeechService extends Service {
-    static final int START=1, PROGRESS=2, DONE=3, ERROR=4, CANCEL=5;
+    static final int START=1, PROGRESS=2, DONE=3, ERROR=4, CANCEL=5, ACCEPTED=6;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancel=new AtomicBoolean();
     private boolean running;
@@ -31,7 +31,8 @@ public final class InlineSpeechService extends Service {
         if(!TranscriptStore.valid(key)||uri==null||model==null){reply(destination,ERROR,"Недействительный источник");return true;}
         if(!MediaTranscriptActivity.ENGINE_BUSY.compareAndSet(false,true)){reply(destination,ERROR,"Другая расшифровка ещё выполняется");return true;}
         running=true;client=destination;cancel.set(false);
-        worker.execute(()->{
+        reply(destination,ACCEPTED,"Проверяю звук и модель…");
+        try{worker.execute(()->{
             String result=null,error=null;boolean corrected=false;
             try(TranscriptStore store=new TranscriptStore(this)){
                 TranscriptStore.Entry existing=store.get(key);
@@ -64,7 +65,11 @@ public final class InlineSpeechService extends Service {
                 else if(failed!=null)reply(destination,ERROR,failed);
                 else reply(destination,DONE,output,wasCorrected);
             });
-        });return true;
+        });}catch(RejectedExecutionException stopped){
+            running=false;client=null;MediaTranscriptActivity.ENGINE_BUSY.set(false);
+            reply(destination,ERROR,"Движок остановился. Попробуй снова.");
+        }
+        return true;
     }
     private static void reply(Messenger receiver,int what,String value){reply(receiver,what,value,false);}
     private static void reply(Messenger receiver,int what,String value,boolean corrected){

@@ -11,6 +11,10 @@ public final class SpeechConnectionGateTest {
         assertFalse(g.beginBinding());
         assertFalse(g.expire(SpeechConnectionGate.Phase.RESOLVING));
         assertTrue(g.connected());
+        assertTrue(g.canReceive());
+        assertFalse(g.isConnected());
+        assertTrue(g.accepted());
+        assertFalse(g.accepted());
         assertTrue(g.isConnected());
         assertFalse(g.connected());
         assertFalse(g.beginBinding());
@@ -32,22 +36,38 @@ public final class SpeechConnectionGateTest {
         assertFalse(g.isConnected());
     }
 
+    @Test public void admissionTimeoutRejectsLateAcceptance(){
+        SpeechConnectionGate g=new SpeechConnectionGate();
+        assertTrue(g.beginBinding());
+        assertTrue(g.connected());
+        assertTrue(g.canReceive());
+        assertFalse(g.expire(SpeechConnectionGate.Phase.BINDING));
+        assertTrue(g.expire(SpeechConnectionGate.Phase.AWAITING_START));
+        assertFalse(g.accepted());
+        assertFalse(g.canReceive());
+        assertFalse(g.isConnected());
+    }
+
     @Test public void timeoutsCannotCancelActiveInference(){
         SpeechConnectionGate g=new SpeechConnectionGate();
         assertTrue(g.beginBinding());
         assertTrue(g.connected());
+        assertTrue(g.accepted());
         for(SpeechConnectionGate.Phase p:SpeechConnectionGate.Phase.values())
             assertFalse(g.expire(p));
         assertTrue(g.isConnected());
     }
 
     @Test public void cancelledRequestCannotRestart(){
-        for(int stage=0;stage<3;stage++){
+        for(int stage=0;stage<4;stage++){
             SpeechConnectionGate g=new SpeechConnectionGate();
             if(stage>=1)assertTrue(g.beginBinding());
             if(stage>=2)assertTrue(g.connected());
+            if(stage>=3)assertTrue(g.accepted());
             g.close();g.close();
             assertFalse(g.isConnected());
+            assertFalse(g.canReceive());
+            assertFalse(g.accepted());
             assertFalse(g.beginBinding());
             assertFalse(g.connected());
             for(SpeechConnectionGate.Phase p:SpeechConnectionGate.Phase.values())
