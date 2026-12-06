@@ -24,7 +24,7 @@ public final class LocalSpeechRuntime {
     // Diagnostic hook only. Production recognition remains bit-for-bit on the prior input path.
     static String recognizeWithEnhancement(Context context,Uri uri,String modelKey,String language,AtomicBoolean cancel,Consumer<String> progress,boolean adaptive,boolean enhance)throws Exception{
         SpeechModelFiles.Spec spec=SpeechModelFiles.byKey(modelKey);
-        File dir=SpeechModelFiles.verify(context.getNoBackupFilesDir(),spec,cancel);
+        File dir=SpeechModelFiles.verifyForRecognition(context.getNoBackupFilesDir(),spec,cancel);
         SpeechModelFiles.cancelled(cancel);
         try{
             return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.TAIL_FRAMES,adaptive,enhance);
