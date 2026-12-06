@@ -4,7 +4,7 @@ Android-приложение для локального просмотра эк
 
 ## Текущий статус (проверено 06.12.2026)
 
-**Актуальная проверенная QA-ветка:** `qa/qa250-memory-policy-unified-20261205`, commit `43f772a56fab262bcc63afcf068746fbf14466e9`. QA250 PR [#272](https://github.com/Caprifan2078/telegram-archive-android-/pull/272) открыт и не слит; его база — QA249 PR [#271](https://github.com/Caprifan2078/telegram-archive-android-/pull/271). **`main` не изменялась**, проверенный SHA: `3d9c1a43842f8667b203c8b7bf62b4106cb5a79e`. QA-ветки не являются Stable.
+**Актуальная QA-цепочка:** QA250 commit `43f772a56fab262bcc63afcf068746fbf14466e9` → QA251 branch `qa/qa251-gigaam-human-quality-gate-20261206`, текущий docs HEAD `5462d9f858caa905cdc7b0805c9a26eadba69242`. QA251 PR [#273](https://github.com/Caprifan2078/telegram-archive-android-/pull/273) открыт, не слит и основан на QA250 PR #272. QA249 PR #271 и QA250 PR #272 также остаются открытыми. **`main` не изменялась**, проверенный SHA: `3d9c1a43842f8667b203c8b7bf62b4106cb5a79e`. QA-ветки не являются Stable.
 
 **QA250 — полный CI SUCCESS:** [run 47554968589](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589).
 - Android API 35 emulator: **409/409 тестов**, четыре shard: 91 + 72 + 169 + 77; 0 skipped, 0 failed.
@@ -16,7 +16,13 @@ Android-приложение для локального просмотра эк
 
 **Распознавание речи — отдельный статус:** предыдущий диагностический прогон на 12 публичных русских человеческих записях показал GigaAM WER 14,17%, CER 3,48%, 11/12 клипов в пределах per-clip порогов; Base WER 44,17%, Tiny 61,67%. На трёх составных длинных записях adaptive segmentation показала WER 12,78% против 15,00% у fixed; это небольшой диагностический A/B, не доказательство универсального улучшения. Синтетическая eSpeak-речь даёт отдельные сбои и остаётся диагностикой.
 
-**Следующий этап:** QA251 — [PR #273](https://github.com/Caprifan2078/telegram-archive-android-/pull/273), GigaAM human Russian quality gate на закреплённом 12-клиповом SOVA RuDevices test split, плюс повторный long-speech A/B. На момент обновления CI run [47601214407](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601214407) выполняется. Пилотный порог: 12/12 без decoder failure, не менее 10/12 клипов с WER <= 35% и CER <= 25%, aggregate WER <= 20%, CER <= 8%, RTF <= 2.0. Даже успешный результат не является сертификатом качества для всех акцентов/устройств.
+**QA251 — GigaAM human Russian pilot gate пройден:** [run 47601763246](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47601763246), PR [#273](https://github.com/Caprifan2078/telegram-archive-android-/pull/273).
+- GigaAM v3: 12/12 completed, 0 decoder failures, 11/12 клипов в пределах per-clip порогов, micro WER 14,17%, CER 3,48%, RTF 0,5275. Все заданные pilot-пороги выполнены.
+- Длинная речь, 3 составных записи: fixed WER 15,00%, CER 4,07%, RTF 0,2365; adaptive WER 12,78%, CER 3,19%, RTF 0,2343. Оба режима 3/3 без ошибок; на первом отдельном файле adaptive хуже, поэтому это не универсальное доказательство преимущества.
+- QA251 дополнительно: 464/464 JVM, 2/2 целевых Android instrumentation теста, 0 failures/errors/skips. Это отдельный ASR gate, не повтор полного QA250 набора.
+- Методика и ограничения: [QA251 GigaAM human Russian gate](docs/qa/QA251_GIGAAM_HUMAN_RUSSIAN_GATE_RU.md). 12 клипов — пилотная выборка, не сертификат для всех голосов/акцентов/устройств.
+
+**Следующий этап:** QA252 — side-by-side оценка GigaAM v4 против текущего v3 на тех же русских клипах, плюс английский и длинные аудио. Пока только кандидат; не менять модель по умолчанию до сравнительных тестов и измерения RAM/RTF на Android.
 
 **Не подтверждено:** запуск QA250 APK на физическом ARM64-телефоне; совместимость подписи с ранее установленной пользовательской APK и обновление с сохранением данных; полный пользовательский прогон реального архива; качество ASR на широком независимом корпусе и всех телефонах. Не устанавливать QA APK поверх старой установки и не удалять оригинальные архивы. Stable-релиз не выпускался.
 
