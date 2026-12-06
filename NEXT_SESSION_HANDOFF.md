@@ -1,6 +1,6 @@
 ## 06.12.2026 — QA251 PASS; следующий этап QA252 GigaAM v4
 
-**Продолжать с ветки:** `qa/qa251-gigaam-human-quality-gate-20261206`. Текущий docs HEAD на момент записи: `5cb48cfd9dd5223c97828359c0a642d76455d618`. Код, проверенный QA251, HEAD `4db55e1ca4930352a051a65883042d42d25ebfa7`; после него менялись только документы. PR [#273](https://github.com/Caprifan2078/telegram-archive-android-/pull/273) открыт, не слит.
+**Продолжать с ветки:** `qa/qa251-gigaam-human-quality-gate-20261206`, с её текущего latest HEAD. Код, проверенный QA251, HEAD `4db55e1ca4930352a051a65883042d42d25ebfa7`; все последующие коммиты в этой ветке меняли только документы. PR [#273](https://github.com/Caprifan2078/telegram-archive-android-/pull/273) открыт, не слит.
 
 **QA250 подтверждён:** commit `43f772a56fab262bcc63afcf068746fbf14466e9`, PR #272 открыт; QA249 PR #271 также открыт. CI [47554968589](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47554968589): 409/409 Android API35 emulator tests (91+72+169+77), 464/464 JVM, 0 skipped/failures. ARM64 manual preview собрана, v2 signature, package/version/label/ABI проверены. APK package `org.openarchive.telegram.qa.manualqa25020261205`, versionName `0.52-qa250-preview`, SHA-256 `07a36c46ddf7462d56cea9810bd82285e46edb69f3b027a1a6f61c5d818eaaad`. Отдельный applicationId и временный CI signing key; не совместимое обновление старой установки.
 
