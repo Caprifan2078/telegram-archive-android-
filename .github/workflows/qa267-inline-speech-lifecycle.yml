@@ -64,7 +64,7 @@ jobs:
           disk-size: 12288M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: |
+          script: >-
             bash .github/scripts/qa263-speech-ui-process-audit.sh &&
             cp -a app/build/outputs/androidTest-results app/build/qa263-ui-evidence/first-test-xml &&
             bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaLocalModel=true -PqaLocalSpeech=true -PqaProtectedArchiveInstrumentation=true "-Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.InlineTranscriptRegressionTest"
