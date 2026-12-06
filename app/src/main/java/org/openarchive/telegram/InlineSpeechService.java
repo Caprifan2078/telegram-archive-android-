@@ -3,7 +3,6 @@ package org.openarchive.telegram;
 import android.app.Service;
 import android.content.Intent;
 import android.content.Context;
-import android.app.ActivityManager;
 import android.net.Uri;
 import android.os.*;
 import java.io.IOException;
@@ -40,19 +39,12 @@ public final class InlineSpeechService extends Service {
                 else{
                     SpeechModelFiles.Spec spec=SpeechModelFiles.byKey(model);
                     Consumer<String> progress=value->{if(!cancel.get())reply(destination,PROGRESS,value);};
+                    SpeechModelFiles.cancelled(cancel);
+                    SpeechPreflight.require(this,spec);
                     if(install)SpeechModelFiles.install(getNoBackupFilesDir(),spec,cancel,progress);
                     SpeechModelFiles.cancelled(cancel);
                     if(!SpeechModelFiles.present(getNoBackupFilesDir(),spec))throw new IOException("Сначала скачай модель");
-                    if(Build.VERSION.SDK_INT>=29){
-                        PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
-                        if(power!=null&&power.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE)
-                            throw new IOException("Телефон перегрет. Попробуй позже.");
-                    }
-                    ActivityManager am=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
-                    ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
-                    if(am!=null){am.getMemoryInfo(info);
-                        if(!SpeechModelFiles.hasEnoughMemory(spec,info.availMem,info.lowMemory))
-                            throw new IOException("Недостаточно свободной памяти");}
+                    SpeechPreflight.require(this,spec);
                     result=(String)Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",
                         Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class)
                         .invoke(null,this,Uri.parse(uri),model,lang,cancel,progress);
