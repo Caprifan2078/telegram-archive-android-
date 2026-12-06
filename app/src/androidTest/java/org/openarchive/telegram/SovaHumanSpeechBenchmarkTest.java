@@ -40,6 +40,9 @@ public final class SovaHumanSpeechBenchmarkTest {
     @Test public void gigaAmV3NoisyOpus()throws Exception{benchmark(SpeechModelFiles.GIGA,false,STRESS_DIR,COUNT,231);}
     @Test public void gigaAmV4NoisyOpus()throws Exception{benchmark(SpeechModelFiles.GIGA4,false,STRESS_DIR,COUNT,231);}
 
+    @Test public void gigaAmV3CleanEnhanced()throws Exception{benchmark(SpeechModelFiles.GIGA,false,DIR,COUNT,231,true);}
+    @Test public void gigaAmV3NoisyOpusEnhanced()throws Exception{benchmark(SpeechModelFiles.GIGA,false,STRESS_DIR,COUNT,231,true);}
+
     private JSONArray manifest(String dir,int count,int seed)throws Exception{
         try(InputStream in=assets.open(dir+"manifest.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;
@@ -66,11 +69,18 @@ public final class SovaHumanSpeechBenchmarkTest {
     }
 
     private void benchmark(SpeechModelFiles.Spec spec,boolean enforcePilotGate,String dir,int count,int seed)throws Exception{
+        benchmark(spec,enforcePilotGate,dir,count,seed,false);
+    }
+
+    private void benchmark(SpeechModelFiles.Spec spec,boolean enforcePilotGate,String dir,int count,int seed,boolean enhance)throws Exception{
         JSONArray entries=manifest(dir,count,seed);
         AtomicBoolean cancel=new AtomicBoolean();
         SpeechModelFiles.install(target.getNoBackupFilesDir(),spec,cancel,ignored->{});
-        java.lang.reflect.Method method=Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",
-            Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class);
+        Class<?> runtime=Class.forName("org.openarchive.telegram.LocalSpeechRuntime");
+        java.lang.reflect.Method method=enhance?runtime.getDeclaredMethod("recognizeWithEnhancement",
+            Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class,boolean.class,boolean.class):
+            runtime.getMethod("recognize",Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class);
+        if(enhance)method.setAccessible(true);
         long installedBytes=0;
         for(String name:spec.names)installedBytes+=new File(SpeechModelFiles.directory(target.getNoBackupFilesDir(),spec),name).length();
         android.util.Log.i("SovaSpeechQA","model="+spec.key+" installed_bytes="+installedBytes);
@@ -103,7 +113,9 @@ public final class SovaHumanSpeechBenchmarkTest {
                 long started=android.os.SystemClock.elapsedRealtime();
                 boolean failed=false;
                 try{
-                    String decoded=(String)method.invoke(null,target,Uri.fromFile(file),spec.key,"ru",cancel,(Consumer<String>)ignored->{});
+                    String decoded=(String)(enhance?
+                        method.invoke(null,target,Uri.fromFile(file),spec.key,"ru",cancel,(Consumer<String>)ignored->{},true,true):
+                        method.invoke(null,target,Uri.fromFile(file),spec.key,"ru",cancel,(Consumer<String>)ignored->{}));
                     if(decoded!=null)output=decoded;
                     if(SpeechBenchmarkMetrics.normalized(output).isEmpty()||SpeechQualityPolicy.repeatedLoop(output)){
                         output="";failed=true;
