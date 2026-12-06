@@ -6,6 +6,7 @@ on:
       - '.github/workflows/qa255-gigaam-paired-russian.yml'
       - '.github/scripts/**'
       - 'app/src/main/**'
+      - 'app/src/localSpeech/**'
       - 'app/src/androidTest/java/**'
       - 'app/src/androidTest/assets/qa-human-*/**'
       - 'app/src/test/**'
