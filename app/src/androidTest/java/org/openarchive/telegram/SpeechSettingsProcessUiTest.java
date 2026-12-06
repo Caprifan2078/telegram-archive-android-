@@ -1,0 +1,84 @@
+package org.openarchive.telegram;
+
+import android.app.Application;
+import android.content.Context;
+import android.content.Intent;
+import android.database.sqlite.SQLiteDatabase;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.*;
+import java.io.File;
+import java.util.UUID;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+/** Real settings picker in :speech; keep a main-process SQLite reader open across writes. */
+public final class SpeechSettingsProcessUiTest {
+    private final Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
+    private final UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+
+    private UiObject2 require(BySelector selector) {
+        UiObject2 item=device.wait(Until.findObject(selector),10000);
+        assertNotNull("Missing control: "+selector,item);
+        return item;
+    }
+
+    @Test public void actualSpeechPickerPersistsBothDirectionsAcrossProcesses() throws Exception {
+        assertEquals("Instrumentation must be in main process",target.getPackageName(),Application.getProcessName());
+        String key="qa263_"+UUID.randomUUID().toString().replace("-","");
+        try(MessageDb archive=new MessageDb(target,key)){
+            SQLiteDatabase sql=archive.getWritableDatabase();
+            long id=archive.stage(sql,"QA","2026-01-01 12:00","Synthetic voice",null,"");
+            archive.stageAttachment(sql,id,"voice/synthetic.ogg","voice");
+            archive.publishStaged(sql);
+        }
+        File testDir=new File(target.getFilesDir(),"telegram_imports");
+        assertTrue(testDir.isDirectory()||testDir.mkdirs());
+        File dummy=File.createTempFile("qa263-", ".ogg",testDir);
+        Intent launch=new Intent(target,MediaTranscriptActivity.class)
+            .setData(androidx.core.content.FileProvider.getUriForFile(target,target.getPackageName()+".files",dummy))
+            .putExtra("archive",key).putExtra("message",1L).putExtra("attachment",1L)
+            .putExtra("kind","voice").putExtra("path","voice/synthetic.ogg")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try(SpeechSettingsStore reader=new SpeechSettingsStore(target)){
+            SpeechSettingsStore.Snapshot original=reader.read();
+            try{
+                reader.setModel("base");
+                reader.setLanguage("en");
+                target.startActivity(launch);
+                require(By.text("Расшифровка медиа"));
+                String pid=device.executeShellCommand("pidof "+target.getPackageName()+":speech").trim();
+                assertTrue("Separate speech process must exist",pid.matches("[0-9]+"));
+                assertNotEquals("Speech process must differ from test process",Integer.toString(android.os.Process.myPid()),pid);
+                require(By.textStartsWith("Настройки · base · EN")).click();
+                require(By.textStartsWith("Whisper Base ·")).click();
+                require(By.text("Модель распознавания"));
+                require(By.text("GigaAM v4 · русский · эксперимент · ~247 МБ")).click();
+                require(By.textStartsWith("Настройки · gigaam_v4 · RU"));
+                assertFalse("Russian-only experimental model disables language choice",
+                    require(By.text("Язык: русский (GigaAM)")).isEnabled());
+                assertEquals("gigaam_v4",reader.read().model);
+                assertEquals("en",reader.read().language);
+                device.pressBack();
+                assertTrue(device.wait(Until.gone(By.text("Расшифровка медиа")),10000));
+                reader.setModel("base");
+                reader.setLanguage("auto");
+                target.startActivity(launch);
+                require(By.text("Расшифровка медиа"));
+                require(By.textStartsWith("Настройки · base · авто")).click();
+                require(By.text("Язык: автоматически")).click();
+                require(By.text("Язык речи"));
+                require(By.text("Русский")).click();
+                require(By.textStartsWith("Настройки · base · RU"));
+                assertEquals("base",reader.read().model);
+                assertEquals("ru",reader.read().language);
+            }finally{
+                device.pressBack();
+                reader.setModel(original.model);
+                reader.setLanguage(original.language);
+            }
+        }finally{
+            dummy.delete();
+            target.deleteDatabase("telegram_"+key+".db");
+        }
+    }
+}
