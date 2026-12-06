@@ -29,7 +29,7 @@ public final class LocalSpeechRuntime {
             // padding, only for a detected repetition failure. Never store partial
             // output, switch models silently, or retry cancellation/IO errors.
             SpeechModelFiles.cancelled(cancel);
-            if(spec==SpeechModelFiles.GIGA)throw first;
+            if(SpeechModelFiles.isGigaAm(spec))throw first;
             progress.accept("Повторы в ответе модели. Повторяю распознавание с другим окончанием звука…");
             try{
                 return recognizeAttempt(context,uri,spec,dir,language,cancel,progress,SpeechQualityPolicy.RETRY_TAIL_FRAMES,adaptive);
@@ -46,7 +46,7 @@ public final class LocalSpeechRuntime {
             String language,AtomicBoolean cancel,Consumer<String> progress,int tailFrames,boolean adaptive)throws Exception{
         SpeechModelFiles.cancelled(cancel);
         OfflineModelConfig model=new OfflineModelConfig();
-        if(spec==SpeechModelFiles.GIGA){
+        if(SpeechModelFiles.isGigaAm(spec)){
             com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig transducer=new com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig();
             transducer.setEncoder(new File(dir,spec.names[0]).getAbsolutePath());
             transducer.setDecoder(new File(dir,spec.names[1]).getAbsolutePath());
@@ -69,7 +69,7 @@ public final class LocalSpeechRuntime {
         // Set the feature geometry explicitly instead of inheriting Sherpa defaults.
         com.k2fsa.sherpa.onnx.FeatureConfig features=new com.k2fsa.sherpa.onnx.FeatureConfig();
         features.setSampleRate(16000);
-        features.setFeatureDim(spec==SpeechModelFiles.GIGA?64:80);
+        features.setFeatureDim(SpeechModelFiles.isGigaAm(spec)?64:80);
         features.setDither(0f);
         config.setFeatConfig(features);
         config.setModelConfig(model);config.setDecodingMethod("greedy_search");
