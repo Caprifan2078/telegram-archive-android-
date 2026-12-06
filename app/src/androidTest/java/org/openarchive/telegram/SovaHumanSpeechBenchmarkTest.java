@@ -17,6 +17,9 @@ import static org.junit.Assert.*;
 public final class SovaHumanSpeechBenchmarkTest {
     private static final String DIR="qa-human-speech/";
     private static final int COUNT=12;
+    private static final String HOLDOUT_DIR="qa-human-holdout/";
+    private static final int HOLDOUT_COUNT=36;
+    private static final int HOLDOUT_SEED=257;
     private static final String REVISION="2ee9531804d719cb34f44072355f57f28c22b39e";
     private final Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final android.content.res.AssetManager assets=InstrumentationRegistry.getInstrumentation().getContext().getAssets();
@@ -30,15 +33,19 @@ public final class SovaHumanSpeechBenchmarkTest {
 
     @Test public void gigaAmV4HumanRussian()throws Exception{benchmark(SpeechModelFiles.GIGA4);}
 
-    private JSONArray manifest()throws Exception{
-        try(InputStream in=assets.open(DIR+"manifest.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
+    @Test public void gigaAmV3HoldoutRussian()throws Exception{benchmark(SpeechModelFiles.GIGA,false,HOLDOUT_DIR,HOLDOUT_COUNT,HOLDOUT_SEED);}
+    @Test public void gigaAmV4HoldoutRussian()throws Exception{benchmark(SpeechModelFiles.GIGA4,false,HOLDOUT_DIR,HOLDOUT_COUNT,HOLDOUT_SEED);}
+
+    private JSONArray manifest(String dir,int count,int seed)throws Exception{
+        try(InputStream in=assets.open(dir+"manifest.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;
             while((n=in.read(buf))!=-1){if(out.size()+n>65536)throw new IOException("Oversized benchmark manifest");out.write(buf,0,n);}
             JSONObject m=new JSONObject(out.toString("UTF-8"));
             assertEquals("bond005/sova_rudevices",m.getString("dataset"));
             assertEquals(REVISION,m.getString("revision"));
             assertEquals("test",m.getString("split"));
-            assertEquals(COUNT,m.getJSONArray("samples").length());
+            assertEquals(seed,m.getInt("seed"));
+            assertEquals(count,m.getJSONArray("samples").length());
             return m.getJSONArray("samples");
         }
     }
@@ -46,7 +53,11 @@ public final class SovaHumanSpeechBenchmarkTest {
     private void benchmark(SpeechModelFiles.Spec spec)throws Exception{benchmark(spec,false);}
 
     private void benchmark(SpeechModelFiles.Spec spec,boolean enforcePilotGate)throws Exception{
-        JSONArray entries=manifest();
+        benchmark(spec,enforcePilotGate,DIR,COUNT,231);
+    }
+
+    private void benchmark(SpeechModelFiles.Spec spec,boolean enforcePilotGate,String dir,int count,int seed)throws Exception{
+        JSONArray entries=manifest(dir,count,seed);
         AtomicBoolean cancel=new AtomicBoolean();
         SpeechModelFiles.install(target.getNoBackupFilesDir(),spec,cancel,ignored->{});
         java.lang.reflect.Method method=Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",
@@ -73,7 +84,7 @@ public final class SovaHumanSpeechBenchmarkTest {
             assertTrue("Unexpected duration",samples>=16000&&samples<=160000);
             File file=File.createTempFile("human-speech-",".wav",target.getCacheDir());
             try{
-                try(InputStream in=assets.open(DIR+name);OutputStream out=new FileOutputStream(file)){
+                try(InputStream in=assets.open(dir+name);OutputStream out=new FileOutputStream(file)){
                     byte[] buf=new byte[8192];int n;long size=0;
                     while((n=in.read(buf))!=-1){size+=n;if(size>400000)throw new IOException("Oversized audio");out.write(buf,0,n);}
                 }
@@ -103,13 +114,13 @@ public final class SovaHumanSpeechBenchmarkTest {
                 android.util.Log.i("SovaSpeechQA","model="+spec.key+" sample="+i+" failed="+failed+" "+score.report());
             }finally{file.delete();}
         }
-        assertEquals(COUNT,completed+failures);
+        assertEquals(count,completed+failures);
         double microWer=(double)errors/words;
         double microCer=(double)charErrors/chars;
         double rtf=elapsed*16.0/durationSamples;
         android.util.Log.i("SovaSpeechQA",String.format(Locale.ROOT,
             "summary model=%s attempted=%d completed=%d failed=%d quality_pass=%d micro_wer=%.4f (%d/%d) micro_cer=%.4f (%d/%d) rtf=%.4f",
-            spec.key,COUNT,completed,failures,passed,microWer,errors,words,microCer,charErrors,chars,rtf));
+            spec.key,count,completed,failures,passed,microWer,errors,words,microCer,charErrors,chars,rtf));
         assertTrue("All human speech inferences failed for "+spec.key,completed>0);
         if(enforcePilotGate){
             assertEquals("Every pinned human speech clip must complete",COUNT,completed);
