@@ -6,14 +6,14 @@
 
 | Этап | Результат | Код | CI |
 |---|---|---|---|
-| QA262 | Host и JVM PASS; Android API35 x86_64: 91 + 72 + 169 + 80 = 412 тестов, все четыре группы PASS. ARM64 job ещё выполняется на момент записи. | 885f3936515f622ea8a6e3eaea77093016c74143 | [47695536575](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47695536575) |
+| QA262 | Host и JVM PASS; Android API35 x86_64: 91 + 72 + 169 + 80 = 412 тестов, все четыре группы PASS. ARM64 preview PASS; 412/412 Android-тестов, все 7 jobs SUCCESS. | 885f3936515f622ea8a6e3eaea77093016c74143 | [47695536575](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47695536575) |
 | QA263 | Первый UI тест FAIL (заголовок не найден). После запуска из видимого MainActivity реальный двухпроцессный UI тест PASS. Причина первоначального сбоя не доказана. | 81f468e406db6d37d87220c167604fe49c2ac99b | [47697787296](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47697787296) |
-| QA264 | JVM/build PASS; тест UI 1/1 PASS, XML verifier PASS; финальная очистка CI ещё выполняется на момент записи. | d6fb087bc314b70471c7f59bd9fae5eb1762b334 | [47698375900](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47698375900) |
-| QA265 | Новая политика предварительной проверки памяти/нагрева; CI не завершён. | 5f201a83fbdb423b7bf6edeeb59f6670ff80271c | [47698728941](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47698728941) |
+| QA264 | JVM/build PASS; тест UI 1/1 PASS, XML verifier PASS; CI SUCCESS. | d6fb087bc314b70471c7f59bd9fae5eb1762b334 | [47698375900](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47698375900) |
+| QA265 | Предварительная проверка памяти/нагрева, JVM/build и двухпроцессный UI PASS. | 5f201a83fbdb423b7bf6edeeb59f6670ff80271c | [47698728941](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47698728941) |
 
 ## Границы сборки
 
-QA262: отдельный ARM64 preview, версия 0.52-qa262-preview, ожидаемый package org.openarchive.telegram.qa.manualqa26220261206. Это **не обновление старого приложения**, временная debug-подпись. Не удалять старую установку. Использовать копию Telegram-экспорта, не переносить личную переписку в CI. QA264–265 не входят в QA262. Не выдавать APK до успешного preview job, проверки подписи, ABI, SHA-256 и source-commit.txt.
+QA262: отдельный ARM64 preview, версия 0.52-qa262-preview, проверенный package org.openarchive.telegram.qa.manualqa26220261206. Это **не обновление старого приложения**, временная debug-подпись. Не удалять старую установку. Использовать копию Telegram-экспорта, не переносить личную переписку в CI. QA264–265 не входят в QA262. Подпись v2, package, ABI и native ELF inventory проверены CI. ZIP содержит SHA256SUMS.txt для APK и source-commit.txt; байты APK локально не проверены. [Артефакт QA262](https://github.com/Caprifan2078/telegram-archive-android-/actions/runs/47695536575/artifacts/16008047878), ZIP 25 088 087 байт, SHA-256 ZIP 37ee98665528f14d881695d617eb4d19a826344c0a8ab4f1b06fb4da9cbed3d5. Срок хранения до 20.12.2026.
 
 ## Ручная проверка телефона (не выполнена)
 
@@ -38,6 +38,6 @@ GigaAM v3 остаётся автоматическим русским вари�
 
 ## Следующая контрольная точка
 
-1. Получить итог preview QA262, подтвердить артефакт и SHA.
-2. Проверить QA264 и QA265, не выдавать их за уже собранную QA262.
-3. Только после подтверждения — новый cumulative preview с QA264–265 и обязательным повторным интеграционным тестированием.
+1. QA262 готова для отдельного ручного теста; QA264 и QA265 подтверждены отдельно.
+2. QA266 запускает повторный четырёхгрупповой аудит, JVM, двухпроцессный UI и нативный пилот v3/v4 на одной ревизии. APK создаётся только после прохождения всех обязательных jobs. SHA-256 APK и commit выводятся в журнал.
+3. Физический ARM64 не проверен. Не заменять прежнее приложение.
