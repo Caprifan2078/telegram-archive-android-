@@ -186,7 +186,7 @@ jobs:
           disk-size: 12288M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: |
+          script: >-
             bash .github/scripts/qa263-speech-ui-process-audit.sh &&
             cp -a app/build/outputs/androidTest-results app/build/qa263-ui-evidence/first-test-xml &&
             bash .github/scripts/qa255-paired-russian.sh ${{ matrix.model }}
