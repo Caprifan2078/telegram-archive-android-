@@ -1,7 +1,6 @@
 package org.openarchive.telegram;
 
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.content.*;
 import android.net.Uri;
 import android.os.Bundle;
@@ -209,18 +208,12 @@ public final class MediaTranscriptActivity extends Activity {
             String output=null,error=null;
             Consumer<String> progress=value->runOnUiThread(()->{if(!closed&&busy&&!cancel.get())status.setText(value);});
             try{
+                SpeechModelFiles.cancelled(cancel);
+                if(transcribe)SpeechPreflight.require(this,selected);
                 if(install)SpeechModelFiles.install(getNoBackupFilesDir(),selected,cancel,progress);
                 if(transcribe){
-                    if(android.os.Build.VERSION.SDK_INT>=29){
-                        android.os.PowerManager power=(android.os.PowerManager)getSystemService(POWER_SERVICE);
-                        if(power!=null&&power.getCurrentThermalStatus()>=android.os.PowerManager.THERMAL_STATUS_SEVERE)
-                            throw new IOException("Телефон перегрет. Дай ему остыть перед распознаванием.");
-                    }
-                    ActivityManager am=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
-                    ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
-                    if(am!=null){am.getMemoryInfo(info);
-                        if(!SpeechModelFiles.hasEnoughMemory(selected,info.availMem,info.lowMemory))
-                            throw new IOException("Недостаточно свободной памяти; закрой другие приложения или выбери Tiny");}
+                    SpeechModelFiles.cancelled(cancel);
+                    SpeechPreflight.require(this,selected);
                     output=(String)Class.forName("org.openarchive.telegram.LocalSpeechRuntime").getMethod("recognize",Context.class,Uri.class,String.class,String.class,AtomicBoolean.class,Consumer.class)
                         .invoke(null,this,source,selected.key,selectedLanguage,cancel,progress);
                 }
