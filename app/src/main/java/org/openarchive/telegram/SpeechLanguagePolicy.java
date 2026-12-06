@@ -5,15 +5,16 @@ final class SpeechLanguagePolicy {
     static String normalize(String value){
         return "en".equals(value)?"en":"auto".equals(value)?"auto":"ru";
     }
+    static boolean russianOnly(String model){return "gigaam".equals(model)||"gigaam_v4".equals(model);}
     static String effective(String model,String preferred){
-        return "gigaam".equals(model)?"ru":normalize(preferred);
+        return russianOnly(model)?"ru":normalize(preferred);
     }
     static String whisperLanguage(String preferred){
         String value=normalize(preferred);
         return "auto".equals(value)?"":value;
     }
     static String label(String model,String preferred){
-        if("gigaam".equals(model))return "Язык: русский (GigaAM)";
+        if(russianOnly(model))return "Язык: русский (GigaAM)";
         switch(normalize(preferred)){
             case "en":return "Язык: английский";
             case "auto":return "Язык: автоматически";
