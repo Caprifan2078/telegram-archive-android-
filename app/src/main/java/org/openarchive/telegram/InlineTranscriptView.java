@@ -83,12 +83,24 @@ final class InlineTranscriptView extends LinearLayout {
         });
     }
     private void chooseSource(int token){
-        SharedPreferences prefs=host.getSharedPreferences("speech_settings",Context.MODE_PRIVATE);
-        String preferred=prefs.getString("model",null);
-        String requested=SpeechLanguagePolicy.normalize(prefs.getString("language","ru"));
-        SpeechModelFiles.Spec spec=SpeechModelFiles.initialSelection(host,preferred,requested);
+        READS.execute(()->{
+            SpeechModelFiles.Spec selected=null;
+            String requested=null;
+            try(SpeechSettingsStore settings=new SpeechSettingsStore(host.getApplicationContext())){
+                SpeechSettingsStore.Snapshot snapshot=settings.read();
+                requested=snapshot.language;
+                selected=SpeechModelFiles.initialSelection(host,snapshot.model,requested);
+            }catch(RuntimeException failure){
+                host.runOnUiThread(()->{if(current(token))fail("Не удалось прочитать настройки распознавания");});
+                return;
+            }
+            final SpeechModelFiles.Spec spec=selected;
+            final String language=SpeechLanguagePolicy.effective(spec.key,requested);
+            host.runOnUiThread(()->{if(current(token))chooseSelectedSource(token,spec,language);});
+        });
+    }
+    private void chooseSelectedSource(int token,SpeechModelFiles.Spec spec,String language){
         final String model=spec.key;
-        final String language=SpeechLanguagePolicy.effective(model,requested);
         if(SpeechModelFiles.present(host.getNoBackupFilesDir(),spec)){resolve(token,model,language,false);return;}
         busy=false;render();
         new FontDialog.Builder(host).setTitle("Скачать "+spec.label+"?")
