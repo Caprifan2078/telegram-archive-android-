@@ -138,10 +138,13 @@ final class InlineTranscriptView extends LinearLayout {
         toggle.setText("Подключаю движок… · отмена");
         postDelayed(()->{if(active(token,gate)&&gate.expire(SpeechConnectionGate.Phase.BINDING))fail("Движок не ответил при подключении. Попробуй снова.");},CONNECTION_TIMEOUT_MS);
         final Messenger reply=new Messenger(new Handler(Looper.getMainLooper(),msg->{
-            if(!active(token,gate)||!gate.isConnected())return true;
+            if(!active(token,gate)||!gate.canReceive())return true;
             String value=msg.getData().getString("value","");
-            if(msg.what==InlineSpeechService.PROGRESS){toggle.setText(value+" · отмена");}
-            else if(msg.what==InlineSpeechService.DONE){release(false);corrected=msg.getData().getBoolean("corrected");show(value);}
+            if(msg.what==InlineSpeechService.ACCEPTED){
+                if(gate.accepted())toggle.setText(value+" · отмена");
+            }
+            else if(msg.what==InlineSpeechService.PROGRESS&&gate.isConnected()){toggle.setText(value+" · отмена");}
+            else if(msg.what==InlineSpeechService.DONE&&gate.isConnected()){release(false);corrected=msg.getData().getBoolean("corrected");show(value);}
             else if(msg.what==InlineSpeechService.ERROR){release(false);fail(value);}
             return true;
         }));
@@ -154,6 +157,11 @@ final class InlineTranscriptView extends LinearLayout {
                 Bundle data=new Bundle();data.putString("key",key);data.putString("uri",uri.toString());
                 data.putString("model",model);data.putString("language",language);data.putBoolean("install",install);
                 request.setData(data);request.replyTo=reply;
+                toggle.setText("Запускаю распознавание… · отмена");
+                postDelayed(()->{
+                    if(active(token,gate)&&gate.expire(SpeechConnectionGate.Phase.AWAITING_START))
+                        fail("Движок не подтвердил запуск. Попробуй снова.");
+                },CONNECTION_TIMEOUT_MS);
                 try{remote.send(request);}catch(RemoteException error){release(false);fail("Движок недоступен");}
             }
             @Override public void onServiceDisconnected(ComponentName name){if(active(token,gate)){release(false);fail("Движок остановился");}}
