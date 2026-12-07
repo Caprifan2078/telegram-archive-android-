@@ -2,6 +2,10 @@
 set -euo pipefail
 out=app/build/qa288-pdf-performance
 mkdir -p "$out"
+adb shell svc power stayon true
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard || true
+bash .github/scripts/emulator-preflight.sh "$out"
 adb logcat -c
 rc=0
 bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true \
