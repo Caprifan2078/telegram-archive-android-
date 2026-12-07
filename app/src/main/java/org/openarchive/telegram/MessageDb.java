@@ -909,9 +909,12 @@ class MessageDb extends SQLiteOpenHelper {
     int mediaCount(String kind){try(Cursor c=getReadableDatabase().rawQuery("SELECT count(*) FROM attachments a"+mediaWhere(kind),null)){return c.moveToFirst()?c.getInt(0):0;}}
     List<Attachment> mediaPage(String kind,int offset,int limit){
         List<Attachment> list=new ArrayList<>();
-        String sql="SELECT a.id,a.message_id,a.path,a.kind,m.author,m.date_text,m.body FROM attachments a JOIN messages m ON a.message_id=m.id"+
+        boolean visual="visual".equals(kind);
+        String sql=visual?MediaPageSql.VISUAL_PAGE:
+                "SELECT a.id,a.message_id,a.path,a.kind,m.author,m.date_text,m.body FROM attachments a JOIN messages m ON a.message_id=m.id"+
                 mediaWhere(kind)+" ORDER BY a.message_id,a.id LIMIT "+limit+" OFFSET "+Math.max(0,offset);
-        try(Cursor c=getReadableDatabase().rawQuery(sql,null)){while(c.moveToNext()){
+        String[] args=visual?new String[]{String.valueOf(limit),String.valueOf(Math.max(0,offset))}:null;
+        try(Cursor c=getReadableDatabase().rawQuery(sql,args)){while(c.moveToNext()){
             Attachment a=new Attachment();a.id=c.getLong(0);a.messageId=c.getLong(1);a.path=c.getString(2);a.kind=c.getString(3);
             a.author=c.getString(4);a.date=c.getString(5);a.body=c.getString(6);list.add(a);
         }}
