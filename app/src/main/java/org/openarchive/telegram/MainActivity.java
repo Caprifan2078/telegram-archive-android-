@@ -1714,9 +1714,8 @@ public class MainActivity extends Activity {
             int avatarColor=participantColors[(key.hashCode()&Integer.MAX_VALUE)%participantColors.length];
             TextView avatar=text(letter,20,ChatSurfacePolicy.avatarText(avatarColor));avatar.setTypeface(null,Typeface.BOLD);avatar.setGravity(Gravity.CENTER);
             avatar.setBackground(shape(avatarColor,100));
-            Bitmap picture=PersonalImages.load(this,getPreferences(MODE_PRIVATE).getString(PersonalImages.chatAvatarKey(key),""));
-            if(picture!=null){avatar.setText("");avatar.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(),PersonalImages.circular(picture,px(46))));}
             item.addView(avatar,p(46,46));
+            loadHomeAvatar(key,avatar,homeToken);
             avatar.setContentDescription("Установить аватар чата "+name);
             avatar.setOnClickListener(v->pickPersonalImage(62,key,java.util.Collections.emptyList()));
             LinearLayout info=column();info.setPadding(px(11),0,0,0);item.addView(info,new LinearLayout.LayoutParams(0,-2,1));
@@ -1744,6 +1743,24 @@ public class MainActivity extends Activity {
             compare.setOnClickListener(v->chooseFirstDualChat("dual_compare"));
         }
         animateEntrance();scroll.post(()->scroll.scrollTo(0,0));
+    }
+    /** Never decode a custom home avatar on the UI thread. Keep the initial
+     * and fixed dimensions until the local, size-keyed image is ready. */
+    private void loadHomeAvatar(String key,TextView target,int token){
+        final String prefKey=PersonalImages.chatAvatarKey(key);
+        final String filename=getPreferences(MODE_PRIVATE).getString(prefKey,"");
+        if(filename.isEmpty())return;
+        final int size=px(46);
+        homePreviewQueue.submit(token,()->{
+            Bitmap portrait=PersonalImages.circularCached(this,filename,size);
+            if(portrait==null||token!=loadToken||Thread.currentThread().isInterrupted())return;
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing()||!home||token!=loadToken||target.getParent()==null||
+                    !filename.equals(getPreferences(MODE_PRIVATE).getString(prefKey,"")))return;
+                target.setText("");
+                target.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(),portrait));
+            });
+        });
     }
     /** Read-only local preview; no import, mutation or archive database creation. */
     private void loadHomePreview(String key,TextView target,int requestToken){
