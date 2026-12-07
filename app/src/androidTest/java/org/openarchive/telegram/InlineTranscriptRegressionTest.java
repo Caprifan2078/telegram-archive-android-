@@ -151,6 +151,15 @@ public class InlineTranscriptRegressionTest {
                                 assertNotNull("Unsaved draft requires confirmation",device.wait(Until.findObject(By.text("Исправления не сохранены")),5000));
                                 UiObject2 stay=device.wait(Until.findObject(By.text("Остаться")),5000);
                                 assertNotNull(stay);stay.click();
+                                UiObject2 failedExitRetry=device.wait(Until.findObject(By.text("Повторить сохранение / уточнить")),5000);
+                                assertNotNull(failedExitRetry);failedExitRetry.click();
+                                UiObject2 exitOnFailure=device.wait(Until.findObject(By.res("android","button3").text("Сохранить и вернуться")),5000);
+                                assertNotNull(exitOnFailure);exitOnFailure.click();
+                                assertTrue(device.wait(Until.gone(By.text("Уточнить расшифровку")),5000));
+                                assertNotNull("Save-and-return must remain open after SQLite failure",device.wait(Until.findObject(By.textStartsWith("Не удалось сохранить исправления.")),10000));
+                                assertNotNull(device.findObject(By.text("Расшифровка медиа")));
+                                assertEquals("Failed save-and-return must retain the old durable text",transcript,store.get(cacheKey).text);
+                                assertNotNull(device.wait(Until.findObject(By.text(edited)),5000));
                             }finally{
                                 store.getWritableDatabase().execSQL("DROP TRIGGER IF EXISTS "+trigger);
                             }
