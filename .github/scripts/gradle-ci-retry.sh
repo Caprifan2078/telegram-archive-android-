@@ -10,9 +10,7 @@ for attempt in 1 2 3; do
   set -e
   if [[ "$status" == 0 ]]; then exit 0; fi
   if [[ "$attempt" == 3 ]] ||
-      ! grep -Fq 'Could not resolve all artifacts for configuration' "$log" ||
-      ! grep -Eq "Could not GET 'https://repo\.maven\.apache\.org/.*Received status code 429" "$log" ||
-      grep -Eq 'tests completed, [1-9][0-9]* failed|> Task .* FAILED' "$log"; then
+      ! python3 "$(dirname "${BASH_SOURCE[0]}")/gradle-maven-429.py" "$log"; then
     exit "$status"
   fi
   delay=$((attempt * 60))
