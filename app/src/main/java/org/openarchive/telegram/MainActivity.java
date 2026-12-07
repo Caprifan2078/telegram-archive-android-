@@ -2997,7 +2997,8 @@ public class MainActivity extends Activity {
         if(pdfExporting){if(pdfProgressDialog!=null&&!pdfProgressDialog.isShowing()){pdfProgressDialog.show();bindPdfCancelButton();}return;}
         PdfExportControl active=PdfExportLease.current();
         if(active!=null){
-            FontDialog.Builder busy=new FontDialog.Builder(this).setTitle("Экспорт уже выполняется")
+            FontDialog.Builder busy=new FontDialog.Builder(this);
+            busy.setTitle("Экспорт уже выполняется")
                 .setMessage(active.canCancel()?"Предыдущий экспорт ещё готовит PDF. Можно отменить подготовку или дождаться завершения.":"Предыдущий экспорт завершается. Дождись его окончания.")
                 .setNegativeButton("Закрыть",null);
             if(active.canCancel())busy.setPositiveButton("Отменить экспорт",(d,n)->{
