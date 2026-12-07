@@ -1,0 +1,7 @@
+# Home preview / loading performance — 2026-12-07
+
+Base: QA292, e63aea29bb3a417e7666100c8cda0b54c7d92e92. Separate candidate branch; no main or release change.
+
+Code audit: MainActivity.loadHomePreview used the same single worker as chat reads, search and other foreground operations. The stale UI guard was applied only after the read, so already obsolete home tasks could keep opening SQLite databases while the user waits for a chat. Separate the home summary lane (one worker, read-only) and reject stale tasks before IO. Purge queued obsolete summaries on generation change via existing preview invalidation and at archive activation; close the lane at Activity destruction. An already-running SQLite call is allowed to finish; no UI update on obsolete/destroyed Activity. No changes to database schemas, archive data, visibility rules or message previews.
+
+Validation: new JVM tests for 1000 obsolete tasks with and without explicit removal, and close; new real Activity test holds foreground and home lanes in turn and checks actual synthetic SQLite summary plus foreground scheduling. Focused workflow runs existing 10k-message paging/search/import/analytics benchmarks, home grouping, search lifecycle and media fast scroll; log observations, not universal timing assertions. Full-device and physical ARM64 latency, cold start, avatar decode, model download and inference, and large real archives remain unverified. Do not waive integrated QA288/292 failures; this candidate is not a certified APK.
