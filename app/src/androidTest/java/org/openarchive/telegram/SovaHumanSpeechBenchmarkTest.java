@@ -43,6 +43,43 @@ public final class SovaHumanSpeechBenchmarkTest {
     @Test public void gigaAmV3CleanEnhanced()throws Exception{benchmark(SpeechModelFiles.GIGA,false,DIR,COUNT,231,true);}
     @Test public void gigaAmV3NoisyOpusEnhanced()throws Exception{benchmark(SpeechModelFiles.GIGA,false,STRESS_DIR,COUNT,231,true);}
 
+    @Test public void gigaAmV3RecoveredRussian()throws Exception{
+        exerciseInterruptedBundle(SpeechModelFiles.GIGA);
+        benchmark(SpeechModelFiles.GIGA,true);
+    }
+    @Test public void gigaAmV4RecoveredRussian()throws Exception{
+        exerciseInterruptedBundle(SpeechModelFiles.GIGA4);
+        benchmark(SpeechModelFiles.GIGA4);
+    }
+
+    /** Simulate the exact directory states left by interrupted promotion, on real pinned weights. */
+    private void exerciseInterruptedBundle(SpeechModelFiles.Spec spec)throws Exception{
+        AtomicBoolean cancel=new AtomicBoolean();
+        File root=target.getNoBackupFilesDir();
+        File installed=SpeechModelFiles.install(root,spec,cancel,ignored->{});
+        assertEquals(SpeechModelFiles.directory(root,spec),installed);
+        SpeechModelFiles.verify(root,spec,cancel);
+        String prefix=spec==SpeechModelFiles.GIGA4?"gigaam-v4-":"gigaam-";
+        for(String phase:new String[]{"stage","old"}){
+            File displaced=new File(installed.getParentFile(),prefix+phase+"-qa272-"+java.util.UUID.randomUUID());
+            assertFalse(displaced.exists());
+            assertTrue("Simulate interrupted promotion",installed.renameTo(displaced));
+            try{
+                assertFalse(installed.exists());
+                java.util.List<String> progress=new java.util.ArrayList<>();
+                assertEquals(installed,SpeechModelFiles.install(root,spec,cancel,progress::add));
+                assertEquals("Recovery must take the local path, not download",
+                    java.util.Collections.singletonList("Проверенная модель восстановлена из прерванной установки."),progress);
+                assertFalse("The recovered directory must be moved into place",displaced.exists());
+                SpeechModelFiles.verify(root,spec,cancel);
+                android.util.Log.i("SovaSpeechQA","model="+spec.key+" recovered="+phase+" verified=true");
+            }finally{
+                if(!installed.exists()&&displaced.exists())
+                    assertTrue("Restore test model after failure",displaced.renameTo(installed));
+            }
+        }
+    }
+
     private JSONArray manifest(String dir,int count,int seed)throws Exception{
         try(InputStream in=assets.open(dir+"manifest.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;
