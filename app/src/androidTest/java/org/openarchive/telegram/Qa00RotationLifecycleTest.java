@@ -7,7 +7,6 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.rule.ActivityTestRule;
 import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.UiDevice;
-import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 import org.junit.After;
 import org.junit.Rule;
@@ -21,16 +20,13 @@ public class Qa00RotationLifecycleTest {
     @Rule public ActivityTestRule<MainActivity> activity=new ActivityTestRule<>(MainActivity.class);
     private final UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
 
-    private UiObject2 require(String text) {
-        UiObject2 result=device.wait(Until.findObject(By.textContains(text)),8000);
-        assertNotNull("Visible control missing: "+text,result);
-        assertFalse("Control has empty visible bounds: "+text,result.getVisibleBounds().isEmpty());
-        return result;
+    private void require(String text) {
+        QaVisibleTouch.requireBounds(device,By.textContains(text),text,8000);
     }
     private void openAndCloseDrawer() {
-        require("☰").click();
+        QaVisibleTouch.click(device,By.textContains("☰"),"drawer menu",8000);
         device.waitForIdle();
-        assertNotNull("Drawer title missing",device.wait(Until.findObject(By.text("Telegram Archive")),8000));
+        QaVisibleTouch.requireBounds(device,By.text("Telegram Archive"),"Drawer title",8000);
         device.pressBack();
         device.waitForIdle();
         assertNull("Back did not close drawer",device.wait(Until.findObject(By.text("Telegram Archive")),1000));

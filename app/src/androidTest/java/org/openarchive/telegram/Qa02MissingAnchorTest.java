@@ -9,7 +9,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.UiDevice;
-import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -48,8 +47,8 @@ public class Qa02MissingAnchorTest {
                 .putString("active_archive",key).putLong("read_id_"+key,999999L)
                 .putInt("read_offset_"+key,0).putInt("read_top_"+key,0).commit());
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-                UiObject2 chat=device.wait(Until.findObject(By.textContains("QA02 Missing Anchor")),12000);
-                assertNotNull("Chat card is missing",chat);chat.click();device.waitForIdle();
+                QaVisibleTouch.click(device,By.textContains("QA02 Missing Anchor"),"Chat card",12000);
+                device.waitForIdle();
                 assertNotNull("Missing anchor should fall back to saved offset at the start",
                     device.wait(Until.findObject(By.textContains("QA02_MISSING_001")),15000));
                 assertNull("Missing anchor unexpectedly jumped to the last message",
