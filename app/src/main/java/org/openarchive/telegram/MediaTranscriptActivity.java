@@ -281,28 +281,46 @@ public final class MediaTranscriptActivity extends Activity {
         editor.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(TranscriptSummary.MAX_CHARS)});
         editor.setMinLines(4);editor.setMaxLines(12);editor.setGravity(android.view.Gravity.TOP|android.view.Gravity.START);
         editor.setText(transcript);
-        new FontDialog.Builder(this).setTitle("Уточнить расшифровку").setView(editor)
-            .setNegativeButton("Отмена",null).setPositiveButton("Применить",(d,n)->{
-                String corrected=editor.getText().toString().trim();
-                if(corrected.isEmpty()){status.setText("Пустой текст не заменяет расшифровку.");return;}
-                if(!corrected.equals(transcript)||editExit.unsaved()){
-                    transcript=corrected;manuallyEdited=true;saved=false;result.setText(transcript);
-                    status.setText("Исправления применены. Оригинальная аудиозапись не изменена.");refresh();
-                    if(TranscriptStore.valid(transcriptKey)){
-                        final TranscriptStore.Entry entry=new TranscriptStore.Entry(transcript,resultModel,resultLanguage,true);
-                        editExit.beginWrite();busy=true;saving=true;status.setText("Сохраняю исправления…");refresh();
-                        worker.execute(()->{
-                            boolean stored=false;
-                            try(TranscriptStore store=new TranscriptStore(this)){store.put(transcriptKey,entry);stored=true;}
-                            catch(RuntimeException ignored){}
-                            final boolean success=stored;
-                            runOnUiThread(()->{if(closed)return;boolean closeAfterSave=editExit.completed(success);busy=false;saving=false;refresh();
-                                status.setText(success?"Исправленный текст сохранён.":"Не удалось сохранить исправления. Повтори сохранение или скопируй текст.");
-                                if(closeAfterSave)finish();});
-                        });
-                    }
-                }
-            }).show();
+        FontDialog.Builder dialog=new FontDialog.Builder(this);
+        dialog.setTitle("Уточнить расшифровку").setView(editor)
+            .setNegativeButton("Отмена",null)
+            .setPositiveButton("Применить",(d,n)->applyCorrection(editor.getText().toString(),false));
+        if(TranscriptStore.valid(transcriptKey))
+            dialog.setNeutralButton("Сохранить и вернуться",(d,n)->applyCorrection(editor.getText().toString(),true));
+        dialog.show();
+    }
+    private void applyCorrection(String raw,boolean returnAfterSave){
+        if(busy||closed)return;
+        String corrected=raw.trim();
+        if(corrected.isEmpty()){status.setText("Пустой текст не заменяет расшифровку.");return;}
+        if(corrected.equals(transcript)&&!editExit.unsaved()){
+            if(returnAfterSave&&TranscriptStore.valid(transcriptKey))finish();
+            return;
+        }
+        transcript=corrected;manuallyEdited=true;saved=false;result.setText(transcript);
+        status.setText("Исправления применены. Оригинальная аудиозапись не изменена.");refresh();
+        if(!TranscriptStore.valid(transcriptKey))return;
+        final TranscriptStore.Entry entry=new TranscriptStore.Entry(transcript,resultModel,resultLanguage,true);
+        editExit.beginWrite();
+        if(returnAfterSave)editExit.requestExit();
+        busy=true;saving=true;
+        status.setText(returnAfterSave?"Сохраняю исправления… Затем вернусь в чат.":"Сохраняю исправления…");
+        refresh();
+        try{
+            worker.execute(()->{
+                boolean stored=false;
+                try(TranscriptStore store=new TranscriptStore(getApplicationContext())){store.put(transcriptKey,entry);stored=true;}
+                catch(RuntimeException ignored){}
+                final boolean success=stored;
+                runOnUiThread(()->finishCorrection(success));
+            });
+        }catch(java.util.concurrent.RejectedExecutionException rejected){finishCorrection(false);}
+    }
+    private void finishCorrection(boolean success){
+        if(closed)return;
+        boolean closeAfterSave=editExit.completed(success);busy=false;saving=false;refresh();
+        status.setText(success?"Исправленный текст сохранён.":"Не удалось сохранить исправления. Повтори сохранение или скопируй текст.");
+        if(closeAfterSave)finish();
     }
     private void saveNote(){
         if(busy||saved||transcript.isEmpty())return;
