@@ -18,16 +18,15 @@ class DocumentFolder {
     private final Uri tree;
     private final java.io.File localRoot;
     private final String rootId;
-    private final Map<String,String> folderIds = new HashMap<>();
+    private final FolderIdCache folderIds = new FolderIdCache();
     private final Map<String,Map<String,Entry>> lookupCache = new LinkedHashMap<String,Map<String,Entry>>(4,0.75f,true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,Map<String,DocumentFolder.Entry>> e) { return size()>3; }
     };
     DocumentFolder(ContentResolver r,Uri uri) {
         resolver=r; tree=uri; localRoot=null;rootId=DocumentsContract.getTreeDocumentId(uri);
-        folderIds.put("",rootId);
     }
     DocumentFolder(ContentResolver r,java.io.File root) {
-        resolver=r;tree=null;localRoot=root;rootId=root.getAbsolutePath();folderIds.put("",rootId);
+        resolver=r;tree=null;localRoot=root;rootId=root.getAbsolutePath();
     }
     List<Entry> children(String parentId) {
         if(localRoot!=null){
