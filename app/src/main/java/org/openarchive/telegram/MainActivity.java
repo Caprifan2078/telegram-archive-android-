@@ -162,6 +162,7 @@ public class MainActivity extends Activity {
 
     private final ExecutorService pdfWorker=Executors.newSingleThreadExecutor();
     private boolean pdfExporting;
+    private PdfExportControl pdfExportControl;
     private android.app.ProgressDialog pdfProgressDialog;
     private final java.util.concurrent.ThreadPoolExecutor mediaWorker=new java.util.concurrent.ThreadPoolExecutor(
         2,2,0L,java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.LinkedBlockingQueue<Runnable>());
@@ -2993,7 +2994,7 @@ public class MainActivity extends Activity {
         dialog.show();
     }
     private void chooseConversationPdf(){
-        if(pdfExporting){if(pdfProgressDialog!=null&&!pdfProgressDialog.isShowing())pdfProgressDialog.show();return;}
+        if(pdfExporting){if(pdfProgressDialog!=null&&!pdfProgressDialog.isShowing()){pdfProgressDialog.show();bindPdfCancelButton();}return;}
         LinearLayout choices=column();
         choices.setPadding(px(20),px(8),px(20),px(8));
         TextView explanation=text("Выбери состав PDF. Вложения будут обозначены в тексте. В режиме с медиа добавляются доступные фотографии и кадры видео; сами видео и аудио в PDF не встраиваются.",14,FG);
@@ -3663,6 +3664,17 @@ public class MainActivity extends Activity {
         if(!returnScreen.isEmpty()){restoreReturn();return;}
         super.onBackPressed();
     }
+    private void bindPdfCancelButton(){
+        if(pdfProgressDialog==null||pdfExportControl==null)return;
+        Button button=pdfProgressDialog.getButton(DialogInterface.BUTTON_NEUTRAL);
+        if(button==null)return;
+        button.setEnabled(pdfExportControl.canCancel());
+        button.setOnClickListener(v->{
+            if(pdfExportControl!=null&&pdfExportControl.cancel()){
+                button.setEnabled(false);pdfProgressDialog.setMessage("Отмена экспорта…");
+            }else button.setEnabled(false);
+        });
+    }
     private void showPdfStatus(String key,String message){
         if(!home&&"chat".equals(screen)&&key.equals(activeKey)&&status!=null){
             status.setText(message);status.setVisibility(View.VISIBLE);
@@ -3694,10 +3706,13 @@ public class MainActivity extends Activity {
                 final Uri destination=data.getData();final boolean includeMedia=pendingPdfMedia;final String tree=treeForArchive(key);
                 if(pdfExporting){toast("Экспорт уже выполняется");return;}
                 pdfExporting=true;
+                final PdfExportControl control=new PdfExportControl();pdfExportControl=control;
                 pdfProgressDialog=new android.app.ProgressDialog(this);
                 pdfProgressDialog.setTitle("Экспорт переписки");pdfProgressDialog.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL);
                 pdfProgressDialog.setMax(100);pdfProgressDialog.setMessage("Подготовка страниц…");pdfProgressDialog.setCancelable(false);
-                pdfProgressDialog.setButton(DialogInterface.BUTTON_NEGATIVE,"Свернуть",(dialog,which)->dialog.dismiss());pdfProgressDialog.show();
+                pdfProgressDialog.setButton(DialogInterface.BUTTON_NEGATIVE,"Свернуть",(dialog,which)->dialog.dismiss());
+                pdfProgressDialog.setButton(DialogInterface.BUTTON_NEUTRAL,"Отменить",(DialogInterface.OnClickListener)null);
+                pdfProgressDialog.show();bindPdfCancelButton();
                 showPdfStatus(key,"Создаю PDF переписки…");
                 pdfWorker.execute(()->{
                     MessageDb source=new MessageDb(getApplicationContext(),key);
@@ -3707,15 +3722,16 @@ public class MainActivity extends Activity {
                         DocumentFolder pdfFolder=null;
                         if(tree!=null&&!tree.isEmpty())try{pdfFolder=tree.startsWith("local:")?new DocumentFolder(getContentResolver(),new java.io.File(tree.substring(6))):new DocumentFolder(getContentResolver(),Uri.parse(tree));}catch(Exception ignored){}
                         ConversationPdfExporter.Result report;
-                        try(OutputStream out=new java.io.FileOutputStream(temporary)){
+                        try(OutputStream out=new java.io.BufferedOutputStream(new java.io.FileOutputStream(temporary),65536)){
                             final long[] lastUpdate={0};
                             report=ConversationPdfExporter.write(source,name,out,getApplicationContext(),pdfFolder,includeMedia,(done,total,phase)->{
                                 long now=android.os.SystemClock.elapsedRealtime();if(done!=total&&now-lastUpdate[0]<250)return;lastUpdate[0]=now;
                                 int percent=total>0?(int)Math.min(90,90L*done/total):0;
-                                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&pdfProgressDialog!=null){pdfProgressDialog.setProgress(percent);pdfProgressDialog.setMessage(phase+" · "+done+" / "+total+" сообщений");}});
-                            });
+                                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&pdfProgressDialog!=null&&!control.isCancelled()){pdfProgressDialog.setProgress(percent);pdfProgressDialog.setMessage(phase+" · "+done+" / "+total+" сообщений");}});
+                            },control);
                         }
-                        runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&pdfProgressDialog!=null){pdfProgressDialog.setProgress(95);pdfProgressDialog.setMessage("Сохранение готового файла…");}});
+                        if(!control.beginCommit())throw new java.io.InterruptedIOException("Экспорт PDF отменён");
+                        runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&pdfProgressDialog!=null){bindPdfCancelButton();pdfProgressDialog.setProgress(95);pdfProgressDialog.setMessage("Сохранение готового файла…");}});
                         try(InputStream in=new java.io.FileInputStream(temporary);
                             OutputStream out=getContentResolver().openOutputStream(destination,"w")){
                             if(out==null)throw new IOException("Нет доступа к файлу");
@@ -3725,9 +3741,13 @@ public class MainActivity extends Activity {
                         }
                         runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){showPdfStatus(key,"PDF сохранён · страниц: "+report.pages+" · превью: "+report.previews+(report.missing>0?" · недоступно: "+report.missing:""));toast("PDF сохранён"+(report.missing>0?" · не все превью доступны":""));}});
                     }catch(Exception error){
+                        if(control.isCancelled()){
+                            runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){showPdfStatus(key,"Экспорт PDF отменён");toast("Экспорт отменён");}});
+                        }else{
                         // A document provider may return an existing document: never delete it on failure.
                         runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){showPdfStatus(key,"Не удалось сохранить PDF; проверь выбранный файл");toast("Ошибка PDF: "+error.getMessage());}});
-                    }finally{source.close();if(temporary!=null)temporary.delete();runOnUiThread(()->{pdfExporting=false;if(pdfProgressDialog!=null){pdfProgressDialog.dismiss();pdfProgressDialog=null;}});}
+                        }
+                    }finally{source.close();if(temporary!=null)temporary.delete();runOnUiThread(()->{pdfExporting=false;pdfExportControl=null;if(pdfProgressDialog!=null){pdfProgressDialog.dismiss();pdfProgressDialog=null;}});}
                 });
             }
             return;
