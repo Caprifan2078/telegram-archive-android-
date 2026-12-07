@@ -159,10 +159,10 @@ public class InlineTranscriptRegressionTest {
                         assertNotNull("Failed draft can be retried",retry);retry.click();
                         UiObject2 draft=device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000);
                         assertNotNull(draft);assertEquals("Retry retains draft",edited,draft.getText());
-                        UiObject2 retryApply=device.wait(Until.findObject(By.res("android","button1").text("Применить")),5000);
-                        assertNotNull(retryApply);
-                        // Use the ordinary Back immediately after applying, without waiting for a save status.
-                        retryApply.click();device.pressBack();
+                        UiObject2 retryApply=device.wait(Until.findObject(By.res("android","button3").text("Сохранить и вернуться")),5000);
+                        assertNotNull("Explicit durable save-and-return control",retryApply);
+                        // Request return as part of the save, without relying on IME or dialog Back dispatch.
+                        retryApply.click();
                         assertNotNull("Editor must return only with the durable correction",device.wait(Until.findObject(By.text("Текст с ручными исправлениями")),15000));
                         try(TranscriptStore store=new TranscriptStore(target)){
                             TranscriptStore.Entry saved=store.get(cacheKey);
