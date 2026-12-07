@@ -9,7 +9,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.UiDevice;
-import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -32,10 +31,7 @@ public class Qa02ReadingPositionIsolationTest {
             device.wait(Until.findObject(By.textContains(value)),12000));
     }
     private void click(String value){
-        UiObject2 v=device.wait(Until.findObject(By.textContains(value)),10000);
-        assertNotNull("No control: "+value,v);
-        assertFalse("Control outside viewport: "+value,v.getVisibleBounds().isEmpty());
-        v.click();
+        QaVisibleTouch.click(device,By.textContains(value),value,10000);
         device.waitForIdle();
     }
     private static String preferenceName(Context ctx){

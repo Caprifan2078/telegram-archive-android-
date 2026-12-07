@@ -9,7 +9,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.UiDevice;
-import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -57,23 +56,7 @@ public class Qa01ReadingPositionTest {
         fail("Archive or measured anchor not visible: "+key+" / "+id);
     }
     private void tap(ActivityScenario<MainActivity> scenario,String label,String key)throws Exception{
-        // Home previews update accessibility nodes asynchronously. Reacquire only
-        // while reading bounds; dispatch the actual device touch exactly once.
-        long deadline=android.os.SystemClock.uptimeMillis()+12000;
-        android.graphics.Rect bounds=null;
-        do{
-            try{
-                UiObject2 object=device.wait(Until.findObject(By.text(label)),1000);
-                if(object!=null){
-                    android.graphics.Rect found=object.getVisibleBounds();
-                    if(!found.isEmpty()){bounds=found;break;}
-                }
-            }catch(androidx.test.uiautomator.StaleObjectException stale){
-                // No touch was sent; a fresh accessibility node is safe.
-            }
-        }while(android.os.SystemClock.uptimeMillis()<deadline);
-        assertNotNull("Cannot find stable bounds for "+label,bounds);
-        assertTrue("Touch rejected: "+label,device.click(bounds.centerX(),bounds.centerY()));
+        QaVisibleTouch.click(device,By.text(label),label,12000);
         awaitState(scenario,key,-1);
     }
     private void message(ActivityScenario<MainActivity> scenario,String key,long id,String marker)throws Exception{
