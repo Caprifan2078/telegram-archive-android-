@@ -194,6 +194,15 @@ final class ConversationPdfExporter {
         c.drawBitmap(bitmap,source,dest,graphics);c.restore();
         pageBitmaps.add(bitmap);previews++;y+=(int)Math.ceil(bh)+10;
     }
+    // Published re-imports preserve every existing message and attachment (MessageDb.assertSafeReimport).
+    // New rows can still appear between CursorWindow fills. Reject count changes rather than hold
+    // a write transaction while decoding media. This is not a general database snapshot.
+    private static long[] sourceCounts(android.database.sqlite.SQLiteDatabase sql)throws IOException{
+        try(Cursor c=sql.rawQuery("SELECT (SELECT count(*) FROM messages),(SELECT count(*) FROM attachments)",null)){
+            if(!c.moveToFirst())throw new IOException("Не удалось проверить переписку");
+            return new long[]{c.getLong(0),c.getLong(1)};
+        }
+    }
     static int write(MessageDb db,String title,OutputStream output)throws IOException{
         return write(db,title,output,null,null,false).pages;
     }
@@ -220,9 +229,11 @@ final class ConversationPdfExporter {
         long started=System.nanoTime();
         try{
             e.nextPage();
-            int count=0,total=db.totalMessages();
-            if(progress!=null)progress.update(0,total,"Подготовка страниц");
             android.database.sqlite.SQLiteDatabase sql=db.getReadableDatabase();
+            long[] initial=sourceCounts(sql);
+            if(initial[0]>Integer.MAX_VALUE)throw new IOException("Слишком много сообщений для PDF");
+            int count=0,total=(int)initial[0];
+            if(progress!=null)progress.update(0,total,"Подготовка страниц");
             // A second ordered cursor keeps multi-attachment messages complete without N+1 queries.
             try(Cursor rows=sql.rawQuery("SELECT id,author,date_text,body,media,media_type FROM messages ORDER BY id",null);
                 Cursor attachments=sql.rawQuery("SELECT message_id,path,kind FROM attachments ORDER BY message_id,id",null)){
@@ -243,6 +254,9 @@ final class ConversationPdfExporter {
                     if(progress!=null&&(count==total||count%10==0))progress.update(count,total,"Подготовка страниц");
                 }
             }
+            control.check();
+            if(count!=total||!Arrays.equals(initial,sourceCounts(sql)))
+                throw new IOException("Переписка изменилась во время экспорта. Дождись завершения импорта и повтори сохранение PDF.");
             if(count==0)e.paragraph("В переписке нет сообщений.",11,false,INK,false);
             if(include&&e.missing>0){
                 e.y+=8;e.paragraph("Превью не удалось встроить: "+e.missing+". Возможные причины: файл отсутствует, формат не поддерживается или достигнут лимит памяти PDF. Все сообщения сохранены.",10,false,MUTED,false);
