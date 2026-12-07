@@ -17,6 +17,11 @@ public class MediaPreviewWorkTest {
         player.run();queue.poll().run();
         assertEquals(1,played.get());assertEquals(1,decoded.get());
     }
+    @Test public void cancellingOneBindingDoesNotCancelReplacement(){
+        MediaPreviewWork.Lease old=new MediaPreviewWork.Lease(),current=new MediaPreviewWork.Lease();
+        old.cancel();old.cancel();
+        assertFalse(old.active());assertTrue(current.active());
+    }
     @Test public void cacheIdentitySeparatesSourcesDecodersAndSizes(){
         String original=MediaPreviewWork.cacheKey("archive","file:///one","photo.png","image",270);
         assertEquals(original,MediaPreviewWork.cacheKey("archive","file:///one","photo.png","image",270));

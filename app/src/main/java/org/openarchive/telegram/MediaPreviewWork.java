@@ -15,6 +15,12 @@ final class MediaPreviewWork implements Runnable {
             if(item instanceof MediaPreviewWork&&((MediaPreviewWork)item).generation!=generation&&queue.remove(item))removed++;
         return removed;
     }
+    /** UI-owned binding lifetime, safely observed by a queued worker. */
+    static final class Lease {
+        private volatile boolean active=true;
+        boolean active(){return active;}
+        void cancel(){active=false;}
+    }
     /** Length-prefixed identity prevents collisions between paths, sources and decoder variants. */
     static String cacheKey(String archive,String source,String path,String kind,int maxEdge){
         return keyPart(archive)+keyPart(source)+keyPart(path)+keyPart(kind)+maxEdge;

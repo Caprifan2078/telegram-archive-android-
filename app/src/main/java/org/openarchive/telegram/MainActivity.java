@@ -7324,10 +7324,10 @@ public class MainActivity extends Activity {
             h.image.setVisibility(View.GONE);
             h.stickerPreview.removeAllViews();h.stickerPreview.setVisibility(View.GONE);
             h.symbol.setVisibility(View.GONE);h.symbol.setBackgroundColor(Color.TRANSPARENT);h.symbol.setContentDescription(null);
-            h.detail.setTag(null);
+            cancelDuration(h.detail);
             h.detail.setVisibility(grid?View.VISIBLE:View.GONE);
             h.listLabels.setVisibility(grid?View.GONE:View.VISIBLE);
-            h.listMeta.setTag(null);
+            cancelDuration(h.listMeta);
             h.detail.setTextColor(grid?Color.WHITE:FG);
             h.detail.setBackgroundColor(grid?0xb600101a:Color.TRANSPARENT);
             h.selected.setTextColor(Color.WHITE);
@@ -7404,6 +7404,13 @@ public class MainActivity extends Activity {
                 if(multiSelectMedia){toggleMediaSelection(a);updateTileSelection(h,a);}else mediaActions(a);
                 return true;
             });
+        }
+        @Override public void onViewRecycled(androidx.recyclerview.widget.RecyclerView.ViewHolder holder){
+            if(holder instanceof TileHolder){
+                TileHolder tile=(TileHolder)holder;
+                cancelDuration(tile.detail);cancelDuration(tile.listMeta);
+            }
+            super.onViewRecycled(holder);
         }
     }
     private void renderEmptyMediaState(){
@@ -8868,24 +8875,29 @@ public class MainActivity extends Activity {
     private void loadDuration(String path,TextView target){
         loadDuration(path,target,"");
     }
+    private static void cancelDuration(TextView target){
+        Object previous=target.getTag();
+        if(previous instanceof MediaPreviewWork.Lease)((MediaPreviewWork.Lease)previous).cancel();
+        target.setTag(null);
+    }
     private void loadDuration(String path,TextView target,String prefix){
         // A recycled label can outlive a disconnected or switched source.
-        target.setTag(null);
+        cancelDuration(target);
         if(folder==null||path==null)return;
         final DocumentFolder current=folder;final int token=loadToken;
         final String requestedArchive=activeKey;
         final String cacheKey=MediaPreviewWork.cacheKey(requestedArchive,
             current.uriFor(current.rootId()).toString(),path,"duration",0);
-        final Object request=new Object();
+        final MediaPreviewWork.Lease request=new MediaPreviewWork.Lease();
         target.setTag(request);
         String cached=durations.get(cacheKey);
         if(cached!=null){target.setText(prefix+cached);return;}
         final java.lang.ref.WeakReference<TextView> label=new java.lang.ref.WeakReference<>(target);
         // Duration extraction is disposable preview work, not playback or export.
         submitPreview(token,()->{
-            if(token!=loadToken||label.get()==null)return;
+            if(token!=loadToken||!request.active()||label.get()==null)return;
             String time=null;
-            try{Uri uri=current.resolve(path);if(uri!=null){MediaMetadataRetriever reader=new MediaMetadataRetriever();
+            try{Uri uri=current.resolve(path);if(uri!=null&&request.active()&&token==loadToken){MediaMetadataRetriever reader=new MediaMetadataRetriever();
                 try{reader.setDataSource(this,uri);String raw=reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
                     if(raw!=null)time=formatTime((int)(Long.parseLong(raw)/1000));}finally{reader.release();}
             }}catch(Exception ignored){}
@@ -8894,7 +8906,7 @@ public class MainActivity extends Activity {
                 if(isFinishing()||isDestroyed()||token!=loadToken||current!=folder||!requestedArchive.equals(activeKey))return;
                 if(result!=null)durations.put(cacheKey,result);
                 TextView view=label.get();
-                if(view!=null&&view.getTag()==request)view.setText(prefix+(result==null?"—":result));
+                if(request.active()&&view!=null&&view.getTag()==request)view.setText(prefix+(result==null?"—":result));
             });
         });
     }
@@ -9011,10 +9023,14 @@ public class MainActivity extends Activity {
         targets.add(new java.lang.ref.WeakReference<>(image));pendingThumbnails.put(cacheKey,targets);
         submitPreview(token,()->{
             if(token!=loadToken)return;
-            Bitmap bitmap=decodeThumbnail(source,path,kind,inlinePhoto?720:270);
+            // Prefetch may have filled the cache while the visible request was queued.
+            // A shared cached bitmap must never be recycled by this callback.
+            Bitmap late=thumbs.get(cacheKey);
+            final boolean fromCache=late!=null&&!late.isRecycled();
+            Bitmap bitmap=fromCache?late:decodeThumbnail(source,path,kind,inlinePhoto?720:270);
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||token!=loadToken||source!=folder){
-                    if(bitmap!=null)bitmap.recycle();return;
+                    if(bitmap!=null&&!fromCache)bitmap.recycle();return;
                 }
                 if(pendingThumbnails.get(cacheKey)==targets)pendingThumbnails.remove(cacheKey);
                 if(bitmap==null){
@@ -9026,7 +9042,8 @@ public class MainActivity extends Activity {
                 }
                 Bitmap existing=thumbs.get(cacheKey);
                 Bitmap result=existing!=null&&!existing.isRecycled()?existing:bitmap;
-                if(result==bitmap)thumbs.put(cacheKey,bitmap);else bitmap.recycle();
+                if(result==bitmap)thumbs.put(cacheKey,bitmap);
+                else if(!fromCache)bitmap.recycle();
                 for(java.lang.ref.WeakReference<ImageView> ref:targets){
                     ImageView target=ref.get();
                     if(target==null||!cacheKey.equals(target.getTag()))continue;
