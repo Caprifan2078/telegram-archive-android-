@@ -45,6 +45,7 @@ public final class MediaTranscriptActivity extends Activity {
         ViewerUi.applyActivityTheme(this);super.onCreate(state);palette=ViewerUi.palette(this);ViewerUi.systemBars(this,palette);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         Intent args=getIntent();source=args.getData();archive=args.getStringExtra("archive");
+        settingsOpen=state!=null?state.getBoolean("speech_settings_open",args.getBooleanExtra("open_speech_settings",false)):args.getBooleanExtra("open_speech_settings",false);
         kind=args.getStringExtra("kind");path=args.getStringExtra("path");transcriptKey=args.getStringExtra("transcript_key");
         message=args.getLongExtra("message",-1);attachment=args.getLongExtra("attachment",-1);
         try{
@@ -321,6 +322,9 @@ public final class MediaTranscriptActivity extends Activity {
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);
         if(request==119&&code==RESULT_OK&&data!=null){setResult(code,data);finish();}
+    }
+    @Override protected void onSaveInstanceState(Bundle state){
+        state.putBoolean("speech_settings_open",settingsOpen);super.onSaveInstanceState(state);
     }
     @Override protected void onStop(){if(busy&&!saving)cancel.set(true);super.onStop();}
     @Override protected void onDestroy(){closed=true;cancel.set(true);worker.shutdown();super.onDestroy();}
