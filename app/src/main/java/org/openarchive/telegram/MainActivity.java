@@ -2565,7 +2565,9 @@ public class MainActivity extends Activity {
             try{
                 if(token!=loadToken)return;
                 List<MessageDb.Item> part=afterId>0?sourceDb.pageAfter(afterId,PAGE,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false):sourceDb.page(offset,PAGE,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false);
+                if(token!=loadToken)return;
                 Map<Long,List<MessageDb.Attachment>> files=sourceDb.attachmentsForMessages(part);
+                if(token!=loadToken)return;
                 Map<Long,MessageDb.ReplyInfo> replies=sourceDb.replyPreviews(part);
                 runOnUiThread(()->{
                     if(token!=loadToken)return;
@@ -2597,7 +2599,9 @@ public class MainActivity extends Activity {
             try{
                 if(token!=loadToken)return;
                 List<MessageDb.Item> earlier=source.page(offset,n,"",false,"",false,false);
+                if(token!=loadToken)return;
                 Map<Long,List<MessageDb.Attachment>> files=source.attachmentsForMessages(earlier);
+                if(token!=loadToken)return;
                 Map<Long,MessageDb.ReplyInfo> replies=source.replyPreviews(earlier);
                 runOnUiThread(()->{
                     if(!sameScreenRequest(source,archive,token)||home||!"chat".equals(screen))return;
@@ -3037,6 +3041,7 @@ public class MainActivity extends Activity {
         final String key=activeKey;final MessageDb source=db;final int token=loadToken;
         if(source==null)return;
         worker.execute(()->{
+            if(token!=loadToken)return;
             List<MessageDb.Item> pins=source.pinned();
             runOnUiThread(()->{
                 if(!screen.equals("chat")||!sameScreenRequest(source,key,token))return;
@@ -4298,7 +4303,10 @@ public class MainActivity extends Activity {
                     return;
                 }
                 boolean gallery="media".equals(tab),find="search".equals(tab),favs="favorites".equals(tab);
-                int count=gallery?source.mediaCount(kind):source.count(find?search:"",find&&deepMode,find&&deepMode?who:"",find&&deepMode&&hasMedia,favs);
+                // SearchStats already counts the same matching rows. Avoid a second full scan.
+                MessageDb.SearchStats stats=find?source.searchStats(search,deepMode,deepMode?who:"",deepMode&&hasMedia):null;
+                int count=gallery?source.mediaCount(kind):find?stats.messages:source.count("",false,"",false,favs);
+                if(token!=loadToken)return;
                 // Restore the actual source attachment position (including after
                 // rotation), not always attachment zero. Filter changes reset
                 // mediaOffset via their click handlers.
@@ -4306,9 +4314,10 @@ public class MainActivity extends Activity {
                 List<MessageDb.Attachment> attachments=gallery?
                     source.mediaPage(kind,pos,MediaGalleryState.PAGE_SIZE):null;
                 List<MessageDb.Item> messages=gallery?null:source.page(pos,tab.equals("chat")?chatLimit:tab.equals("search")?searchLimit:PAGE,find?search:"",find&&deepMode,find&&deepMode?who:"",find&&deepMode&&hasMedia,favs);
+                if(token!=loadToken)return;
                 Map<Long,List<MessageDb.Attachment>> links=messages==null?new HashMap<>():source.attachmentsForMessages(messages);
+                if(token!=loadToken)return;
                 Map<Long,MessageDb.ReplyInfo> replies=messages==null?new HashMap<>():source.replyPreviews(messages);
-                MessageDb.SearchStats stats=find?source.searchStats(search,deepMode,deepMode?who:"",deepMode&&hasMedia):null;
                 runOnUiThread(()->{
                     if(!sameScreenRequest(source,archive,token))return;
                     total=count;setOffset(pos);list.removeAllViews();
@@ -6997,6 +7006,7 @@ public class MainActivity extends Activity {
         status.setVisibility(View.VISIBLE);
         status.setText("Открываю файл "+(target+1)+" из "+expectedTotal+"…");
         worker.execute(()->{
+            if(token!=loadToken)return;
             List<MessageDb.Attachment> page;
             String failure=null;
             try{page=source.mediaPage(kind,target,MediaGalleryState.PAGE_SIZE);}
@@ -7042,6 +7052,7 @@ public class MainActivity extends Activity {
         final String archive=activeKey,kind=mediaKind;
         final MessageDb source=db;final int token=loadToken;
         worker.execute(()->{
+            if(token!=loadToken)return;
             List<MessageDb.Attachment> earlier;
             try{earlier=source.mediaPage(kind,start,amount);}
             catch(Exception error){
@@ -7086,6 +7097,7 @@ public class MainActivity extends Activity {
         final String archive=activeKey,filter=mediaKind;
         final int token=loadToken,from=mediaLoaded;
         worker.execute(()->{
+            if(token!=loadToken)return;
             List<MessageDb.Attachment> next;
             try{next=source.mediaPage(filter,from,MediaGalleryState.PAGE_SIZE);}
             catch(Exception error){
@@ -8829,6 +8841,7 @@ public class MainActivity extends Activity {
             if(token!=loadToken||!"media".equals(screen))return;
             worker.execute(()->{
                 try{
+                    if(token!=loadToken)return;
                     List<MessageDb.Attachment> next=source.mediaPage(kind,nextOffset,Math.max(8,MediaPrefetchPolicy.MAX_NEXT_PAGE_PREVIEWS));
                     int submitted=0;
                     for(MessageDb.Attachment a:next){
