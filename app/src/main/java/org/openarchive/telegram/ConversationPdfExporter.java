@@ -121,8 +121,8 @@ final class ConversationPdfExporter {
             try{
                 Uri uri=folder.resolve(path);
                 if(uri!=null){
-                    MediaVisionInput.Sample sample=MediaVisionInput.read(context,uri,video,new java.util.concurrent.atomic.AtomicBoolean());
-                    Bitmap raw=BitmapFactory.decodeByteArray(sample.jpeg,0,sample.jpeg.length);
+                    MediaVisionInput.BitmapSample sample=MediaVisionInput.readBitmap(context,uri,video,new java.util.concurrent.atomic.AtomicBoolean());
+                    Bitmap raw=sample.bitmap;
                     if(raw!=null){
                         if("round".equals(kind)&&sample.frames>1){
                             int frameWidth=raw.getWidth()/sample.frames;
