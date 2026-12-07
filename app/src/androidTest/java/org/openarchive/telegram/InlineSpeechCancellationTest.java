@@ -34,6 +34,45 @@ public final class InlineSpeechCancellationTest {
         return (TextView)((ViewGroup)view.getChildAt(0)).getChildAt(0);
     }
 
+    @Test public void downloadPromptOffersSettingsWithoutStartingRecognition()throws Exception{
+        assertFalse("Clean emulator required",SpeechModelFiles.directory(target.getNoBackupFilesDir(),SpeechModelFiles.TINY).exists());
+        java.util.concurrent.atomic.AtomicInteger resolves=new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger advanced=new java.util.concurrent.atomic.AtomicInteger();
+        try(SpeechSettingsStore settings=new SpeechSettingsStore(target);
+            ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            SpeechSettingsStore.Snapshot original=settings.read();
+            try{
+                settings.setModel("tiny");settings.setLanguage("ru");
+                AtomicReference<InlineTranscriptView> view=new AtomicReference<>();
+                String key=TranscriptStore.identity("qa277",UUID.randomUUID().toString());
+                scenario.onActivity(a->{
+                    InlineTranscriptView v=new InlineTranscriptView(a,key,
+                        (ok,fail)->resolves.incrementAndGet(),advanced::incrementAndGet,
+                        0xffffffff,0xffbbbbbb,0xff99ccff,true);
+                    view.set(v);
+                    ViewGroup root=a.findViewById(android.R.id.content);
+                    root.addView(v,new ViewGroup.LayoutParams(-1,-2));
+                    control(v).performClick();
+                });
+                UiObject2 choice=device.wait(Until.findObject(By.res("android","button3").text("Настройки")),15000);
+                assertNotNull("Settings must be accessible before downloading",choice);
+                choice.click();
+                device.waitForIdle();
+                scenario.onActivity(a->{
+                    assertEquals(1,advanced.get());
+                    assertEquals(0,resolves.get());
+                    assertNull(pending(view.get()));
+                    assertEquals("Расшифровать звук локально",control(view.get()).getContentDescription().toString());
+                    ((ViewGroup)view.get().getParent()).removeView(view.get());
+                });
+                try(TranscriptStore store=new TranscriptStore(target)){assertNull(store.get(key));}
+                assertFalse(SpeechModelFiles.directory(target.getNoBackupFilesDir(),SpeechModelFiles.TINY).exists());
+            }finally{
+                settings.setModel(original.model);settings.setLanguage(original.language);
+            }
+        }
+    }
+
     @Test public void cancelAndDetachClearDeadlineAndIgnoreLateResolverCallbacks()throws Exception{
         assertFalse("Clean emulator required; never modify installed weights",
             SpeechModelFiles.directory(target.getNoBackupFilesDir(),SpeechModelFiles.TINY).exists());
