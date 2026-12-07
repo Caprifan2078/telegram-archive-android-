@@ -30,6 +30,95 @@ public final class PdfExportCancellationUiTest {
     private static Object get(MainActivity activity,String name){
         try{return field(name).get(activity);}catch(ReflectiveOperationException e){throw new AssertionError(e);}
     }
+    @Test public void recreatedActivityCannotStartSecondExportWhileFirstIsQueued()throws Exception{
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="qa291_"+UUID.randomUUID().toString().replace("-","");
+        File folder=new File(context.getFilesDir(),"telegram_imports");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        File first=File.createTempFile("qa291-first-", ".pdf",folder);
+        File second=File.createTempFile("qa291-second-", ".pdf",folder);
+        byte[] previous="unchanged synthetic destination".getBytes(StandardCharsets.UTF_8);
+        java.util.concurrent.CountDownLatch unblock=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<PdfExportControl> firstControl=new java.util.concurrent.atomic.AtomicReference<>();
+        try{
+            try(FileOutputStream out=new FileOutputStream(second)){out.write(previous);}
+            try(MessageDb db=new MessageDb(context,key)){
+                SQLiteDatabase sql=db.getWritableDatabase();
+                for(int i=0;i<20;i++)db.stage(sql,"QA","2026-01-01","Lifecycle message "+i,null,"");
+                db.publishStaged(sql);
+            }
+            Uri firstUri=androidx.core.content.FileProvider.getUriForFile(context,context.getPackageName()+".files",first);
+            Uri secondUri=androidx.core.content.FileProvider.getUriForFile(context,context.getPackageName()+".files",second);
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{
+                    // Occupy the actual worker so recreation cannot race a very fast export.
+                    java.util.concurrent.ExecutorService worker=(java.util.concurrent.ExecutorService)get(a,"pdfWorker");
+                    worker.execute(()->{
+                        try{unblock.await(60,java.util.concurrent.TimeUnit.SECONDS);}
+                        catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
+                    });
+                    set(a,"pendingPdfKey",key);set(a,"pendingPdfName","QA291");set(a,"pendingPdfMedia",false);
+                    a.onActivityResult(118,Activity.RESULT_OK,new Intent().setData(firstUri));
+                    firstControl.set((PdfExportControl)get(a,"pdfExportControl"));
+                    assertNotNull(firstControl.get());assertSame(firstControl.get(),PdfExportLease.current());
+                });
+                scenario.recreate();
+                scenario.onActivity(a->{
+                    assertSame(firstControl.get(),PdfExportLease.current());
+                    assertFalse((Boolean)get(a,"pdfExporting"));
+                    set(a,"pendingPdfKey",key);set(a,"pendingPdfName","QA291 duplicate");set(a,"pendingPdfMedia",false);
+                    a.onActivityResult(118,Activity.RESULT_OK,new Intent().setData(secondUri));
+                    assertFalse("New Activity must not start another export",(Boolean)get(a,"pdfExporting"));
+                    assertNull(get(a,"pdfProgressDialog"));
+                    assertSame(firstControl.get(),PdfExportLease.current());
+                });
+                unblock.countDown();
+                long deadline=SystemClock.uptimeMillis()+30000;
+                while(PdfExportLease.current()!=null&&SystemClock.uptimeMillis()<deadline)SystemClock.sleep(100);
+                assertNull("First worker must release lease after completion",PdfExportLease.current());
+                assertArrayEquals(previous,java.nio.file.Files.readAllBytes(second.toPath()));
+                try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(first,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                    android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd)){
+                    assertTrue(renderer.getPageCount()>0);
+                }
+                try(MessageDb db=new MessageDb(context,key)){assertEquals(20,db.totalMessages());}
+            }
+        }finally{
+            unblock.countDown();
+            // The old Activity worker is allowed to finish; never free its live lease from the test.
+            long deadline=SystemClock.uptimeMillis()+30000;
+            while(firstControl.get()!=null&&PdfExportLease.current()==firstControl.get()&&SystemClock.uptimeMillis()<deadline)SystemClock.sleep(100);
+            first.delete();second.delete();context.deleteDatabase("telegram_"+key+".db");
+        }
+    }
+    @Test public void missingSourceDoesNotRecreateDeletedArchiveOrOverwriteDestination()throws Exception{
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="qa291_missing_"+UUID.randomUUID().toString().replace("-","");
+        File source=context.getDatabasePath("telegram_"+key+".db");
+        assertFalse(source.exists());
+        File folder=new File(context.getFilesDir(),"telegram_imports");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        File destination=File.createTempFile("qa291-missing-", ".pdf",folder);
+        byte[] previous="existing destination".getBytes(StandardCharsets.UTF_8);
+        try{
+            try(FileOutputStream out=new FileOutputStream(destination)){out.write(previous);}
+            Uri uri=androidx.core.content.FileProvider.getUriForFile(context,context.getPackageName()+".files",destination);
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{
+                    set(a,"pendingPdfKey",key);set(a,"pendingPdfName","QA291 missing");set(a,"pendingPdfMedia",false);
+                    a.onActivityResult(118,Activity.RESULT_OK,new Intent().setData(uri));
+                });
+                boolean[] finished={false};
+                long deadline=SystemClock.uptimeMillis()+30000;
+                while(!finished[0]&&SystemClock.uptimeMillis()<deadline){
+                    scenario.onActivity(a->finished[0]=!(Boolean)get(a,"pdfExporting"));
+                    if(!finished[0])SystemClock.sleep(100);
+                }
+                assertTrue(finished[0]);assertNull(PdfExportLease.current());assertFalse(source.exists());
+                assertArrayEquals(previous,java.nio.file.Files.readAllBytes(destination.toPath()));
+            }
+        }finally{destination.delete();context.deleteDatabase("telegram_"+key+".db");}
+    }
     @Test public void completedExportReplacesLongDestinationAndRenders()throws Exception{
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="qa289_"+UUID.randomUUID().toString().replace("-","");
