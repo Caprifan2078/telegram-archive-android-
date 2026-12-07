@@ -1,0 +1,51 @@
+name: Viewer pinned GigaAM v4 download retry regression
+on:
+  push:
+    branches: [qa/perf-giga4-download-resume-20261207]
+    paths:
+      - '.github/workflows/perf-giga4-download-resume.yml'
+      - '.github/scripts/**'
+      - 'app/src/main/**'
+      - 'app/src/localSpeech/**'
+      - 'app/src/androidTest/java/**'
+      - 'app/src/androidTest/assets/qa-human-*/**'
+      - 'app/src/test/**'
+      - 'app/build.gradle'
+      - 'build.gradle'
+      - 'gradle/**'
+permissions:
+  contents: read
+concurrency:
+  group: viewer-giga4-download-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  settings:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: Android SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Compile and run JVM regression suite
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
+      - name: Preserve metrics and machine-readable test results only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-giga4-download-resume-evidence
+          path: |
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+          retention-days: 14

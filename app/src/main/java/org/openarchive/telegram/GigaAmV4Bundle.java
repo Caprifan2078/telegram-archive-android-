@@ -1,7 +1,6 @@
 package org.openarchive.telegram;
 
 import java.io.*;
-import java.net.HttpURLConnection;
 import java.nio.file.Files;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -56,7 +55,6 @@ final class GigaAmV4Bundle {
             throw new IOException("Для GigaAM v4 нужно не менее 600 МБ свободного места для безопасной установки");
 
         File stage=Files.createTempDirectory(parent.toPath(),"gigaam-v4-stage-").toFile();
-        HttpURLConnection connection=null;
         try{
             Properties verified=new Properties();
             verified.setProperty("repository",REPOSITORY);
@@ -64,35 +62,17 @@ final class GigaAmV4Bundle {
             long total=0;
             for(int i=0;i<spec.names.length;i++){
                 SpeechModelFiles.cancelled(cancel);
-                File temporary=File.createTempFile("gigaam-v4-",".part",stage);
-                long bytes=0,last=0;
-                MessageDigestHolder digest=new MessageDigestHolder();
-                try{
-                    connection=SpeechModelFiles.connect(BASE_URL+spec.names[i],cancel);
-                    try(InputStream in=new BufferedInputStream(connection.getInputStream());
-                        FileOutputStream out=new FileOutputStream(temporary)){
-                        byte[] buffer=new byte[65536];int n;
-                        while((n=in.read(buffer))!=-1){
-                            SpeechModelFiles.cancelled(cancel);
-                            bytes+=n;
-                            if(bytes>spec.limits[i])throw new IOException("Файл GigaAM v4 больше ожидаемого: "+spec.names[i]);
-                            digest.update(buffer,0,n);out.write(buffer,0,n);
-                            if(bytes-last>=4194304L){
-                                last=bytes;
-                                progress.accept("GigaAM v4 · "+(i+1)+"/4 · "+(total+bytes)/1048576+" / "+TOTAL_BYTES/1048576+" МиБ");
-                            }
-                        }
-                        out.getFD().sync();
-                    }
-                }finally{
-                    if(connection!=null){connection.disconnect();connection=null;}
-                }
-                String hash=digest.finish();
-                if(bytes!=spec.limits[i]||!spec.hashes[i].equals(hash))
-                    throw new IOException("Контрольная сумма GigaAM v4 не совпала: "+spec.names[i]);
+                final int fileIndex=i;
+                final long completed=total;
                 File destination=new File(stage,spec.names[i]);
-                if(!temporary.renameTo(destination))throw new IOException("Не удалось сохранить "+spec.names[i]);
-                verified.setProperty(spec.names[i],hash);
+                // Retain partially received bytes during bounded network retries.
+                // The shared downloader verifies size and SHA-256 before publishing,
+                // and the whole staged bundle is still verified before replacement.
+                AnalystModelDownload.fetchPinned(BASE_URL+spec.names[i],spec.limits[i],spec.hashes[i],
+                    destination,cancel,bytes->progress.accept("GigaAM v4 · "+(fileIndex+1)+"/4 · "+
+                        (completed+bytes)/1048576+" / "+TOTAL_BYTES/1048576+" МиБ"));
+                verified.setProperty(spec.names[i],spec.hashes[i]);
+                long bytes=spec.limits[i];
                 total+=bytes;
                 progress.accept("GigaAM v4 · "+(i+1)+"/4 · "+total/1048576+" / "+TOTAL_BYTES/1048576+" МиБ");
             }
@@ -117,17 +97,10 @@ final class GigaAmV4Bundle {
             progress.accept("GigaAM v4 · проверка завершена");
             return dir;
         }finally{
-            if(connection!=null)connection.disconnect();
             if(stage.exists())clean(stage);
         }
     }
 
-    private static final class MessageDigestHolder {
-        private final java.security.MessageDigest digest;
-        MessageDigestHolder()throws Exception{digest=java.security.MessageDigest.getInstance("SHA-256");}
-        void update(byte[] bytes,int offset,int length){digest.update(bytes,offset,length);}
-        String finish(){return SpeechModelFiles.hex(digest.digest());}
-    }
     private static void clean(File dir){
         File[] children=dir.listFiles();
         if(children!=null)for(File file:children)if(file.isFile())file.delete();

@@ -135,4 +135,62 @@ public class AnalystModelDownloadTest {
         assertEquals(1,attempts[0]);assertFalse(model.exists());
     }
 
+    @Test public void pinnedSpeechAssetResumesAndVerifiesWithoutChangingOldDestination()throws Exception{
+        File model=new File(folder.getRoot(),"encoder.onnx");
+        byte[] old={1,2,3};Files.write(model.toPath(),old);
+        AnalystModelCatalog.Model fixture=spec(DATA);
+        List<Reply> requests=new ArrayList<>();
+        List<Long> waits=new ArrayList<>();
+        AnalystModelDownload.fetchPinned(fixture.url,fixture.size,fixture.sha,model,new AtomicBoolean(),n->{},uri->{
+            assertArrayEquals(old,Files.readAllBytes(model.toPath()));
+            Reply reply=requests.isEmpty()?new Reply(uri,200,Arrays.copyOf(DATA,7),DATA.length,null):
+                new Reply(uri,206,Arrays.copyOfRange(DATA,7,DATA.length),DATA.length-7,"bytes 7-"+(DATA.length-1)+"/"+DATA.length);
+            requests.add(reply);return reply;
+        },(ms,cancel)->waits.add(ms));
+        assertEquals(2,requests.size());assertEquals("bytes=7-",requests.get(1).getRequestProperty("Range"));
+        assertEquals(Arrays.asList(1000L),waits);assertArrayEquals(DATA,Files.readAllBytes(model.toPath()));
+        assertEquals(1,folder.getRoot().list().length);
+    }
+    @Test public void pinnedSpeechAssetRejectsUnknownRedirectAndCorruptBytes()throws Exception{
+        File model=new File(folder.getRoot(),"encoder.onnx");byte[] old={1,2,3};Files.write(model.toPath(),old);
+        AnalystModelCatalog.Model fixture=spec(DATA);
+        int[] requests={0};
+        try{
+            AnalystModelDownload.fetchPinned(fixture.url,fixture.size,fixture.sha,model,new AtomicBoolean(),n->{},uri->{
+                requests[0]++;
+                return new Reply(uri,302,new byte[0],0,null){
+                    @Override public String getHeaderField(String key){
+                        return "Location".equalsIgnoreCase(key)?"https://example.invalid/model":null;
+                    }
+                };
+            },(ms,cancel)->fail("blocked redirect retried"));
+            fail("unknown redirect accepted");
+        }catch(IOException expected){assertTrue(expected.getMessage().contains("Blocked redirect"));}
+        assertEquals(1,requests[0]);assertArrayEquals(old,Files.readAllBytes(model.toPath()));
+        byte[] bad=DATA.clone();bad[0]^=1;
+        try{
+            AnalystModelDownload.fetchPinned(fixture.url,fixture.size,fixture.sha,model,new AtomicBoolean(),n->{},
+                uri->new Reply(uri,200,bad,DATA.length,null),(ms,cancel)->fail("digest mismatch retried"));
+            fail("corrupted model published");
+        }catch(IOException expected){assertTrue(expected.getMessage().contains("Integrity"));}
+        assertArrayEquals(old,Files.readAllBytes(model.toPath()));assertEquals(1,folder.getRoot().list().length);
+    }
+
+    @Test public void interruptedSpeechWorkerDoesNotPublishOrRetry()throws Exception{
+        File model=new File(folder.getRoot(),"encoder.onnx");byte[] old={1,2,3};Files.write(model.toPath(),old);
+        AnalystModelCatalog.Model fixture=spec(DATA);
+        AtomicBoolean flag=new AtomicBoolean();int[] attempts={0};
+        try{
+            AnalystModelDownload.fetchPinned(fixture.url,fixture.size,fixture.sha,model,flag,n->{
+                Thread.currentThread().interrupt();
+            },uri->{attempts[0]++;return new Reply(uri,200,DATA,DATA.length,null);},
+                (ms,cancel)->fail("interruption retried"));
+            fail("interrupted worker published model");
+        }catch(InterruptedIOException expected){
+            assertTrue(Thread.currentThread().isInterrupted());assertFalse(flag.get());
+        }finally{Thread.interrupted();}
+        assertEquals(1,attempts[0]);assertArrayEquals(old,Files.readAllBytes(model.toPath()));
+        assertEquals(1,folder.getRoot().list().length);
+    }
+
 }
