@@ -1,0 +1,3 @@
+# Gallery viewport-aware fast rail
+
+Visual audit of actual QA319 08-media.png (run 47907507337 artifact 16100587009) showed an entire vertical seek rail for only three files in one row. The rail should indicate real scrolling or an incomplete source window, not just count>1. Keep reserved touch gutter unchanged to avoid reflow and preserve layout. Update overlay after layout/pre-draw and during real scroll; incomplete source window always retains absolute seek. New JVM policy cases and Android real RecyclerView test for 3 photos, 80 videos, deep seek, return to 3 photos; require screenshots from emulator. Separate draft based on QA324, do not interfere with its full gate. Real Android result pending.

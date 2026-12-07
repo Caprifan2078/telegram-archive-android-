@@ -171,6 +171,82 @@ public final class MediaFastScrollRegressionTest {
         }
     }
 
+    @Test public void completeSmallGalleryHidesRailAndLargeFilterRetainsAbsoluteSeek()throws Exception{
+        MainActivity a=rule.getActivity();
+        String key="railviewport"+UUID.randomUUID().toString().replace("-","");
+        MessageDb synthetic=new MessageDb(a,key);
+        String[] fields={"db","folder","activeKey","home","screen","mediaKind","mediaOffset","mediaColumns"};
+        java.util.Map<String,Object> before=new java.util.LinkedHashMap<>();
+        android.content.SharedPreferences pref=a.getPreferences(android.content.Context.MODE_PRIVATE);
+        boolean hadGrid=pref.contains("gallery_grid_image"),oldGrid=pref.getBoolean("gallery_grid_image",true);
+        try{
+            SQLiteDatabase sql=synthetic.getWritableDatabase();
+            for(int i=0;i<83;i++){
+                long id=synthetic.stage(sql,"QA","2026-12-01 09:00","Fixture "+i,null,"");
+                synthetic.stageAttachment(sql,id,"fixture/"+i+(i<3?".jpg":".mp4"),i<3?"image":"video");
+            }
+            synthetic.publishStaged(sql);
+            inst.runOnMainSync(()->{
+                try{
+                    for(String field:fields)before.put(field,get(a,field));
+                    pref.edit().putBoolean("gallery_grid_image",true).apply();
+                    put(a,"db",synthetic);put(a,"folder",null);put(a,"activeKey",key);
+                    put(a,"home",false);put(a,"screen","media");put(a,"mediaColumns",3);
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+            for(String kind:new String[]{"image","video","image"}){
+                int expected="image".equals(kind)?3:80;
+                inst.runOnMainSync(()->{
+                    try{
+                        put(a,"mediaKind",kind);put(a,"mediaOffset",0);
+                        method(a,"showPage",new Class<?>[0]);
+                    }catch(Exception e){throw new AssertionError(e);}
+                });
+                long deadline=android.os.SystemClock.uptimeMillis()+15000;
+                java.util.concurrent.atomic.AtomicBoolean ready=new java.util.concurrent.atomic.AtomicBoolean();
+                do{
+                    inst.waitForIdleSync();
+                    inst.runOnMainSync(()->{
+                        try{
+                            RecyclerView gallery=(RecyclerView)get(a,"mediaRecycler");
+                            View rail=(View)get(a,"mediaFastScroller");
+                            if((int)get(a,"mediaTotal")!=expected||(int)get(a,"mediaLoaded")<Math.min(30,expected)||
+                                gallery.isLayoutRequested()||gallery.getChildCount()==0||gallery.getHeight()<=0)return;
+                            if(expected==3){
+                                if(gallery.canScrollVertically(-1)||gallery.canScrollVertically(1))return;
+                                ready.set(rail.getVisibility()==View.GONE);
+                            }else ready.set(rail.getVisibility()==View.VISIBLE);
+                        }catch(Exception e){throw new AssertionError(e);}
+                    });
+                    if(ready.get())break;
+                    android.os.SystemClock.sleep(80);
+                }while(android.os.SystemClock.uptimeMillis()<deadline);
+                assertTrue("Measured gallery did not have expected rail state for "+kind,ready.get());
+                androidx.test.uiautomator.UiDevice.getInstance(inst).executeShellCommand(
+                    "screencap -p /sdcard/Download/qa-gallery-rail-"+kind+".png");
+                if(expected==80){
+                    inst.runOnMainSync(()->{try{method(a,"jumpToMediaFraction",new Class<?>[]{float.class},.80f);}
+                        catch(Exception e){throw new AssertionError(e);}});
+                    waitFor(a,"mediaWindowStart",60);
+                }
+            }
+        }finally{
+            inst.runOnMainSync(()->{
+                try{
+                    android.content.SharedPreferences.Editor edit=pref.edit();
+                    if(hadGrid)edit.putBoolean("gallery_grid_image",oldGrid);else edit.remove("gallery_grid_image");
+                    edit.apply();
+                    for(java.util.Map.Entry<String,Object> entry:before.entrySet())put(a,entry.getKey(),entry.getValue());
+                    if(!before.isEmpty())method(a,"showPage",new Class<?>[0]);
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+            CountDownLatch done=new CountDownLatch(1);
+            ((ExecutorService)get(a,"worker")).execute(done::countDown);
+            assertTrue(done.await(20,TimeUnit.SECONDS));inst.waitForIdleSync();
+            synthetic.close();a.deleteDatabase("telegram_"+key+".db");
+        }
+    }
+
     @Test public void cancelRestoresVisibleOffsetAndClearsDragWithoutSeeking(){
         inst.runOnMainSync(()->{
             MainActivity a=rule.getActivity();

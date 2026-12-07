@@ -4234,7 +4234,7 @@ public class MainActivity extends Activity {
             mediaRecycler.setVisibility(showingGallery?View.VISIBLE:View.GONE);
             scroll.setVisibility(showingGallery?View.GONE:View.VISIBLE);
             if(mediaFastScroller!=null)
-                mediaFastScroller.setVisibility(showingGallery&&mediaTotal>1?View.VISIBLE:View.GONE);
+                mediaFastScroller.setVisibility(View.GONE);
             if(mediaFastLabel!=null)mediaFastLabel.setVisibility(View.GONE);
         }
         if("help".equals(screen)){renderHelpPage();return;}
@@ -4361,7 +4361,9 @@ public class MainActivity extends Activity {
                         mediaAdapter.reset();mediaAdapter.append(attachments);
                         updateMediaLayout(false);
                         mediaFastScroller.setProgress(pos,count);
-                        mediaFastScroller.setVisibility(count>1?View.VISIBLE:View.GONE);
+                        // The measured viewport decides whether a complete gallery needs a rail.
+                        // An incomplete window still exposes absolute seek immediately.
+                        mediaFastScroller.setVisibility(MediaGalleryState.showFastRail(count,pos,mediaLoaded,false,false)?View.VISIBLE:View.GONE);
                         if(count==0){
                             mediaRecycler.setVisibility(View.GONE);
                             scroll.setVisibility(View.VISIBLE);
@@ -7009,6 +7011,15 @@ public class MainActivity extends Activity {
             mediaLayout.scrollToPositionWithOffset(Math.min(pos,mediaAdapter.getItemCount()-1),offset);
         if(mediaZoomLabel!=null)mediaZoomLabel.setText(columns+" в ряд");
         if(mediaZoomSeek!=null)mediaZoomSeek.setProgress(mediaColumns-2);
+        final androidx.recyclerview.widget.GridLayoutManager measuredLayout=mediaLayout;
+        mediaRecycler.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
+            @Override public boolean onPreDraw(){
+                if(mediaRecycler.getViewTreeObserver().isAlive())
+                    mediaRecycler.getViewTreeObserver().removeOnPreDrawListener(this);
+                if(mediaLayout==measuredLayout)updateMediaRailVisibility();
+                return true;
+            }
+        });
     }
     private void changeMediaColumns(int delta){
         int next=MediaGalleryState.zoom(mediaColumns,delta);
@@ -7025,8 +7036,19 @@ public class MainActivity extends Activity {
         configureBars();
         updateMediaLayout(true);
     }
+    /** Keep the touch gutter stable; only toggle the independent overlay. */
+    private void updateMediaRailVisibility(){
+        if(mediaFastScroller==null||mediaRecycler==null)return;
+        boolean visible=!home&&"media".equals(screen)&&mediaRecycler.getVisibility()==View.VISIBLE&&
+            MediaGalleryState.showFastRail(mediaTotal,mediaWindowStart,mediaLoaded,
+                mediaRecycler.canScrollVertically(-1),mediaRecycler.canScrollVertically(1));
+        int next=visible?View.VISIBLE:View.GONE;
+        if(mediaFastScroller.getVisibility()!=next)mediaFastScroller.setVisibility(next);
+        if(!visible&&mediaFastLabel!=null)mediaFastLabel.setVisibility(View.GONE);
+    }
     /** The right track reflects the absolute SQLite attachment index even in paged views. */
     private void syncMediaFastScroll(){
+        updateMediaRailVisibility();
         if(mediaFastScroller==null||mediaLayout==null||mediaAdapter==null||
             mediaTotal<=0||!"media".equals(screen)||home)return;
         int first=mediaLayout.findFirstVisibleItemPosition();
