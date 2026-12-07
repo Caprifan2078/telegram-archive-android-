@@ -19,7 +19,7 @@ final class InlineTranscriptView extends LinearLayout {
     private final String key;
     private final boolean recognitionAvailable;
     private final Resolver resolver;
-    private final Consumer<InlineTranscriptView> advanced;
+    private final java.util.function.BiConsumer<InlineTranscriptView,Boolean> advanced;
     private final TextView toggle,body,more;
     private final TextView provenance;
     private final LinearLayout toolbar;
@@ -37,9 +37,9 @@ final class InlineTranscriptView extends LinearLayout {
     private ServiceConnection connection;
     private Messenger remote,replyChannel;
     InlineTranscriptView(Activity host,String key,Resolver resolver,Runnable advanced,int foreground,int secondary,int accent,boolean recognitionAvailable){
-        this(host,key,resolver,view->advanced.run(),foreground,secondary,accent,recognitionAvailable);
+        this(host,key,resolver,(view,settings)->advanced.run(),foreground,secondary,accent,recognitionAvailable);
     }
-    InlineTranscriptView(Activity host,String key,Resolver resolver,Consumer<InlineTranscriptView> advanced,int foreground,int secondary,int accent,boolean recognitionAvailable){
+    InlineTranscriptView(Activity host,String key,Resolver resolver,java.util.function.BiConsumer<InlineTranscriptView,Boolean> advanced,int foreground,int secondary,int accent,boolean recognitionAvailable){
         super(host);this.host=host;this.key=key;this.resolver=resolver;this.advanced=advanced;
         this.recognitionAvailable=recognitionAvailable;
         setOrientation(VERTICAL);
@@ -114,7 +114,7 @@ final class InlineTranscriptView extends LinearLayout {
         new FontDialog.Builder(host).setTitle("Скачать "+spec.label+"?")
             .setMessage("Модель нужна только один раз. После загрузки распознавание работает офлайн; аудио не отправляется на сервер. Другую модель и язык можно выбрать в настройках.")
             .setNeutralButton("Настройки",(dialog,which)->{
-                if(current(token)&&!busy)openAdvanced();
+                if(current(token)&&!busy)openAdvanced(true);
             })
             .setNegativeButton("Отмена",null).setPositiveButton("Скачать",(dialog,which)->{
                 if(!current(token)||busy)return;busy=true;render();resolve(token,model,language,true);
@@ -233,7 +233,8 @@ final class InlineTranscriptView extends LinearLayout {
             return false;
         });menu.show();
     }
-    private void openAdvanced(){advanced.accept(this);}
+    private void openAdvanced(){openAdvanced(false);}
+    private void openAdvanced(boolean settings){advanced.accept(this,settings);}
     /** Called when the actual transcript activity returns, not on transient dialog focus. */
     void refreshSavedTranscript(){
         if(busy||!isAttachedToWindow()||host.isFinishing()||host.isDestroyed())return;
