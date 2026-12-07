@@ -124,6 +124,30 @@ public class ConversationPdfExporterTest {
             assertEquals(1,db.totalMessages());
         }finally{db.close();ctx.deleteDatabase("telegram_"+key+".db");video.delete();round.delete();pdf.delete();folder.delete();}
     }
+    @Test public void cancelledPreparationDoesNotSerializePdfOrChangeMessages()throws Exception{
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="pdf_cancel_"+UUID.randomUUID().toString().replace("-","");
+        MessageDb db=new MessageDb(context,key);
+        try{
+            SQLiteDatabase sql=db.getWritableDatabase();
+            for(int i=0;i<100;i++)db.stage(sql,"QA","2026-01-01","Synthetic PDF message "+i,null,"");
+            db.publishStaged(sql);
+            PdfExportControl control=new PdfExportControl();
+            java.io.ByteArrayOutputStream output=new java.io.ByteArrayOutputStream();
+            try{
+                ConversationPdfExporter.write(db,"QA286",output,null,null,false,(done,total,phase)->{
+                    if(done>=10)assertTrue(control.cancel());
+                },control);
+                fail("Cancelled exporter must not return success");
+            }catch(java.io.InterruptedIOException expected){}
+            assertTrue(control.isCancelled());assertFalse(control.beginCommit());
+            assertEquals(0,output.size());assertEquals(100,db.totalMessages());
+            try(java.io.ByteArrayOutputStream retry=new java.io.ByteArrayOutputStream()){
+                assertTrue(ConversationPdfExporter.write(db,"QA286 retry",retry)>0);
+                assertTrue(retry.size()>100);
+            }
+        }finally{db.close();context.deleteDatabase("telegram_"+key+".db");}
+    }
     @Test public void emptyConversationStillCreatesPdf() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="pdf_"+UUID.randomUUID().toString().replace("-","");

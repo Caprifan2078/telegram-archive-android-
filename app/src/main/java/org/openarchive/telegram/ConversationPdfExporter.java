@@ -36,7 +36,8 @@ final class ConversationPdfExporter {
     interface PreviewReader {MediaVisionInput.BitmapSample read(Context context,Uri uri,boolean video,java.util.concurrent.atomic.AtomicBoolean cancel)throws Exception;}
     private final PreviewReader previewReader;
     private final boolean optimizePreviews;
-    private ConversationPdfExporter(PreviewReader previewReader,boolean optimizePreviews){this.previewReader=previewReader;this.optimizePreviews=optimizePreviews;}
+    private final PdfExportControl control;
+    private ConversationPdfExporter(PreviewReader previewReader,boolean optimizePreviews,PdfExportControl control){this.previewReader=previewReader;this.optimizePreviews=optimizePreviews;this.control=control;}
     private void finishPage(){
         if(page==null)return;
         Canvas c=page.getCanvas();
@@ -50,7 +51,7 @@ final class ConversationPdfExporter {
         pageBitmaps.clear();
     }
     private void nextPage()throws IOException{
-        finishPage();
+        control.check();finishPage();
         if(pageCount>=MAX_PAGES)throw new IOException("Более "+MAX_PAGES+" страниц. Экспорт не завершён.");
         page=document.startPage(new PdfDocument.PageInfo.Builder(WIDTH,HEIGHT,++pageCount).create());
         Canvas c=page.getCanvas();c.drawColor(Color.WHITE);
@@ -69,6 +70,7 @@ final class ConversationPdfExporter {
     private void paragraph(String text,float size,boolean bold,int color,boolean card)throws IOException{
         if(text==null||text.isEmpty())return;
         for(int start=0;start<text.length();){
+            control.check();
             int end=Math.min(text.length(),start+4000);
             if(end<text.length()&&Character.isHighSurrogate(text.charAt(end-1)))end--;
             CharSequence chunk=text.subSequence(start,end);
@@ -118,6 +120,7 @@ final class ConversationPdfExporter {
     }
     private static String filename(String path){int slash=Math.max(path.lastIndexOf('/'),path.lastIndexOf('\\'));return path.substring(slash+1);}
     private void attachment(Context context,DocumentFolder folder,String path,String kind,boolean include)throws IOException{
+        control.check();
         if(kind==null)kind="";
         String label=kindLabel(kind);
         boolean video="round".equals(kind)||"video".equals(kind)||path.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|webm|m4v)(\\?.*)?$");
@@ -138,7 +141,7 @@ final class ConversationPdfExporter {
                     Uri uri=folder.resolve(path);
                     if(uri!=null){
                         previewReads++;
-                        java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
+                        java.util.concurrent.atomic.AtomicBoolean cancel=control.mediaCancellation();
                         MediaVisionInput.BitmapSample sample=optimizePreviews&&"round".equals(kind)
                             ?MediaVisionInput.readRoundBitmap(context,uri,cancel):previewReader.read(context,uri,video,cancel);
                         raw=sample.bitmap;
@@ -166,6 +169,7 @@ final class ConversationPdfExporter {
                 previewNanos+=System.nanoTime()-previewStart;
             }
         }
+        control.check();
         if(bitmap==null){
             if(include&&picture){missing++;label+=" • превью недоступно";}
             paragraph(label+" — "+filename(path),10,false,MUTED,true);
@@ -200,12 +204,19 @@ final class ConversationPdfExporter {
     static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress)throws IOException{
         return write(db,title,output,context,folder,include,progress,MediaVisionInput::readBitmap,true);
     }
+    static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress,PdfExportControl control)throws IOException{
+        return write(db,title,output,context,folder,include,progress,MediaVisionInput::readBitmap,true,control);
+    }
     // The test seam allows paired measurement against the legacy preview pipeline.
     static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress,PreviewReader reader)throws IOException{
         return write(db,title,output,context,folder,include,progress,reader,false);
     }
     static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress,PreviewReader reader,boolean optimize)throws IOException{
-        ConversationPdfExporter e=new ConversationPdfExporter(reader,optimize);
+        return write(db,title,output,context,folder,include,progress,reader,optimize,new PdfExportControl());
+    }
+    static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress,PreviewReader reader,boolean optimize,PdfExportControl control)throws IOException{
+        control.check();
+        ConversationPdfExporter e=new ConversationPdfExporter(reader,optimize,control);
         long started=System.nanoTime();
         try{
             e.nextPage();
@@ -217,6 +228,7 @@ final class ConversationPdfExporter {
                 Cursor attachments=sql.rawQuery("SELECT message_id,path,kind FROM attachments ORDER BY message_id,id",null)){
                 boolean has=attachments.moveToFirst();
                 while(rows.moveToNext()){
+                    control.check();
                     long id=rows.getLong(0);String author=rows.isNull(1)?"":rows.getString(1),date=rows.isNull(2)?"":rows.getString(2);
                     String body=rows.isNull(3)?"":rows.getString(3);
                     e.messageHeader(author,date);e.paragraph(body,12,false,INK,true);
@@ -236,9 +248,10 @@ final class ConversationPdfExporter {
                 e.y+=8;e.paragraph("Превью не удалось встроить: "+e.missing+". Возможные причины: файл отсутствует, формат не поддерживается или достигнут лимит памяти PDF. Все сообщения сохранены.",10,false,MUTED,false);
             }
             if(progress!=null)progress.update(count,total,"Запись PDF");
+            control.check();
             e.finishPage();long writeStart=System.nanoTime();
             e.document.writeTo(output);output.flush();
-            long ended=System.nanoTime();
+            control.check();long ended=System.nanoTime();
             return new Result(e.pageCount,e.previews,e.missing,Math.max(0,writeStart-started-e.previewNanos),e.previewNanos,ended-writeStart,e.previewHits,e.previewReads);
         }catch(OutOfMemoryError memory){throw new IOException("Недостаточно памяти для PDF. Попробуй текстовый экспорт. Исходная переписка сохранена.",memory);}
         finally{try{e.finishPage();}finally{try{e.document.close();}finally{e.previewCache.clear();}}}
