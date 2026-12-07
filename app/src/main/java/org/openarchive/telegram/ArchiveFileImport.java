@@ -63,15 +63,13 @@ final class ArchiveFileImport {
         throw new IOException("Файл не похож на ZIP, 7z или RAR. Проверь формат архива.");
     }
     private static final long MAX_ENTRY=12L*1024*1024*1024; // a large exported video can exceed 4 GiB
-    private static final long MAX_TOTAL=60L*1024*1024*1024;
+    private static final long MAX_TOTAL=TemporaryArchiveCopy.MAX_BYTES;
     private static final int MAX_FILES=200000;
     private static final int MAX_NESTED_LEVELS=3;
     private static final long MIB=1024L*1024L;
     /** Allow large Telegram exports when there is room; never fill user storage. */
     static long maxTemporaryCopyForFreeBytes(long freeBytes){
-        if(freeBytes<=0)return 0; // no confirmed free space: never risk filling storage
-        long reserve=Math.max(256L*MIB,freeBytes/10L);
-        return Math.min(MAX_TOTAL,Math.max(0,freeBytes-reserve));
+        return TemporaryArchiveCopy.maxBytesForFree(freeBytes);
     }
     static final class Budget {
         long total; int count;
@@ -237,6 +235,17 @@ final class ArchiveFileImport {
         if(!target.getCanonicalPath().startsWith(rootPath))throw new IOException("Опасный путь в архиве");
         return target;
     }
+    /** Only the decoders that need random access copy the original URI. */
+    private static void copyForRandomAccess(Context ctx,Uri uri,File destination,Budget budget,
+            Progress progress,String missing,String spaceError)throws IOException{
+        progress.checkpoint();
+        try(InputStream source=ctx.getContentResolver().openInputStream(uri);
+            OutputStream output=new FileOutputStream(destination)){
+            if(source==null)throw new IOException(missing);
+            TemporaryArchiveCopy.copy(source,output,()->ctx.getCacheDir().getUsableSpace(),
+                progress::checkpoint,bytes->copyProgress(budget,progress,bytes),spaceError);
+        }
+    }
     private static void copyProgress(Budget budget,Progress progress,long bytes){
         progress.checkpoint();long now=android.os.SystemClock.elapsedRealtime();
         if(budget.lastProgress==0||now-budget.lastProgress>=750){
@@ -337,16 +346,8 @@ final class ArchiveFileImport {
         File temporary=File.createTempFile("telegram-zip-codec-", ".zip",ctx.getCacheDir());
         char[] secret=password==null?null:password.clone();
         try{
-            long limit=maxTemporaryCopyForFreeBytes(ctx.getCacheDir().getUsableSpace()),copied=0;
-            try(InputStream source=ctx.getContentResolver().openInputStream(uri);
-                OutputStream out=new BufferedOutputStream(new FileOutputStream(temporary))){
-                if(source==null)throw new IOException("Не удалось открыть исходный ZIP");
-                byte[] buf=new byte[128*1024];int n;
-                while((n=source.read(buf))!=-1){
-                    copied+=n;copyProgress(budget,progress,copied);if(copied>limit)throw new IOException("Недостаточно свободного места для дополнительного распаковщика ZIP");
-                    out.write(buf,0,n);
-                }
-            }
+            copyForRandomAccess(ctx,uri,temporary,budget,progress,"Не удалось открыть исходный ZIP",
+                "Недостаточно свободного места для дополнительного распаковщика ZIP");
             // Do not accept split archives, links, duplicate normalized paths,
             // or entries that the alternate parser silently omits.
             Map<String,Long> files=new LinkedHashMap<>();
@@ -442,19 +443,8 @@ final class ArchiveFileImport {
             Budget budget,Progress progress)throws Exception{
         File temporary=File.createTempFile("telegram-zip-retry-", ".zip",ctx.getCacheDir());
         try{
-            final long copyLimit=maxTemporaryCopyForFreeBytes(ctx.getCacheDir().getUsableSpace());
-            long copied=0;
-            try(InputStream source=ctx.getContentResolver().openInputStream(uri);
-                OutputStream destination=new BufferedOutputStream(new FileOutputStream(temporary))){
-                if(source==null)throw new IOException("Повторно открыть ZIP не удалось");
-                byte[] buffer=new byte[128*1024];int n;
-                while((n=source.read(buffer))!=-1){
-                    copied+=n;copyProgress(budget,progress,copied);
-                    if(copied>copyLimit)
-                        throw new IOException("Недостаточно свободного места для временного открытия большого ZIP. Освободи место на телефоне и повтори. Исходный файл не изменён.");
-                    destination.write(buffer,0,n);
-                }
-            }
+            copyForRandomAccess(ctx,uri,temporary,budget,progress,"Повторно открыть ZIP не удалось",
+                "Недостаточно свободного места для временного открытия большого ZIP. Освободи место на телефоне и повтори. Исходный файл не изменён.");
             try(net.lingala.zip4j.ZipFile archive=new net.lingala.zip4j.ZipFile(temporary,password)){
                 List<net.lingala.zip4j.model.FileHeader> entries=archive.getFileHeaders();
                 byte[] buffer=new byte[128*1024];
@@ -520,18 +510,8 @@ final class ArchiveFileImport {
             }
             File temporary=File.createTempFile("telegram-sevenz-", ".7z",ctx.getCacheDir());
             try{
-                final long copyLimit=maxTemporaryCopyForFreeBytes(ctx.getCacheDir().getUsableSpace());
-                long copied=0;
-                try(InputStream input=ctx.getContentResolver().openInputStream(uri);
-                    OutputStream output=new BufferedOutputStream(new FileOutputStream(temporary))){
-                    if(input==null)throw new IOException("Не удалось повторно открыть 7z");
-                    byte[] block=new byte[128*1024];int count;
-                    while((count=input.read(block))!=-1){
-                        copied+=count;copyProgress(budget,progress,copied);
-                        if(copied>copyLimit)throw new IOException("Недостаточно свободного места для совместимого открытия 7z. Исходный архив не изменён.");
-                        output.write(block,0,count);
-                    }
-                }
+                copyForRandomAccess(ctx,uri,temporary,budget,progress,"Не удалось повторно открыть 7z",
+                    "Недостаточно свободного места для совместимого открытия 7z. Исходный архив не изменён.");
                 try(FileInputStream local=new FileInputStream(temporary)){
                     budget.sevenZReadMode="совместимое";
                     readSevenZ(local.getChannel(),root,password,budget,progress);
@@ -604,19 +584,8 @@ final class ArchiveFileImport {
             // RAR also needs a seekable temporary copy. Apply the same free-space
             // reserve as ZIP/7z rather than relying on the 60 GiB archive limit:
             // otherwise a large import could consume nearly all phone storage.
-            final long copyLimit=maxTemporaryCopyForFreeBytes(ctx.getCacheDir().getUsableSpace());
-            try(InputStream source=ctx.getContentResolver().openInputStream(uri);
-                OutputStream out=new BufferedOutputStream(new FileOutputStream(compressed))){
-                if(source==null)throw new IOException("RAR недоступен");
-                byte[] buffer=new byte[128*1024];int n;
-                long archiveBytes=0;
-                while((n=source.read(buffer))!=-1){
-                    archiveBytes+=n;copyProgress(budget,progress,archiveBytes);
-                    if(archiveBytes>copyLimit)
-                        throw new IOException("Недостаточно свободного места для временного открытия RAR. Освободи место на телефоне; исходный архив не изменён.");
-                    out.write(buffer,0,n);
-                }
-            }
+            copyForRandomAccess(ctx,uri,compressed,budget,progress,"RAR недоступен",
+                "Недостаточно свободного места для временного открытия RAR. Освободи место на телефоне; исходный архив не изменён.");
             // Junrar supports password-protected RAR4/RAR5 entries and encrypted
             // RAR5 headers. Keep authentication within the bounded extractor.
             try(Archive rar=new Archive(compressed,ArchiveOptions.builder()
