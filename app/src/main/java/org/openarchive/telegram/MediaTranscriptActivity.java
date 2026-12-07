@@ -52,10 +52,10 @@ public final class MediaTranscriptActivity extends Activity {
         ViewerUi.applyActivityTheme(this);super.onCreate(state);palette=ViewerUi.palette(this);ViewerUi.systemBars(this,palette);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         Intent args=getIntent();source=args.getData();archive=args.getStringExtra("archive");
-        // An explicit navigation destination takes precedence over restored UI state.
-        // Ordinary workspace launches retain saved panel state, or default to collapsed.
+        // Direct entry expands a fresh workspace. A recreated activity restores
+        // the user's most recent expanded/collapsed state.
         boolean direct=directSettingsRequested(args);
-        settingsOpen=direct||(state!=null&&state.getBoolean("speech_settings_open",false));
+        settingsOpen=state!=null?state.getBoolean("speech_settings_open",direct):direct;
         android.util.Log.d("SpeechSettingsEntry","direct="+direct+" restored="+(state!=null)+" expanded="+settingsOpen);
         kind=args.getStringExtra("kind");path=args.getStringExtra("path");transcriptKey=args.getStringExtra("transcript_key");
         message=args.getLongExtra("message",-1);attachment=args.getLongExtra("attachment",-1);
