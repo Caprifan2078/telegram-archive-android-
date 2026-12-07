@@ -32,5 +32,9 @@ final class MediaGalleryState {
                                 int loaded,int total,int thresholdPx){
         return loaded<total && scrollY+viewportHeight>=contentHeight-Math.max(0,thresholdPx);
     }
+    /** An absolute scrubber is useful only when scrolling or paging is possible. */
+    static boolean showFastRail(int total,int windowStart,int loaded,boolean canUp,boolean canDown){
+        return total>1&&(windowStart>0||loaded<total||canUp||canDown);
+    }
     private MediaGalleryState(){}
 }

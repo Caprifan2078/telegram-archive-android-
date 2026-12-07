@@ -1,0 +1,80 @@
+name: Viewer gallery viewport-aware fast rail
+on:
+  push:
+    branches: [qa/gallery-rail-viewport-20261207]
+    paths:
+      - '.github/workflows/gallery-rail-viewport.yml'
+      - '.github/scripts/**'
+      - 'app/src/main/**'
+      - 'app/src/localSpeech/**'
+      - 'app/src/androidTest/java/**'
+      - 'app/src/androidTest/assets/qa-human-*/**'
+      - 'app/src/test/**'
+      - 'app/build.gradle'
+      - 'build.gradle'
+      - 'gradle/**'
+permissions:
+  contents: read
+concurrency:
+  group: viewer-gallery-rail-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  settings:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: Android SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Restore prepared QA319 dependencies
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa319-android-dependencies-2889e40a018d7f1e469f2b179611da996eac080b
+      - name: Compile app and instrumentation
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run gallery viewport, deep scroll and gallery lifecycle
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 5120M
+          disk-size: 12288M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: |
+            bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true "-Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.VisualMediaQueryPerformanceTest,org.openarchive.telegram.MediaFastScrollRegressionTest,org.openarchive.telegram.MediaInfiniteGalleryRegressionTest"
+            mkdir -p app/build/ui-audit
+            adb pull /sdcard/Download/qa-gallery-rail-image.png app/build/ui-audit/
+            adb pull /sdcard/Download/qa-gallery-rail-video.png app/build/ui-audit/
+            test -s app/build/ui-audit/qa-gallery-rail-image.png
+            test -s app/build/ui-audit/qa-gallery-rail-video.png
+      - name: Preserve metrics and machine-readable test results only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallery-rail-viewport-evidence
+          path: |
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            app/build/ui-audit/
+          retention-days: 14

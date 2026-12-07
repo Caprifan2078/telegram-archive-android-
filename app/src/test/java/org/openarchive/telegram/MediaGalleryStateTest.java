@@ -28,6 +28,16 @@ public final class MediaGalleryStateTest {
             assertTrue(columns*(px+4)<=360);
         }
     }
+    @Test public void railIsOnlyUsefulForScrollableOrIncompleteWindows(){
+        assertFalse(MediaGalleryState.showFastRail(0,0,0,false,false));
+        assertFalse(MediaGalleryState.showFastRail(1,0,1,true,true));
+        assertFalse(MediaGalleryState.showFastRail(3,0,3,false,false));
+        assertTrue(MediaGalleryState.showFastRail(3,0,3,false,true));
+        assertTrue(MediaGalleryState.showFastRail(3,0,3,true,false));
+        assertTrue(MediaGalleryState.showFastRail(80,0,30,false,false));
+        assertTrue(MediaGalleryState.showFastRail(80,50,80,false,false));
+        assertFalse(MediaGalleryState.showFastRail(80,0,80,false,false));
+    }
     @Test public void mixedPhotosAndVideoAndCircleGridAreDistinct(){
         assertTrue(MediaGalleryState.showsPhotoVideo("visual"));
         assertTrue(MediaGalleryState.supportsGrid("round"));
