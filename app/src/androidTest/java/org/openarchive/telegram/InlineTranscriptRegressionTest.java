@@ -151,6 +151,15 @@ public class InlineTranscriptRegressionTest {
                                 assertNotNull("Unsaved draft requires confirmation",device.wait(Until.findObject(By.text("Исправления не сохранены")),5000));
                                 UiObject2 stay=device.wait(Until.findObject(By.text("Остаться")),5000);
                                 assertNotNull(stay);stay.click();
+                                UiObject2 failedExitRetry=device.wait(Until.findObject(By.text("Повторить сохранение / уточнить")),5000);
+                                assertNotNull(failedExitRetry);failedExitRetry.click();
+                                UiObject2 exitOnFailure=device.wait(Until.findObject(By.res("android","button3").text("Сохранить и вернуться")),5000);
+                                assertNotNull(exitOnFailure);exitOnFailure.click();
+                                assertTrue(device.wait(Until.gone(By.text("Уточнить расшифровку")),5000));
+                                assertNotNull("Save-and-return must remain open after SQLite failure",device.wait(Until.findObject(By.textStartsWith("Не удалось сохранить исправления.")),10000));
+                                assertNotNull(device.findObject(By.text("Расшифровка медиа")));
+                                assertEquals("Failed save-and-return must retain the old durable text",transcript,store.get(cacheKey).text);
+                                assertNotNull(device.wait(Until.findObject(By.text(edited)),5000));
                             }finally{
                                 store.getWritableDatabase().execSQL("DROP TRIGGER IF EXISTS "+trigger);
                             }
@@ -159,10 +168,10 @@ public class InlineTranscriptRegressionTest {
                         assertNotNull("Failed draft can be retried",retry);retry.click();
                         UiObject2 draft=device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000);
                         assertNotNull(draft);assertEquals("Retry retains draft",edited,draft.getText());
-                        UiObject2 retryApply=device.wait(Until.findObject(By.res("android","button1").text("Применить")),5000);
-                        assertNotNull(retryApply);
-                        // Use the ordinary Back immediately after applying, without waiting for a save status.
-                        retryApply.click();device.pressBack();
+                        UiObject2 retryApply=device.wait(Until.findObject(By.res("android","button3").text("Сохранить и вернуться")),5000);
+                        assertNotNull("Explicit durable save-and-return control",retryApply);
+                        // Request return as part of the save, without relying on IME or dialog Back dispatch.
+                        retryApply.click();
                         assertNotNull("Editor must return only with the durable correction",device.wait(Until.findObject(By.text("Текст с ручными исправлениями")),15000));
                         try(TranscriptStore store=new TranscriptStore(target)){
                             TranscriptStore.Entry saved=store.get(cacheKey);
