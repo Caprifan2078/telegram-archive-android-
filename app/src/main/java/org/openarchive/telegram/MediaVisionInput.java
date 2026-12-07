@@ -74,28 +74,66 @@ final class MediaVisionInput {
         }
         return Bitmap.createBitmap(bitmap,0,0,bitmap.getWidth(),bitmap.getHeight(),matrix,true);
     }
+    /** A PDF round preview is a single square, not a three-frame AI contact sheet.
+     * Preserve the same central timestamp, scaling and letterboxing; fall back
+     * to the existing multi-frame reader if the central frame is unavailable.
+     */
+    static BitmapSample readRoundBitmap(Context ctx,Uri uri,AtomicBoolean cancel)throws Exception{
+        if(uri==null||(!"file".equals(uri.getScheme())&&!"content".equals(uri.getScheme())))throw new IOException("Unsupported URI");
+        check(cancel);
+        if(Build.VERSION.SDK_INT<27)throw new IOException("Video sampling requires Android 8.1");
+        MediaMetadataRetriever reader=new MediaMetadataRetriever();
+        Bitmap square=null;
+        try{
+            reader.setDataSource(ctx,uri);
+            long duration=checkedVideoDuration(reader);
+            check(cancel);
+            Bitmap frame=reader.getScaledFrameAtTime(duration*5/10*1000L,
+                MediaMetadataRetriever.OPTION_CLOSEST,VIDEO_FRAME,VIDEO_FRAME);
+            if(frame!=null){
+                try{
+                    check(cancel);
+                    square=Bitmap.createBitmap(VIDEO_FRAME,VIDEO_FRAME,Bitmap.Config.ARGB_8888);
+                    Canvas canvas=new Canvas(square);canvas.drawColor(Color.BLACK);
+                    drawFrame(canvas,frame,0,new Paint(Paint.FILTER_BITMAP_FLAG));
+                    check(cancel);
+                    BitmapSample result=new BitmapSample(square,1);square=null;return result;
+                }finally{frame.recycle();}
+            }
+        }finally{if(square!=null)square.recycle();reader.release();}
+        check(cancel);
+        return video(ctx,uri,cancel);
+    }
+    private static long checkedVideoDuration(MediaMetadataRetriever reader)throws IOException{
+        long duration=Long.parseLong(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+        int width=Integer.parseInt(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+        int height=Integer.parseInt(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+        if(duration<=0||duration>24L*60*60*1000||width<=0||height<=0||(long)width*height>35000000L)throw new IOException("Video size");
+        return duration;
+    }
+    private static void drawFrame(Canvas canvas,Bitmap frame,int index,Paint paint){
+        float scale=Math.min((float)VIDEO_FRAME/frame.getWidth(),(float)VIDEO_FRAME/frame.getHeight());
+        float fw=frame.getWidth()*scale,fh=frame.getHeight()*scale;
+        float left=index*VIDEO_FRAME+(VIDEO_FRAME-fw)/2,top=(VIDEO_FRAME-fh)/2;
+        canvas.drawBitmap(frame,null,new RectF(left,top,left+fw,top+fh),paint);
+    }
     private static BitmapSample video(Context ctx,Uri uri,AtomicBoolean cancel)throws Exception{
         if(Build.VERSION.SDK_INT<27)throw new IOException("Video sampling requires Android 8.1");
         MediaMetadataRetriever reader=new MediaMetadataRetriever();Bitmap sheet=null;
         try{
             reader.setDataSource(ctx,uri);
-            long duration=Long.parseLong(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
-            int width=Integer.parseInt(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
-            int height=Integer.parseInt(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
-            if(duration<=0||duration>24L*60*60*1000||width<=0||height<=0||(long)width*height>35000000L)throw new IOException("Video size");
+            long duration=checkedVideoDuration(reader);
             sheet=Bitmap.createBitmap(VIDEO_FRAME*3,VIDEO_FRAME,Bitmap.Config.ARGB_8888);
             Canvas canvas=new Canvas(sheet);canvas.drawColor(Color.BLACK);
             int count=0;
+            Paint framePaint=new Paint(Paint.FILTER_BITMAP_FLAG);
             for(int i=0;i<3;i++){
                 check(cancel);
                 long at=duration*(1+4*i)/10*1000L;
                 Bitmap frame=reader.getScaledFrameAtTime(at,MediaMetadataRetriever.OPTION_CLOSEST,VIDEO_FRAME,VIDEO_FRAME);
                 if(frame==null)continue;
                 try{
-                    float scale=Math.min((float)VIDEO_FRAME/frame.getWidth(),(float)VIDEO_FRAME/frame.getHeight());
-                    float fw=frame.getWidth()*scale,fh=frame.getHeight()*scale;
-                    float left=count*VIDEO_FRAME+(VIDEO_FRAME-fw)/2,top=(VIDEO_FRAME-fh)/2;
-                    canvas.drawBitmap(frame,null,new RectF(left,top,left+fw,top+fh),new Paint(Paint.FILTER_BITMAP_FLAG));
+                    drawFrame(canvas,frame,count,framePaint);
                     count++;
                 }finally{frame.recycle();}
             }
