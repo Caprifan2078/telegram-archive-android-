@@ -15,6 +15,16 @@ final class MediaVisionInput {
         Sample(byte[] bytes,int frames){jpeg=bytes;this.frames=frames;}
     }
     static Sample read(Context ctx,Uri uri,boolean video,AtomicBoolean cancel)throws Exception{
+        BitmapSample sample=readBitmap(ctx,uri,video,cancel);
+        try{return new Sample(jpeg(sample.bitmap),sample.frames);}
+        finally{sample.bitmap.recycle();}
+    }
+    /** Caller owns the decoded bitmap. PDF needs pixels, not an encoded AI input. */
+    static final class BitmapSample {
+        final Bitmap bitmap; final int frames;
+        BitmapSample(Bitmap bitmap,int frames){this.bitmap=bitmap;this.frames=frames;}
+    }
+    static BitmapSample readBitmap(Context ctx,Uri uri,boolean video,AtomicBoolean cancel)throws Exception{
         if(uri==null||(!"file".equals(uri.getScheme())&&!"content".equals(uri.getScheme())))throw new IOException("Unsupported URI");
         check(cancel);
         if(video)return video(ctx,uri,cancel);
@@ -27,6 +37,7 @@ final class MediaVisionInput {
         try(InputStream in=ctx.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Missing image");bitmap=BitmapFactory.decodeStream(in,null,opts);}
         if(bitmap==null)throw new IOException("Image decode");
         Bitmap oriented=bitmap;
+        boolean transferred=false;
         try{
             check(cancel);
             // BitmapFactory returns encoded pixel orientation, not the camera's
@@ -40,8 +51,12 @@ final class MediaVisionInput {
                 check(cancel);
                 oriented=orient(bitmap,orientation);
             }
-            check(cancel);return new Sample(jpeg(oriented),1);
-        }finally{if(oriented!=bitmap)oriented.recycle();bitmap.recycle();}
+            check(cancel);
+            BitmapSample result=new BitmapSample(oriented,1);transferred=true;return result;
+        }finally{
+            if(oriented!=bitmap)bitmap.recycle();
+            if(!transferred)oriented.recycle();
+        }
     }
     private static Bitmap orient(Bitmap bitmap,int orientation){
         Matrix matrix=new Matrix();
@@ -59,7 +74,7 @@ final class MediaVisionInput {
         }
         return Bitmap.createBitmap(bitmap,0,0,bitmap.getWidth(),bitmap.getHeight(),matrix,true);
     }
-    private static Sample video(Context ctx,Uri uri,AtomicBoolean cancel)throws Exception{
+    private static BitmapSample video(Context ctx,Uri uri,AtomicBoolean cancel)throws Exception{
         if(Build.VERSION.SDK_INT<27)throw new IOException("Video sampling requires Android 8.1");
         MediaMetadataRetriever reader=new MediaMetadataRetriever();Bitmap sheet=null;
         try{
@@ -87,9 +102,11 @@ final class MediaVisionInput {
             if(count==0)throw new IOException("No video frames");
             if(count<3){
                 Bitmap crop=Bitmap.createBitmap(sheet,0,0,count*VIDEO_FRAME,VIDEO_FRAME);
-                try{return new Sample(jpeg(crop),count);}finally{if(crop!=sheet)crop.recycle();}
+                BitmapSample result=new BitmapSample(crop,count);
+                if(crop==sheet)sheet=null;
+                return result;
             }
-            return new Sample(jpeg(sheet),count);
+            BitmapSample result=new BitmapSample(sheet,count);sheet=null;return result;
         }finally{if(sheet!=null)sheet.recycle();reader.release();}
     }
     private static void check(AtomicBoolean cancel)throws InterruptedException{if(cancel.get())throw new InterruptedException();}
