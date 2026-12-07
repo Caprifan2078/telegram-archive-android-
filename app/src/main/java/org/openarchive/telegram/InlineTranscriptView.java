@@ -29,6 +29,10 @@ final class InlineTranscriptView extends LinearLayout {
     private boolean busy,expanded;
     private int generation;
     private static final long CONNECTION_TIMEOUT_MS=30000;
+    private final SpeechRequestDeadline deadline=new SpeechRequestDeadline(new SpeechRequestDeadline.Scheduler(){
+        @Override public void post(Runnable action,long delayMs){InlineTranscriptView.this.postDelayed(action,delayMs);}
+        @Override public void remove(Runnable action){InlineTranscriptView.this.removeCallbacks(action);}
+    });
     private SpeechConnectionGate requestGate;
     private ServiceConnection connection;
     private Messenger remote,replyChannel;
@@ -115,7 +119,7 @@ final class InlineTranscriptView extends LinearLayout {
         toggle.setText("Открываю звук… · отмена");
         final SpeechConnectionGate gate=new SpeechConnectionGate();
         requestGate=gate;
-        postDelayed(()->{if(active(token,gate)&&gate.expire(SpeechConnectionGate.Phase.RESOLVING))fail("Не удалось открыть оригинал аудио");},CONNECTION_TIMEOUT_MS);
+        deadline.arm(CONNECTION_TIMEOUT_MS,()->{if(active(token,gate)&&gate.expire(SpeechConnectionGate.Phase.RESOLVING))fail("Не удалось открыть оригинал аудио");});
         try{
             resolver.resolve(uri->host.runOnUiThread(()->{
                 if(!active(token,gate))return;
@@ -136,12 +140,12 @@ final class InlineTranscriptView extends LinearLayout {
     }
     private void bind(int token,SpeechConnectionGate gate,Uri uri,String model,String language,boolean install){
         toggle.setText("Подключаю движок… · отмена");
-        postDelayed(()->{if(active(token,gate)&&gate.expire(SpeechConnectionGate.Phase.BINDING))fail("Движок не ответил при подключении. Попробуй снова.");},CONNECTION_TIMEOUT_MS);
+        deadline.arm(CONNECTION_TIMEOUT_MS,()->{if(active(token,gate)&&gate.expire(SpeechConnectionGate.Phase.BINDING))fail("Движок не ответил при подключении. Попробуй снова.");});
         final Messenger reply=new Messenger(new Handler(Looper.getMainLooper(),msg->{
             if(!active(token,gate)||!gate.canReceive())return true;
             String value=msg.getData().getString("value","");
             if(msg.what==InlineSpeechService.ACCEPTED){
-                if(gate.accepted())toggle.setText(value+" · отмена");
+                if(gate.accepted()){deadline.clear();toggle.setText(value+" · отмена");}
             }
             else if(msg.what==InlineSpeechService.PROGRESS&&gate.isConnected()){toggle.setText(value+" · отмена");}
             else if(msg.what==InlineSpeechService.DONE&&gate.isConnected()){release(false);corrected=msg.getData().getBoolean("corrected");show(value);}
@@ -162,10 +166,10 @@ final class InlineTranscriptView extends LinearLayout {
                 data.putString("model",model);data.putString("language",language);data.putBoolean("install",install);
                 request.setData(data);request.replyTo=reply;
                 toggle.setText("Запускаю распознавание… · отмена");
-                postDelayed(()->{
+                deadline.arm(CONNECTION_TIMEOUT_MS,()->{
                     if(active(token,gate)&&gate.expire(SpeechConnectionGate.Phase.AWAITING_START))
                         fail("Движок не подтвердил запуск. Попробуй снова.");
-                },CONNECTION_TIMEOUT_MS);
+                });
                 try{remote.send(request);}catch(RemoteException error){release(false);fail("Движок недоступен");}
             }
             @Override public void onServiceDisconnected(ComponentName name){if(active(token,gate)){release(false);fail("Движок остановился");}}
@@ -188,6 +192,7 @@ final class InlineTranscriptView extends LinearLayout {
             }).show();
     }
     private void release(boolean stop){
+        deadline.clear();
         if(requestGate!=null){requestGate.close();requestGate=null;}
         if(stop&&remote!=null)try{Message m=Message.obtain(null,InlineSpeechService.CANCEL);m.replyTo=replyChannel;remote.send(m);}catch(RemoteException ignored){}
         remote=null;replyChannel=null;
