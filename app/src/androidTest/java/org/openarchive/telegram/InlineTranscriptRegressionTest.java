@@ -59,6 +59,7 @@ public class InlineTranscriptRegressionTest {
         boolean hadRegistry=prefs.contains("archive_registry"),hadActive=prefs.contains("active_archive");
         String oldRegistry=prefs.getString("archive_registry","[]"),oldActive=prefs.getString("active_archive","default");
         String transcript="QA141 сохранённый текст без нового распознавания";
+        String edited="QA279 corrected text saved in the original chat";
         try{
             try(MessageDb db=new MessageDb(target,archive)){
                 SQLiteDatabase sql=db.getWritableDatabase();
@@ -82,6 +83,7 @@ public class InlineTranscriptRegressionTest {
             JSONArray registry=new JSONArray().put(new JSONObject().put("key",archive).put("name","QA inline voice").put("tree",""));
             assertTrue(prefs.edit().putString("archive_registry",registry.toString()).putString("active_archive",archive).commit());
             for(int attempt=0;attempt<2;attempt++){
+                final String expected=attempt==0?transcript:edited;
                 try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                     UiObject2 chat=device.wait(Until.findObject(By.text("QA inline voice")),15000);
                     assertNotNull("Open synthetic chat on attempt "+attempt,chat);chat.click();
@@ -92,10 +94,11 @@ public class InlineTranscriptRegressionTest {
                     });
                     UiObject2 action=device.wait(Until.findObject(By.desc(runtime[0]?
                         "Расшифровать звук локально":"Проверить сохранённую расшифровку")),15000);
-                    assertNotNull("Find inline disclosure on attempt "+attempt,action);assertNull("Transcript must start collapsed",device.findObject(By.text(transcript)));action.click();
-                    UiObject2 result=device.wait(Until.findObject(By.text(transcript)),5000);assertNotNull("Saved result should show without model or source",result);
+                    assertNotNull("Find inline disclosure on attempt "+attempt,action);assertNull("Transcript must start collapsed",device.findObject(By.text(expected)));action.click();
+                    UiObject2 result=device.wait(Until.findObject(By.text(expected)),5000);assertNotNull("Saved result should show without model or source",result);
                     UiObject2 hide=device.wait(Until.findObject(By.desc("Скрыть расшифровку")),5000);assertNotNull("Expanded transcript must provide collapse action",hide);
                     assertTrue("Text must be below its own disclosure control",result.getVisibleBounds().top>=hide.getVisibleBounds().bottom);
+                    if(attempt==1)assertNotNull("Manual provenance must survive reopen",device.wait(Until.findObject(By.text("Текст с ручными исправлениями")),5000));
                     if(attempt==0){
                         device.executeShellCommand("screencap -p /sdcard/Download/qa142-transcript-expanded.png");
                         UiObject2 actions=device.wait(Until.findObject(By.desc("Действия с расшифровкой")),5000);
@@ -124,8 +127,22 @@ public class InlineTranscriptRegressionTest {
                         assertNotNull("Cache remains readable without audio",device.wait(Until.findObject(By.text(transcript)),5000));
                         assertNull("No pointless re-recognition without source",device.findObject(By.text("Распознать заново")));
                         assertNotNull("Advanced workspace copy control",device.findObject(By.text("Копировать")));
+                        UiObject2 edit=device.wait(Until.findObject(By.text("Уточнить текст")),5000);
+                        assertNotNull("Edit control must be available even without original audio",edit);edit.click();
+                        assertNotNull(device.wait(Until.findObject(By.text("Уточнить расшифровку")),5000));
+                        UiObject2 input=device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000);
+                        assertNotNull(input);input.setText(edited);
+                        UiObject2 apply=device.wait(Until.findObject(By.res("android","button1").text("Применить")),5000);
+                        assertNotNull(apply);apply.click();
+                        assertNotNull("Wait for durable manual correction",device.wait(Until.findObject(By.text("Исправленный текст сохранён.")),10000));
+                        try(TranscriptStore store=new TranscriptStore(target)){
+                            TranscriptStore.Entry saved=store.get(cacheKey);
+                            assertNotNull(saved);assertTrue(saved.corrected);assertEquals(edited,saved.text);
+                        }
                         device.pressBack();
-                        assertNotNull("Back must restore inline saved text",device.wait(Until.findObject(By.text(transcript)),10000));
+                        assertNotNull("Actual activity result must refresh inline correction",device.wait(Until.findObject(By.text(edited)),10000));
+                        assertNotNull("Manual provenance must refresh too",device.wait(Until.findObject(By.text("Текст с ручными исправлениями")),5000));
+                        assertNull("Stale automatic text must not be visible",device.findObject(By.text(transcript)));
                     }
                 }
             }
