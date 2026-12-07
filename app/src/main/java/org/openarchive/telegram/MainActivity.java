@@ -143,6 +143,8 @@ public class MainActivity extends Activity {
     private static final String[] MEDIA_KEYS={"visual","image","video","favorite","round","voice","audio","file","gif","sticker","all"};
     private static final String[] MEDIA_LABELS={"Фото+видео","Фото","Видео","Избранное","Кружки","Голосовые","Музыка","Файлы","GIF","Стикеры","Все файлы"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    // Home summaries are opportunistic. Never make chat opening/search wait for them.
+    private final HomePreviewQueue homePreviewQueue=new HomePreviewQueue(()->this.loadToken);
     // Fresh imports own private staging databases. Reading an existing chat
     // must not wait behind extraction, or inherit its global reimport lock.
     private final ExecutorService freshImportWorker=Executors.newSingleThreadExecutor();
@@ -168,6 +170,7 @@ public class MainActivity extends Activity {
         2,2,0L,java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.LinkedBlockingQueue<Runnable>());
     private void discardObsoletePreviews(){
         MediaPreviewWork.discardObsolete(mediaWorker.getQueue(),loadToken);
+        homePreviewQueue.discardObsolete();
     }
     private void submitPreview(int token,Runnable action){
         if(token!=loadToken||mediaWorker.isShutdown())return;
@@ -1745,7 +1748,7 @@ public class MainActivity extends Activity {
     /** Read-only local preview; no import, mutation or archive database creation. */
     private void loadHomePreview(String key,TextView target,int requestToken){
         if(key==null||!key.matches("[a-zA-Z0-9_-]{1,80}")){target.setText("Локальная переписка");return;}
-        worker.execute(()->{
+        homePreviewQueue.submit(requestToken,()->{
             String textValue="Нет сообщений";
             try{
                 String filename="default".equals(key)?"telegram_archive.db":"telegram_"+key+".db";
@@ -1767,8 +1770,9 @@ public class MainActivity extends Activity {
                 }
             }catch(Exception error){textValue="Нет предпросмотра · открыть чат";}
             final String preview=textValue;
+            if(loadToken!=requestToken||Thread.currentThread().isInterrupted())return;
             runOnUiThread(()->{
-                if(isFinishing()||!home||loadToken!=requestToken||target.getParent()==null)return;
+                if(isFinishing()||isDestroyed()||!home||loadToken!=requestToken||target.getParent()==null)return;
                 target.setText(preview);
             });
         });
@@ -2884,7 +2888,7 @@ public class MainActivity extends Activity {
         boolean keepRound=floatingPanel!=null&&roundSourceAllowed();
         if(!keepRound){closeFloatingRound();stopPlayback();}
         else {autoFloatSourceHolder=null;autoFloatSourcePoster=null;autoFloatSourceOverlay=null;}
-        ++loadToken;clearMediaSelection();activeKey=key;activeName=choice.optString("name","Архив");analyticsSelectedAuthor="";analyticsCalendarYear=0;analyticsCompareFirst="";analyticsCompareSecond="";lastAnalytics=null;
+        ++loadToken;homePreviewQueue.discardObsolete();clearMediaSelection();activeKey=key;activeName=choice.optString("name","Архив");analyticsSelectedAuthor="";analyticsCalendarYear=0;analyticsCompareFirst="";analyticsCompareSecond="";lastAnalytics=null;
         lastVisibleMessage=-1;lastVisibleTop=0;
         saveRegistry();
         final MessageDb previous=db;db=new MessageDb(this,activeKey);
@@ -9763,7 +9767,7 @@ public class MainActivity extends Activity {
         freshImportDestroyed=true;freshImportQueue.clear();
         if(freshImport!=null){freshImport.cancellation.cancel();if(freshImport.dialog!=null)freshImport.dialog.dismiss();}
         freshImportWorker.shutdown();
-        ++loadToken;discardObsoletePreviews();
+        ++loadToken;discardObsoletePreviews();homePreviewQueue.close();
         batchCancelled.set(true);
         clearBackupPassword();
         if(archivePasswordDialog!=null){archivePasswordDialog.dismiss();archivePasswordDialog=null;}
