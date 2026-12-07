@@ -224,6 +224,18 @@ public class MainActivity extends Activity {
     private String screen="chat",mediaKind="visual",q="",byAuthor="",mine="",returnScreen="";
     private boolean deep=false,onlyMedia=false,importing=false,searchReturnsToAnalytics=false;
     private int chatOffset=0,searchOffset=0,mediaOffset=0,favOffset=0,total=0;private volatile int loadToken=0;
+    // Main-thread ownership. SQLite receives the captured per-request signal.
+    private android.os.CancellationSignal activeAnalyticsRead;
+    private void cancelAnalyticsRead(){
+        android.os.CancellationSignal previous=activeAnalyticsRead;
+        activeAnalyticsRead=null;
+        if(previous!=null)previous.cancel();
+    }
+    private int advanceLoadToken(){
+        int next=++loadToken;
+        cancelAnalyticsRead();
+        return next;
+    }
     private int searchReturnScroll=-1,pendingSearchScroll=-1;
     private long helpSearchAnchorId=-1;
     private int helpSearchAnchorTop=0;
@@ -1365,7 +1377,7 @@ public class MainActivity extends Activity {
     }
     private void leaveHelp(){
         if(helpStepBack())return;
-        ++loadToken;
+        advanceLoadToken();
         home=helpReturnHome;
         screen=helpReturnScreen;
         showPage();
@@ -1414,7 +1426,7 @@ public class MainActivity extends Activity {
     private void renderHelpPage(){
         // Help has no media transport; never retain an orphaned video over it.
         closeFloatingRound();stopPlayback();
-        ++loadToken;
+        advanceLoadToken();
         list.removeAllViews();list.setBackgroundColor(BG);
         title.setText("Помощь · Telegram Archive");
         subtitle.setText("Пошаговая навигация · офлайн");
@@ -1541,7 +1553,7 @@ public class MainActivity extends Activity {
         list.setBackgroundColor(BG);
         list.setPadding(px(3),px(6),px(3),px(14));
         savedComposer.setVisibility(View.GONE);
-        final int homeToken=++loadToken;discardObsoletePreviews();list.removeAllViews();list.setTag("home-list");pinnedBar.removeAllViews();filterBar.removeAllViews();searchArea.removeAllViews();
+        final int homeToken=advanceLoadToken();discardObsoletePreviews();list.removeAllViews();list.setTag("home-list");pinnedBar.removeAllViews();filterBar.removeAllViews();searchArea.removeAllViews();
         verticalTimeline.setVisibility(View.GONE);bottomPager.setVisibility(View.GONE);bottomNav.setVisibility(View.GONE);
         menuButton.setVisibility(View.VISIBLE);navBack.setVisibility(View.GONE);
         if(headerActions!=null)headerActions.setVisibility(View.GONE);
@@ -1895,7 +1907,7 @@ public class MainActivity extends Activity {
         activateArchive(item.archiveKey,item.messageId);
     }
     private void renderMultiTimelinePage(){
-        final int token=++loadToken;
+        final int token=advanceLoadToken();
         hideGalleryOverlay();
         if(scroll!=null)scroll.setVisibility(View.VISIBLE);
         if(floatingPanel!=null)closeFloatingRound();
@@ -2458,7 +2470,7 @@ public class MainActivity extends Activity {
         status.setText("");status.setVisibility(View.GONE);
         list.setBackgroundColor(BG);
         list.setPadding(px(3),px(6),px(3),px(14));
-        ++loadToken;home=false;screen="saved";list.removeAllViews();filterBar.removeAllViews();searchArea.removeAllViews();pinnedBar.removeAllViews();bottomNav.setVisibility(View.GONE);bottomPager.setVisibility(View.GONE);verticalTimeline.setVisibility(View.GONE);
+        advanceLoadToken();home=false;screen="saved";list.removeAllViews();filterBar.removeAllViews();searchArea.removeAllViews();pinnedBar.removeAllViews();bottomNav.setVisibility(View.GONE);bottomPager.setVisibility(View.GONE);verticalTimeline.setVisibility(View.GONE);
         menuButton.setVisibility(View.GONE);navBack.setVisibility(View.VISIBLE);
         title.setText(savedFavoritesOnly?"Избранное":"Личные заметки");subtitle.setText(savedFavoritesOnly?"Из всех переписок":"Личные записи и цитаты");
         if(noteInput!=null){noteDraft=noteInput.getText().toString();noteInput=null;}
@@ -2909,7 +2921,7 @@ public class MainActivity extends Activity {
         boolean keepRound=floatingPanel!=null&&roundSourceAllowed();
         if(!keepRound){closeFloatingRound();stopPlayback();}
         else {autoFloatSourceHolder=null;autoFloatSourcePoster=null;autoFloatSourceOverlay=null;}
-        ++loadToken;homePreviewQueue.discardObsolete();clearMediaSelection();activeKey=key;activeName=choice.optString("name","Архив");analyticsSelectedAuthor="";analyticsCalendarYear=0;analyticsCompareFirst="";analyticsCompareSecond="";lastAnalytics=null;
+        advanceLoadToken();homePreviewQueue.discardObsolete();clearMediaSelection();activeKey=key;activeName=choice.optString("name","Архив");analyticsSelectedAuthor="";analyticsCalendarYear=0;analyticsCompareFirst="";analyticsCompareSecond="";lastAnalytics=null;
         lastVisibleMessage=-1;lastVisibleTop=0;
         saveRegistry();
         final MessageDb previous=db;db=new MessageDb(this,activeKey);
@@ -4219,6 +4231,7 @@ public class MainActivity extends Activity {
     private int getLimit(){return screen.equals("media")?MEDIA_PAGE:PAGE;}
     private void setOffset(int x){switch(screen){case "media":mediaOffset=x;break;case "search":searchOffset=x;break;case "favorites":favOffset=x;break;default:chatOffset=x;}}
     private void showPage(){
+        cancelAnalyticsRead();
         resetFloatingChatDate();
         cancelChatJumpMotion();
         clearNearbyFocus();
@@ -4263,7 +4276,7 @@ public class MainActivity extends Activity {
         if(floatingPanel==null&&"chat".equals(screen)&&activeKey.equals(roundPlaybackArchive))
             floatInlineRoundIfReady();
         if(floatingPanel==null)stopPlayback();
-        refreshTabs();configureBars();int token=++loadToken;discardObsoletePreviews();renderPinnedBar();
+        refreshTabs();configureBars();int token=advanceLoadToken();discardObsoletePreviews();renderPinnedBar();
         loadingMore=false; // A stale asynchronous page must not block the new tab.
         if(home){renderHome();return;}
         // Do not show the old chat-list contents under the new conversation header
@@ -4291,15 +4304,17 @@ public class MainActivity extends Activity {
         // An in-chat context jump must not resize the viewport via a transient status strip.
         status.setVisibility("chat".equals(tab)&&highlightId>0&&archive.equals(renderedReadingArchive)?View.GONE:View.VISIBLE);
         status.setText("Загружаю…");
+        final android.os.CancellationSignal analyticsRead="analytics".equals(tab)?new android.os.CancellationSignal():null;
+        if(analyticsRead!=null)activeAnalyticsRead=analyticsRead;
         worker.execute(()->{
             try{
                 if(token!=loadToken)return;
                 if("analytics".equals(tab)){
-                    // Run SQLite scan off the UI thread. The load token drops stale results
-                    // after switching chats/tabs, without ever writing to the database.
-                    ChatAnalytics.Snapshot report=source.analytics();
+                    // Cancel the obsolete read itself, not just its final UI callback.
+                    ChatAnalytics.Snapshot report=source.analytics(analyticsRead);
                     runOnUiThread(()->{
-                        if(!sameScreenRequest(source,archive,token))return;
+                        if(activeAnalyticsRead==analyticsRead)activeAnalyticsRead=null;
+                        if(analyticsRead.isCanceled()||!sameScreenRequest(source,archive,token))return;
                         lastAnalytics=report;mediaRecycler.setVisibility(View.GONE);scroll.setVisibility(View.VISIBLE);list.removeAllViews();list.setBackgroundColor(BG);
                         renderAnalytics(report);
                         if(pendingAnalyticsScroll>=0){
@@ -4456,7 +4471,13 @@ public class MainActivity extends Activity {
                             "search".equals(tab)?(search.isEmpty()?"Введите слово или фразу":("Сообщений: "+count+"  ·  Точных вхождений «"+clip(search,28)+"»: "+stats.literalOccurrences+(deepMode?"":"  ·  Быстрый поиск учитывает начала слов"))):
                             "favorites".equals(tab)?"Твои избранные сообщения": "История · удерживай сообщение для действий");
                 });
-            }catch(Exception e){runOnUiThread(()->{if(sameScreenRequest(source,archive,token)){loadingMore=false;status.setVisibility(View.VISIBLE);status.setText("Не удалось прочитать базу: "+e.getMessage());}});}
+            }catch(Exception e){runOnUiThread(()->{
+                if(analyticsRead!=null){
+                    if(activeAnalyticsRead==analyticsRead)activeAnalyticsRead=null;
+                    if(analyticsRead.isCanceled())return;
+                }
+                if(sameScreenRequest(source,archive,token)){loadingMore=false;status.setVisibility(View.VISIBLE);status.setText("Не удалось прочитать базу: "+e.getMessage());}
+            });}
         });
     }
     /** Analytics is a read-only, anonymous-by-default view of the current chat DB. */
@@ -5928,7 +5949,7 @@ public class MainActivity extends Activity {
         return item;
     }
     private void renderRelationshipsPage(){
-        int token=++loadToken;
+        int token=advanceLoadToken();
         if(home){screen="chat";showPage();return;}
         prepareRelationshipScreen("Хронология","События, периоды и воспоминания");
         final MessageDb overviewDb=db;final String overviewKey=activeKey;
@@ -6265,7 +6286,7 @@ public class MainActivity extends Activity {
         if(home){screen="chat";showPage();return;}
         final boolean isTimeline="dual_memories".equals(screen);
         final String mode=screen,first=activeKey,second=dualSecondKey;
-        final int year=dualYear,month=dualMonth,token=++loadToken;
+        final int year=dualYear,month=dualMonth,token=advanceLoadToken();
         if(first.equals(second)||!canOpenQuoteArchive(first)||!canOpenQuoteArchive(second)){
             toast("Выбери две разные зарегистрированные переписки");screen="relationships";showPage();return;
         }
@@ -6432,7 +6453,7 @@ public class MainActivity extends Activity {
         status.setText("Общая временная линия · "+rows.size()+" записей в обзоре");
     }
     private void renderEchoPage(){
-        ++loadToken;
+        advanceLoadToken();
         if(home){screen="chat";showPage();return;}
         prepareRelationshipScreen("❞ Эхо фраз",RelationshipFeatureGuide.ECHO_DETAIL);
         Button back=btn("‹ К разделу «Хронология»");list.addView(back,p(-1,44));
@@ -6445,7 +6466,7 @@ public class MainActivity extends Activity {
         search.setOnClickListener(v->{
             String query=phrase.getText().toString();
             try{PhraseEcho.requirePhrase(query);}catch(IllegalArgumentException e){phrase.setError(e.getMessage());return;}
-            final int token=++loadToken;final MessageDb source=db;final String key=activeKey;
+            final int token=advanceLoadToken();final MessageDb source=db;final String key=activeKey;
             search.setEnabled(false);output.removeAllViews();analyticsText(output,"Поиск выполняется локально…",SUB,13);
             worker.execute(()->{
                 try{PhraseEcho.Report report=source.echoPhrase(query);
@@ -6530,7 +6551,7 @@ public class MainActivity extends Activity {
     }
     /** A section hub, not a stack of every chronological report on one page. */
     private void renderChronologyPage(){
-        final int token=++loadToken;
+        final int token=advanceLoadToken();
         if(home){screen="chat";showPage();return;}
         // This page is reached directly after saving an event from the chat.
         // Reset the header: otherwise the chat-only PDF/overflow buttons leak here.
@@ -6689,7 +6710,7 @@ public class MainActivity extends Activity {
         });
     }
     private void renderCinemaPage(){
-        int token=++loadToken;
+        int token=advanceLoadToken();
         if(home){screen="chat";showPage();return;}
         refreshTabs();
         title.setText("Медиа по датам");subtitle.setText("Годы и месяцы");
@@ -7017,7 +7038,7 @@ public class MainActivity extends Activity {
             return;
         }
         // Invalidate pending prefetch/append callbacks before swapping the visible window.
-        final int token=++loadToken;discardObsoletePreviews();mediaAppending=true;mediaPrepending=false;
+        final int token=advanceLoadToken();discardObsoletePreviews();mediaAppending=true;mediaPrepending=false;
         final String archive=activeKey,kind=mediaKind;
         final MessageDb source=db;final int expectedTotal=mediaTotal;
         status.setVisibility(View.VISIBLE);
@@ -9797,7 +9818,7 @@ public class MainActivity extends Activity {
         freshImportDestroyed=true;freshImportQueue.clear();
         if(freshImport!=null){freshImport.cancellation.cancel();if(freshImport.dialog!=null)freshImport.dialog.dismiss();}
         freshImportWorker.shutdown();
-        ++loadToken;discardObsoletePreviews();homePreviewQueue.close();
+        advanceLoadToken();discardObsoletePreviews();homePreviewQueue.close();
         batchCancelled.set(true);
         clearBackupPassword();
         if(archivePasswordDialog!=null){archivePasswordDialog.dismiss();archivePasswordDialog=null;}
