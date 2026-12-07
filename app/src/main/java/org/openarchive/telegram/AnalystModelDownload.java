@@ -64,7 +64,14 @@ final class AnalystModelDownload {
         fetch(spec,model,cancel,progress,opener,AnalystModelDownload::pauseRetry);
     }
     static void fetch(AnalystModelCatalog.Model spec,File model,AtomicBoolean cancel,LongConsumer progress,ConnectionOpener opener,RetryPause pause)throws Exception{
-        final long size=spec.size;
+        fetchPinned(spec.url,spec.size,spec.sha,model,cancel,progress,opener,pause);
+    }
+    /** Shared exact-length SHA-256 transfer for pinned public Hugging Face assets. */
+    static void fetchPinned(String url,long size,String sha,File model,AtomicBoolean cancel,LongConsumer progress)throws Exception{
+        fetchPinned(url,size,sha,model,cancel,progress,u->(HttpURLConnection)u.toURL().openConnection(),AnalystModelDownload::pauseRetry);
+    }
+    static void fetchPinned(String url,long size,String sha,File model,AtomicBoolean cancel,LongConsumer progress,
+            ConnectionOpener opener,RetryPause pause)throws Exception{
         File dir=model.getParentFile();
         if(size<=0||size>Long.MAX_VALUE-128L*1024*1024||dir==null||dir.getUsableSpace()<size+128L*1024*1024)
             throw new IOException("Not enough storage");
@@ -73,7 +80,7 @@ final class AnalystModelDownload {
             for(int attempt=0;tmp.length()<size;attempt++){
                 if(cancel.get())throw new IOException("Cancelled");
                 try{
-                    transfer(spec,tmp,cancel,progress,opener);
+                    transfer(url,size,tmp,cancel,progress,opener);
                 }catch(ProtocolFailure invalid){
                     throw invalid;
                 }catch(IOException transientFailure){
@@ -85,7 +92,7 @@ final class AnalystModelDownload {
                     pause.waitFor(retryDelay(attempt),cancel);
                 }
             }
-            if(cancel.get()||!matches(tmp,size,spec.sha,cancel))throw new IOException("Integrity check failed");
+            if(cancel.get()||!matches(tmp,size,sha,cancel))throw new IOException("Integrity check failed");
             try(RandomAccessFile saved=new RandomAccessFile(tmp,"rw")){saved.getFD().sync();}
             if(cancel.get())throw new IOException("Cancelled");
             java.nio.file.Files.move(tmp.toPath(),model.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -95,12 +102,11 @@ final class AnalystModelDownload {
     static boolean validRange(String header,long offset,long size){
         return offset>0&&offset<size&&("bytes "+offset+"-"+(size-1)+"/"+size).equals(header);
     }
-    private static void transfer(AnalystModelCatalog.Model spec,File tmp,AtomicBoolean cancel,LongConsumer progress,ConnectionOpener opener)throws IOException{
-        final long size=spec.size;
+    private static void transfer(String address,long size,File tmp,AtomicBoolean cancel,LongConsumer progress,ConnectionOpener opener)throws IOException{
         long offset=tmp.length();
         HttpURLConnection conn=null;
         try{
-            URI url=URI.create(spec.url);int code;
+            URI url=URI.create(address);int code;
             for(int redirects=0;;redirects++){
                 if(cancel.get())throw new IOException("Cancelled");
                 if(redirects>10)throw new ProtocolFailure("Too many redirects");
