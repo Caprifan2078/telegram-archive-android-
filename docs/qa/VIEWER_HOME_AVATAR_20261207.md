@@ -1,0 +1,3 @@
+# Home avatar loading
+
+Base f836d4943d1470991988b27450336e858a604a26, PR #316 green. MainActivity rendered each custom home avatar synchronously, including JPEG IO and repeated circular bitmap allocation. Move to existing isolated read-only home lane and circular bitmap cache; show initials immediately at the same fixed size. Guard generation, activity lifetime, attachment and current preference before applying. No database changes or changes to participant avatars/wallpaper. New instrumentation uses a synthetic JPEG and blocked queue; verifies initial, actual pixels, stale token and replacement preference. Cold-start and frame timing not yet measured. No main or release changes.
