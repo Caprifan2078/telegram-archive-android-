@@ -60,6 +60,25 @@ public final class TemporaryArchiveCopyTest {
         try{TemporaryArchiveCopy.copy(broken,new Sink(),()->2048*M,()->{},n->{}, "space");
             fail("zero-progress stream accepted");}catch(IOException expected){}
     }
+    @Test public void cancellationArrivingAtEofIsNotReportedAsSuccessfulCopy()throws Exception{
+        java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+        Source source=new Source(12){
+            @Override public int read(byte[] b,int o,int n){
+                int count=super.read(b,o,n);
+                if(count<0)cancelled.set(true);
+                return count;
+            }
+        };
+        Sink output=new Sink();
+        try{
+            TemporaryArchiveCopy.copy(source,output,()->2048*M,()->{
+                if(cancelled.get())throw new CancellationException();
+            },n->{}, "space");
+            fail("EOF cancellation treated as completed copy");
+        }catch(CancellationException expected){}
+        assertEquals(12,output.size);
+        assertEquals(2,source.reads);
+    }
     @Test public void noConfirmedSpaceDoesNotWriteAnyBytes()throws Exception{
         for(long free:new long[]{-1,0,256*M}){
             Sink output=new Sink();

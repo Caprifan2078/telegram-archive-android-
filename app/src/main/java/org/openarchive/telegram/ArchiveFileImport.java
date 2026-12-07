@@ -41,26 +41,9 @@ final class ArchiveFileImport {
     }
     /** Trust the archive's magic bytes, not its file-provider extension or 7-Zip app label. */
     static String detectFormat(Context ctx,Uri uri,String displayName)throws IOException{
-        byte[] bytes=new byte[8];int read=0;
         try(InputStream input=ctx.getContentResolver().openInputStream(uri)){
-            if(input==null)throw new IOException("Нет доступа к выбранному файлу");
-            while(read<bytes.length){
-                int count=input.read(bytes,read,bytes.length-read);
-                if(count<0)break;
-                if(count==0)continue;
-                read+=count;
-            }
+            return ArchiveMagicProbe.detect(input);
         }
-        if(read>=6&&(bytes[0]&255)==0x37&&(bytes[1]&255)==0x7a
-            &&(bytes[2]&255)==0xbc&&(bytes[3]&255)==0xaf
-            &&(bytes[4]&255)==0x27&&(bytes[5]&255)==0x1c)return "7z";
-        if(read>=4&&bytes[0]=='P'&&bytes[1]=='K'&&
-            ((bytes[2]==3&&bytes[3]==4)||(bytes[2]==5&&bytes[3]==6)
-              ||(bytes[2]==7&&bytes[3]==8)))return "zip";
-        if(read>=7&&bytes[0]=='R'&&bytes[1]=='a'&&bytes[2]=='r'&&bytes[3]=='!'
-            &&(bytes[4]&255)==0x1a&&(bytes[5]&255)==7
-            &&((bytes[6]&255)==0||(bytes[6]&255)==1))return "rar";
-        throw new IOException("Файл не похож на ZIP, 7z или RAR. Проверь формат архива.");
     }
     private static final long MAX_ENTRY=12L*1024*1024*1024; // a large exported video can exceed 4 GiB
     private static final long MAX_TOTAL=TemporaryArchiveCopy.MAX_BYTES;
@@ -277,6 +260,7 @@ final class ArchiveFileImport {
                     long written=0;
                     try(OutputStream out=new BufferedOutputStream(new FileOutputStream(file))){
                         int n;while((n=zip.read(bytes))!=-1){
+                            if(n==0)throw new IOException("Нет прогресса чтения ZIP");
                             written+=n;
                             if(written>MAX_ENTRY)throw new IOException("Слишком большой файл в ZIP");
                             budget.add(n,written);
@@ -391,7 +375,7 @@ final class ArchiveFileImport {
                 // Iteration exposes metadata only; extract(name) assigns the configured password.
                 // Still stream into our own checked output path, never call extract(Path).
                 try(InputStream in=reader.extract(entry.getName()).getInputStream();OutputStream out=new BufferedOutputStream(new FileOutputStream(target))){
-                    int n;while((n=in.read(buf))!=-1){written+=n;if(written>size)throw new IOException("Размер ZIP не совпадает");budget.add(n,written);out.write(buf,0,n);emit(budget,progress);}
+                    int n;while((n=in.read(buf))!=-1){if(n==0)throw new IOException("Нет прогресса чтения ZIP");written+=n;if(written>size)throw new IOException("Размер ZIP не совпадает");budget.add(n,written);out.write(buf,0,n);emit(budget,progress);}
                 }
                 if(written!=size)throw new IOException("Файл ZIP распакован не полностью");
                 emit(budget,progress);
@@ -425,6 +409,7 @@ final class ArchiveFileImport {
                     long written=0;
                     try(OutputStream out=new BufferedOutputStream(new FileOutputStream(target))){
                         int count;while((count=zip.read(bytes))!=-1){
+                            if(count==0)throw new IOException("Нет прогресса чтения ZIP");
                             written+=count;budget.add(count,written);
                             out.write(bytes,0,count);emit(budget,progress);
                         }
@@ -467,6 +452,7 @@ final class ArchiveFileImport {
                         OutputStream output=new BufferedOutputStream(new FileOutputStream(target))){
                         int n;
                         while((n=input.read(buffer))!=-1){
+                            if(n==0)throw new IOException("Нет прогресса чтения ZIP");
                             written+=n;budget.add(n,written);
                             output.write(buffer,0,n);emit(budget,progress);
                         }
@@ -564,6 +550,7 @@ final class ArchiveFileImport {
                 long written=0;
                 try(OutputStream out=new BufferedOutputStream(new FileOutputStream(target))){
                     int count;while((count=archive.read(bytes))!=-1){
+                        if(count==0)throw new IOException("Нет прогресса чтения 7z");
                         written+=count;
                         if(written>entry.getSize())throw new IOException("Размер распакованного файла 7z превышает объявленный");
                         budget.add(count,written);out.write(bytes,0,count);emit(budget,progress);
