@@ -49,8 +49,8 @@ final class TemporaryArchiveCopy {
         while(true){
             checkpoint.run();
             int n=in.read(buffer);
-            if(n<0)break;
             checkpoint.run();
+            if(n<0)break;
             budget.accept(n,spaceError);
             out.write(buffer,0,n);
             progress.accept(budget.written());
