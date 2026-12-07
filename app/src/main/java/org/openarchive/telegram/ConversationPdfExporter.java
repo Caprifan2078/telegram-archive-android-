@@ -24,16 +24,19 @@ final class ConversationPdfExporter {
     private PdfDocument.Page page;
     private int pageCount,y,previews,missing;
     private long previewBytes,previewNanos;
+    private int previewHits,previewReads;
+    private final PdfPreviewCache<List<String>,Bitmap> previewCache=new PdfPreviewCache<>(16L*1024*1024,64);
     private int bubbleColor=0xffedf4f8;
     private String lastDay="";
     static final class Result {
-        final int pages,previews,missing;
+        final int pages,previews,missing,previewHits,previewReads;
         final long layoutNanos,previewNanos,writeNanos;
-        Result(int p,int v,int m,long layout,long preview,long write){pages=p;previews=v;missing=m;layoutNanos=layout;previewNanos=preview;writeNanos=write;}
+        Result(int p,int v,int m,long layout,long preview,long write,int hits,int reads){pages=p;previews=v;missing=m;layoutNanos=layout;previewNanos=preview;writeNanos=write;previewHits=hits;previewReads=reads;}
     }
     interface PreviewReader {MediaVisionInput.BitmapSample read(Context context,Uri uri,boolean video,java.util.concurrent.atomic.AtomicBoolean cancel)throws Exception;}
     private final PreviewReader previewReader;
-    private ConversationPdfExporter(PreviewReader previewReader){this.previewReader=previewReader;}
+    private final boolean optimizePreviews;
+    private ConversationPdfExporter(PreviewReader previewReader,boolean optimizePreviews){this.previewReader=previewReader;this.optimizePreviews=optimizePreviews;}
     private void finishPage(){
         if(page==null)return;
         Canvas c=page.getCanvas();
@@ -122,12 +125,24 @@ final class ConversationPdfExporter {
         Bitmap bitmap=null;
         if(include&&picture&&context!=null&&folder!=null&&previewBytes<MAX_PREVIEW_BYTES){
             long previewStart=System.nanoTime();
+            Bitmap raw=null;
             try{
-                Uri uri=folder.resolve(path);
-                if(uri!=null){
-                    MediaVisionInput.BitmapSample sample=previewReader.read(context,uri,video,new java.util.concurrent.atomic.AtomicBoolean());
-                    Bitmap raw=sample.bitmap;
-                    if(raw!=null){
+                List<String> cacheKey=Arrays.asList(kind,path);
+                Bitmap cached=optimizePreviews?previewCache.get(cacheKey):null;
+                if(cached!=null){
+                    long bytes=cached.getAllocationByteCount();
+                    if(bytes<=MAX_PREVIEW_BYTES-previewBytes){
+                        bitmap=cached;previewBytes+=bytes;previewHits++;
+                    }
+                }else{
+                    Uri uri=folder.resolve(path);
+                    if(uri!=null){
+                        previewReads++;
+                        java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
+                        MediaVisionInput.BitmapSample sample=optimizePreviews&&"round".equals(kind)
+                            ?MediaVisionInput.readRoundBitmap(context,uri,cancel):previewReader.read(context,uri,video,cancel);
+                        raw=sample.bitmap;
+                        if(raw!=null){
                         if("round".equals(kind)&&sample.frames>1){
                             int frameWidth=raw.getWidth()/sample.frames;
                             Bitmap center=Bitmap.createBitmap(raw,frameWidth*(sample.frames/2),0,frameWidth,raw.getHeight());
@@ -137,11 +152,19 @@ final class ConversationPdfExporter {
                         int targetEdge="image".equals(kind)?768:480;
                         if(maxEdge>targetEdge){Bitmap scaled=Bitmap.createScaledBitmap(raw,Math.max(1,raw.getWidth()*targetEdge/maxEdge),Math.max(1,raw.getHeight()*targetEdge/maxEdge),true);if(scaled!=raw)raw.recycle();raw=scaled;}
                         long bytes=raw.getAllocationByteCount();
-                        if(bytes<=MAX_PREVIEW_BYTES-previewBytes){bitmap=raw;previewBytes+=bytes;}else raw.recycle();
+                        if(bytes<=MAX_PREVIEW_BYTES-previewBytes){
+                            // Count each drawn preview conservatively even on a cache hit.
+                            if(optimizePreviews)previewCache.put(cacheKey,raw,bytes);
+                            bitmap=raw;previewBytes+=bytes;raw=null;
+                        }
+                        }
                     }
                 }
             }catch(Exception|LinkageError ignored){/* Explicit fallback below. */}
-            finally{previewNanos+=System.nanoTime()-previewStart;}
+            finally{
+                if(raw!=null&&!raw.isRecycled())raw.recycle();
+                previewNanos+=System.nanoTime()-previewStart;
+            }
         }
         if(bitmap==null){
             if(include&&picture){missing++;label+=" • превью недоступно";}
@@ -175,11 +198,14 @@ final class ConversationPdfExporter {
     }
     interface Progress {void update(int processed,int total,String phase);}
     static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress)throws IOException{
-        return write(db,title,output,context,folder,include,progress,MediaVisionInput::readBitmap);
+        return write(db,title,output,context,folder,include,progress,MediaVisionInput::readBitmap,true);
     }
     // The test seam allows paired measurement against the legacy preview pipeline.
     static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress,PreviewReader reader)throws IOException{
-        ConversationPdfExporter e=new ConversationPdfExporter(reader);
+        return write(db,title,output,context,folder,include,progress,reader,false);
+    }
+    static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress,PreviewReader reader,boolean optimize)throws IOException{
+        ConversationPdfExporter e=new ConversationPdfExporter(reader,optimize);
         long started=System.nanoTime();
         try{
             e.nextPage();
@@ -213,8 +239,8 @@ final class ConversationPdfExporter {
             e.finishPage();long writeStart=System.nanoTime();
             e.document.writeTo(output);output.flush();
             long ended=System.nanoTime();
-            return new Result(e.pageCount,e.previews,e.missing,Math.max(0,writeStart-started-e.previewNanos),e.previewNanos,ended-writeStart);
+            return new Result(e.pageCount,e.previews,e.missing,Math.max(0,writeStart-started-e.previewNanos),e.previewNanos,ended-writeStart,e.previewHits,e.previewReads);
         }catch(OutOfMemoryError memory){throw new IOException("Недостаточно памяти для PDF. Попробуй текстовый экспорт. Исходная переписка сохранена.",memory);}
-        finally{try{e.finishPage();}finally{e.document.close();}}
+        finally{try{e.finishPage();}finally{try{e.document.close();}finally{e.previewCache.clear();}}}
     }
 }
