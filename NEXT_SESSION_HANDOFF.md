@@ -1,3 +1,7 @@
+## 08.12.2026 — QA326 integrated gallery and CI reliability
+
+QA324 run 47918016723 focused 15/15 passed (reading/rotation/analytics), host/prepare/PDF/v4 success. All four audit jobs failed before tests due malformed multiline shell in emulator action; v3 failed dependency resolution Maven 429, not native runtime. QA325 run 47918969614: 9/9 Android and JVM passed, includes viewport-aware rail. QA326 single Bash wrapper, serialized full native dependency warm-up, bounded Maven 429-only retry with regression checks. Full 124 classes retained and 19 PDF/native/host/JVM/startup gates, isolated ARM64 package. Next verify actual QA325 screenshots, QA326 host/prepare/focused and full exact revision, do not report APK before artifact. No physical phone claim.
+
 ## 07.12.2026 — QA324 exact integrated candidate and gallery UX follow-up
 
 QA324 PR #324, code e37aad65722d8f6c1124c798eec63ba7bb9ba77a, run 47918016723. Host and prepare passed; focused Android still executing at last check. QA324 uses same revision focused gate before full 124-class audit, 19 PDF, native v3/v4 and cold-start; preview isolated and only after all gates. Verified static inventory: 124 unique classes, all exist, none removed from QA319 (123), added AnalyticsReadCancellationTest. QaVisibleTouch exact blob 7d6e2aab587776721242e8e963e9d7aaf339264b host javac --release 17 with minimal UI API mocks: 1007/1007 control-flow cases, no actual Android claim. Four test classes changed; no retry of actions, assertions retained. 
