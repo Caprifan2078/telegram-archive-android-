@@ -1,3 +1,12 @@
+## 07.12.2026 — QA319 integrated gate + analytics cancellation + dynamic import space
+
+Latest production commit `1f01d2effcef4e0a4070b3b28db657488c37d358`, branch `qa/import-dynamic-space-guard-20261207`, PR #321. This candidate stacks PR #320 (`a200051a9624beb30a1e747b2ef7a4f3e700d787`) over PR #319 (`2889e40a018d7f1e469f2b179611da996eac080b`). Main untouched. Previous #317 and #318 now confirmed green: run 47904226739 = 5 Android tests, run 47904764440 = app compile and JVM regressions on exact production `7925a40`.
+
+- QA319 run 47907507337 is executing; host and prepare passed; 123 classes, 19 measured PDF tests, QA292 corrected native gate, actual v3/v4 recovery and inference, gated isolated ARM64 APK. No APK confirmed. QA319 does **not** include subsequent #320/#321 changes.
+- #320 run 47907906520: cancellation of obsolete analytics with Android CancellationSignal in every read stage, no partial report, no writes. Real Activity cancellation and actual DB pre-cancel/fresh report tests authored; CI not yet complete.
+- #321 run 47908366267: shared temporary-copy guard for four ZIP/7z/RAR paths, fixed initial reserve, around 16 MiB recheck, 60 GiB cap, cancellation and zero-progress detection. Exact local helper blob 5dee83dab30b48d43ffe7e840bc434a23bbbd12c compiled --release 17, 250 successful synthetic streams and 104 rejection cases including virtual 60 GiB. Host cached file copy A/B, 128 MiB, 12 balanced pairs: old 34.733 ms vs guarded 35.426 ms median (+1.99%); no fsync, no Android/disk-speed claim. First unbalanced 7-pair experiment had strong order effect and was not used as estimate. New CI tests actual archives, five JVM cases, pending. Guard cannot guarantee reserve against unrelated writes between checks.
+- Next: read all three run results and exact job logs; repair failures rather than waive gates. If QA319 passes, retain its distinct preview APK as the tested baseline, integrate #320/#321 only after focused passes and rerun full gate on the final source. Measure physical cold start, frame timings, real multi-GiB storage, download and upgrade on a copy. Do not claim physical verification or stable release.
+
 ## 07.12.2026 — Viewer loading and model download (current candidate)
 
 Continue from branch `qa/perf-giga4-download-resume-20261207` / PR #318. Latest production commit `7925a40f821f86a22a142ae1761319f7b040d2b7`; subsequent handoff-only commit does not modify code. Stacked on PR #317 (3abfbf5fafaafaa36f7f3e038de568fd79321c85), then #316 (f836d4943d1470991988b27450336e858a604a26). Main untouched; no release.
