@@ -65,7 +65,7 @@ public final class SpeechSettingsProcessUiTest {
                 reader.setLanguage("en");
                 foreground.onActivity(activity->{
                     android.util.Log.i("QA263SpeechUI","Launching speech activity from visible main activity");
-                    activity.startActivity(new Intent(launch).setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra("open_speech_settings",true));
+                    activity.startActivity(MediaTranscriptActivity.directSettings(new Intent(launch).setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
                 });
                 require(By.text("Расшифровка медиа"));
                 String pid=device.executeShellCommand("pidof "+target.getPackageName()+":speech").trim();
@@ -88,7 +88,7 @@ public final class SpeechSettingsProcessUiTest {
                 reader.setLanguage("auto");
                 foreground.onActivity(activity->{
                     android.util.Log.i("QA263SpeechUI","Launching speech activity from visible main activity");
-                    activity.startActivity(new Intent(launch).setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                    activity.startActivity(MediaTranscriptActivity.directSettings(new Intent(launch).setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
                 });
                 require(By.text("Расшифровка медиа"));
                 requireExpandedPanel("Настройки · base · авто");
@@ -110,6 +110,11 @@ public final class SpeechSettingsProcessUiTest {
                 assertEquals("en",reader.read().language);
                 String automatic=require(By.textStartsWith("Настройки · авто → ")).getText();
                 assertFalse("Automatic English must not select Russian-only models",automatic.contains("gigaam"));
+                device.pressBack();
+                assertTrue(device.wait(Until.gone(By.text("Расшифровка медиа")),10000));
+                foreground.onActivity(activity->activity.startActivity(new Intent(launch).setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
+                require(By.text("Расшифровка медиа"));
+                assertTrue("Ordinary workspace must still start collapsed",require(By.textStartsWith("Настройки ·")).getText().endsWith("›"));
             }finally{
                 device.pressBack();
                 reader.setModel(original.model);
