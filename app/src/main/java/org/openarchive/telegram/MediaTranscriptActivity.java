@@ -24,6 +24,7 @@ public final class MediaTranscriptActivity extends Activity {
     private Button settingsToggle;
     private ProgressBar taskProgress;
     private boolean settingsOpen, saving, manuallyEdited;
+    private final TranscriptEditExitGate editExit=new TranscriptEditExitGate();
     private String resultModel="",resultLanguage="";
     private String archive,kind,path,transcriptKey,language="ru",transcript="";
     private long message,attachment;
@@ -175,7 +176,10 @@ public final class MediaTranscriptActivity extends Activity {
         resultHeading.setText((manuallyEdited?"Исправлено вручную":"Автоматическая расшифровка")+" · "+resultModel+" · "+resultLanguage+" · проверь по оригиналу");
         actionPanel.setVisibility(visibility);
         for(Button b:new Button[]{copy,save,analyst,edit})b.setEnabled(ready);
-        save.setText(saved?"Сохранено":"В заметки");save.setEnabled(ready&&!saved);
+        recognize.setEnabled(!busy&&available&&source!=null&&!editExit.unsaved());
+        edit.setText(editExit.unsaved()&&!busy?"Повторить сохранение / уточнить":"Уточнить текст");
+        save.setText(saved?"Сохранено":"В заметки");save.setEnabled(ready&&!saved&&!editExit.unsaved());
+        analyst.setEnabled(ready&&!editExit.unsaved());
     }
     private void requestRecognition(){
         if(busy||closed)return;
@@ -269,19 +273,20 @@ public final class MediaTranscriptActivity extends Activity {
             .setNegativeButton("Отмена",null).setPositiveButton("Применить",(d,n)->{
                 String corrected=editor.getText().toString().trim();
                 if(corrected.isEmpty()){status.setText("Пустой текст не заменяет расшифровку.");return;}
-                if(!corrected.equals(transcript)){
+                if(!corrected.equals(transcript)||editExit.unsaved()){
                     transcript=corrected;manuallyEdited=true;saved=false;result.setText(transcript);
                     status.setText("Исправления применены. Оригинальная аудиозапись не изменена.");refresh();
                     if(TranscriptStore.valid(transcriptKey)){
                         final TranscriptStore.Entry entry=new TranscriptStore.Entry(transcript,resultModel,resultLanguage,true);
-                        busy=true;saving=true;refresh();
+                        editExit.beginWrite();busy=true;saving=true;status.setText("Сохраняю исправления…");refresh();
                         worker.execute(()->{
                             boolean stored=false;
                             try(TranscriptStore store=new TranscriptStore(this)){store.put(transcriptKey,entry);stored=true;}
                             catch(RuntimeException ignored){}
                             final boolean success=stored;
-                            runOnUiThread(()->{if(closed)return;busy=false;saving=false;refresh();
-                                status.setText(success?"Исправленный текст сохранён.":"Не удалось сохранить исправления локально.");});
+                            runOnUiThread(()->{if(closed)return;boolean closeAfterSave=editExit.completed(success);busy=false;saving=false;refresh();
+                                status.setText(success?"Исправленный текст сохранён.":"Не удалось сохранить исправления. Повтори сохранение или скопируй текст.");
+                                if(closeAfterSave)finish();});
                         });
                     }
                 }
@@ -298,6 +303,20 @@ public final class MediaTranscriptActivity extends Activity {
             final long stored=id;
             runOnUiThread(()->{if(closed)return;busy=false;saving=false;saved=stored>0;status.setText(saved?"Сохранено в личных заметках.":"Не удалось сохранить заметку.");refresh();});
         });
+    }
+    @Override public void onBackPressed(){
+        switch(editExit.requestExit()){
+            case WAIT:
+                status.setText("Сохраняю исправления… Затем вернусь в чат.");
+                return;
+            case CONFIRM_DISCARD:
+                new FontDialog.Builder(this).setTitle("Исправления не сохранены")
+                    .setMessage("Можно остаться и повторить сохранение. При выходе несохранённые изменения будут потеряны.")
+                    .setNegativeButton("Остаться",null)
+                    .setPositiveButton("Выйти без сохранения",(d,n)->finish()).show();
+                return;
+            default:super.onBackPressed();
+        }
     }
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);
