@@ -23,12 +23,13 @@ final class ConversationPdfExporter {
     private final ArrayList<Bitmap> pageBitmaps=new ArrayList<>();
     private PdfDocument.Page page;
     private int pageCount,y,previews,missing;
-    private long previewBytes;
+    private long previewBytes,previewNanos;
     private int bubbleColor=0xffedf4f8;
     private String lastDay="";
     static final class Result {
         final int pages,previews,missing;
-        Result(int p,int v,int m){pages=p;previews=v;missing=m;}
+        final long layoutNanos,previewNanos,writeNanos;
+        Result(int p,int v,int m,long layout,long preview,long write){pages=p;previews=v;missing=m;layoutNanos=layout;previewNanos=preview;writeNanos=write;}
     }
     private ConversationPdfExporter(String title){}
     private void finishPage(){
@@ -118,6 +119,7 @@ final class ConversationPdfExporter {
         boolean picture="image".equals(kind)||"gif".equals(kind)||"sticker".equals(kind)||video;
         Bitmap bitmap=null;
         if(include&&picture&&context!=null&&folder!=null&&previewBytes<MAX_PREVIEW_BYTES){
+            long previewStart=System.nanoTime();
             try{
                 Uri uri=folder.resolve(path);
                 if(uri!=null){
@@ -137,6 +139,7 @@ final class ConversationPdfExporter {
                     }
                 }
             }catch(Exception|LinkageError ignored){/* Explicit fallback below. */}
+            finally{previewNanos+=System.nanoTime()-previewStart;}
         }
         if(bitmap==null){
             if(include&&picture){missing++;label+=" • превью недоступно";}
@@ -171,6 +174,7 @@ final class ConversationPdfExporter {
     interface Progress {void update(int processed,int total,String phase);}
     static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress)throws IOException{
         ConversationPdfExporter e=new ConversationPdfExporter(title);
+        long started=System.nanoTime();
         try{
             e.nextPage();
             int count=0,total=db.totalMessages();
@@ -200,7 +204,10 @@ final class ConversationPdfExporter {
                 e.y+=8;e.paragraph("Превью не удалось встроить: "+e.missing+". Возможные причины: файл отсутствует, формат не поддерживается или достигнут лимит памяти PDF. Все сообщения сохранены.",10,false,MUTED,false);
             }
             if(progress!=null)progress.update(count,total,"Запись PDF");
-            e.finishPage();e.document.writeTo(output);output.flush();return new Result(e.pageCount,e.previews,e.missing);
+            e.finishPage();long writeStart=System.nanoTime();
+            e.document.writeTo(output);output.flush();
+            long ended=System.nanoTime();
+            return new Result(e.pageCount,e.previews,e.missing,Math.max(0,writeStart-started-e.previewNanos),e.previewNanos,ended-writeStart);
         }catch(OutOfMemoryError memory){throw new IOException("Недостаточно памяти для PDF. Попробуй текстовый экспорт. Исходная переписка сохранена.",memory);}
         finally{try{e.finishPage();}finally{e.document.close();}}
     }
