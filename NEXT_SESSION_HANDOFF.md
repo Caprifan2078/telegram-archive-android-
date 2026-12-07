@@ -1,3 +1,11 @@
+## 07.12.2026 — QA323 integrated gate after reading anchor repair
+
+Latest branch qa/qa323-integrated-reading-storage-preview-20261207 (QA323), parent #322 6421f9eb4f177c07e23bead3c780f6ef9b10aaae. QA319 run 47907507337: 408/409 core, 19/19 PDF, both native model gates passed (12/12 clips per model), sole failure stale UIAutomator node in Qa01ReadingPositionTest, APK skipped. #321 run 47908366267: 21/21 Android and JVM success. #320 run 47907906520: Maven 429 before compile, not a product failure. #322 fixes independent source-confirmed early pending anchor reset and rotation during loading, re-resolves pending ID in page read, restores at pre-draw, strengthens real-touch test and runs analytics tests. Focused run 47915695179. QA323 requires that exact gate to pass, then runs all 124 classes and separate 19 PDF/native/host/JVM, five cold-process startup samples. New isolated APK only if full checks pass. No main or release.
+
+Verified QA319 metrics Android API35: 10k import 547.9ms, 100k 7356ms; 10k search p95 1.918ms; analytics p95 248.197ms; gallery 40k attachments first page legacy 2.641448ms -> indexed .160952ms, deep 19.718189 -> 3.367057ms; PDF unique 1556.313 ->1095.026ms, repeated 2362.741 ->450.543ms. GigaAM v3 WER 14.17%, CER 3.48%, RTF .4599, PSS 306.5 MiB; v4 WER 12.50%, CER 2.09%, RTF .8162, PSS 338 MiB; 12 clips each, v3 remains default. These are emulator/synthetic measurements, not physical-phone guarantees.
+
+Next: verify focused and integrated exact run outcomes; inspect screenshots and startup JSON if available; do not claim final APK before artifact exists. Keep user data and installed app separate.
+
 ## 07.12.2026 — QA319 integrated gate + analytics cancellation + dynamic import space
 
 Latest production commit `1f01d2effcef4e0a4070b3b28db657488c37d358`, branch `qa/import-dynamic-space-guard-20261207`, PR #321. This candidate stacks PR #320 (`a200051a9624beb30a1e747b2ef7a4f3e700d787`) over PR #319 (`2889e40a018d7f1e469f2b179611da996eac080b`). Main untouched. Previous #317 and #318 now confirmed green: run 47904226739 = 5 Android tests, run 47904764440 = app compile and JVM regressions on exact production `7925a40`.
