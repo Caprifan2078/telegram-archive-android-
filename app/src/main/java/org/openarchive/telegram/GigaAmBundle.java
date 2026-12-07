@@ -33,6 +33,10 @@ final class GigaAmBundle {
         SpeechModelFiles.Spec spec=SpeechModelFiles.GIGA;
         File dir=SpeechModelFiles.directory(root,spec),parent=dir.getParentFile();
         if(parent==null||(!parent.isDirectory()&&!parent.mkdirs()))throw new IOException("Нет папки модели");
+        if(SpeechBundleRecovery.restoreMissing(dir,"gigaam-stage-","gigaam-old-",cancel,GigaAmBundle::verify)){
+            progress.accept("Проверенная модель восстановлена из прерванной установки.");
+            return dir;
+        }
         try{verify(dir,cancel);return dir;}catch(InterruptedIOException interrupted){throw interrupted;}catch(Exception invalid){}
         if(parent.getUsableSpace()>0&&parent.getUsableSpace()<450000000L)throw new IOException("Для установки GigaAM нужно около 450 МБ свободного места");
         File archive=File.createTempFile("gigaam-", ".tar.bz2",parent);

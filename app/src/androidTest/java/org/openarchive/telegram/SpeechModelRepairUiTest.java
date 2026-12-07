@@ -64,7 +64,7 @@ public final class SpeechModelRepairUiTest {
                     require(By.text(corrected));
                     require(By.text("Распознать заново")).click();
                     require(By.text("Заменить исправленный текст?"));
-                    require(By.text("Распознать заново").clazz("android.widget.Button").packageName(target.getPackageName())).click();
+                    require(By.res("android","button1").text("Распознать заново")).click();
                     require(By.text("Восстановить модель?"));
                     require(By.text("Отмена")).click();
                     assertTrue(device.wait(Until.gone(By.text("Восстановить модель?")),5000));

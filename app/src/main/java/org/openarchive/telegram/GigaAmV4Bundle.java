@@ -45,6 +45,10 @@ final class GigaAmV4Bundle {
         File dir=SpeechModelFiles.directory(root,spec);
         File parent=dir.getParentFile();
         if(parent==null||(!parent.isDirectory()&&!parent.mkdirs()))throw new IOException("Нет папки моделей");
+        if(SpeechBundleRecovery.restoreMissing(dir,"gigaam-v4-stage-","gigaam-v4-old-",cancel,GigaAmV4Bundle::verify)){
+            progress.accept("Проверенная модель восстановлена из прерванной установки.");
+            return dir;
+        }
         try{verify(dir,cancel);return dir;}
         catch(InterruptedIOException interrupted){throw interrupted;}
         catch(Exception invalid){/* Keep the old directory untouched until a verified replacement is ready. */}
