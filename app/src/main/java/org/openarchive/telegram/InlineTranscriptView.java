@@ -110,7 +110,10 @@ final class InlineTranscriptView extends LinearLayout {
         if(SpeechModelFiles.present(host.getNoBackupFilesDir(),spec)){resolve(token,model,language,false);return;}
         busy=false;render();
         new FontDialog.Builder(host).setTitle("Скачать "+spec.label+"?")
-            .setMessage("Модель нужна только один раз. После загрузки распознавание работает офлайн; аудио не отправляется на сервер.")
+            .setMessage("Модель нужна только один раз. После загрузки распознавание работает офлайн; аудио не отправляется на сервер. Другую модель и язык можно выбрать в настройках.")
+            .setNeutralButton("Настройки",(dialog,which)->{
+                if(current(token)&&!busy)openAdvanced();
+            })
             .setNegativeButton("Отмена",null).setPositiveButton("Скачать",(dialog,which)->{
                 if(!current(token)||busy)return;busy=true;render();resolve(token,model,language,true);
             }).show();
