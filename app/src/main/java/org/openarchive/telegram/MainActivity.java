@@ -407,7 +407,10 @@ public class MainActivity extends Activity {
         }
         if("help".equals(screen)&&"search".equals(helpReturnScreen)&&pendingSearchScroll>=0)
             state.putInt("ta_search_scroll",pendingSearchScroll);
-        state.putLong("ta_highlight_id",highlightId);state.putLong("ta_visible_id",lastVisibleMessage);state.putInt("ta_visible_top",lastVisibleTop);
+        state.putLong("ta_highlight_id",highlightId);
+        // Rotation during loading must retain the requested anchor, not an unmeasured row.
+        state.putLong("ta_visible_id",pendingRestoreId>0?pendingRestoreId:lastVisibleMessage);
+        state.putInt("ta_visible_top",pendingRestoreId>0?pendingRestoreTop:lastVisibleTop);
         state.putLong("ta_pending_chat_id",pendingRestoreId);state.putInt("ta_pending_chat_top",pendingRestoreTop);
         state.putString("ta_analytics_section",analyticsSection);
         state.putBoolean("ta_analytics_year_expanded",analyticsYearExpanded);
@@ -2737,7 +2740,7 @@ public class MainActivity extends Activity {
         if(home||!screen.equals("chat")||scroll==null||list==null||list.getChildCount()==0)return;
         // Old views can survive until the asynchronous query completes. Do not
         // record an anchor under the new archive key until its own rows are bound.
-        if(!activeKey.equals(renderedReadingArchive))return;
+        if(!activeKey.equals(renderedReadingArchive)||pendingRestoreId>0)return;
         int y=scroll.getScrollY();
         int probe=y+px(115);
         // Child order is stable; HashMap iteration order is not. Record the first
@@ -2936,33 +2939,8 @@ public class MainActivity extends Activity {
             jump(exactMessageId,returnDestination);
             return;
         }
-        if(pendingRestoreId>0){
-            final String openedKey=activeKey;
-            final MessageDb restoreDb=db;
-            final long messageId=pendingRestoreId;final int restoreToken=loadToken;
-            worker.execute(()->{
-                if(!openedKey.equals(activeKey)||restoreDb!=db)return;
-                int restoredPos;
-                // A changed or reimported archive may no longer contain the
-                // saved ID. positionFor returns an insertion position, so only
-                // use it after confirming that the actual message still exists.
-                try{restoredPos=restoreDb.hasMessage(messageId)?restoreDb.positionFor(messageId):-1;}
-                catch(RuntimeException closedOrInvalid){
-                    runOnUiThread(()->{
-                        if(!sameScreenRequest(restoreDb,openedKey,restoreToken)||!"chat".equals(screen))return;
-                        pendingRestoreId=-1;showPage();
-                    });
-                    return;
-                }
-                final int pos=restoredPos;
-                runOnUiThread(()->{
-                    if(!sameScreenRequest(restoreDb,openedKey,restoreToken)||!"chat".equals(screen))return;
-                    if(pos<0){pendingRestoreId=-1;showPage();return;}
-                    chatOffset=Math.max(0,pos-3);showPage();
-                });
-            });
-        }
-        else showPage();
+        // Resolve the saved ID in the page request itself, including after recreation.
+        showPage();
     }
     private void chatPicker(){
         ArrayList<JSONObject> choices=new ArrayList<>();
@@ -4291,6 +4269,7 @@ public class MainActivity extends Activity {
         final String tab=screen,kind=mediaKind,search=q,who=byAuthor;
         final int chatLimit=Math.max(PAGE,autoLoaded),searchLimit=Math.max(PAGE,searchLoaded);
         final int requested=getOffset();final boolean deepMode=deep,hasMedia=onlyMedia;
+        final long readingAnchor="chat".equals(tab)?pendingRestoreId:-1;
         if("media".equals(tab)){
             // Never expose the previous category/chat beneath the new filter.
             // Keep the requested source offset, but invalidate all old pages.
@@ -4342,7 +4321,18 @@ public class MainActivity extends Activity {
                 // Restore the actual source attachment position (including after
                 // rotation), not always attachment zero. Filter changes reset
                 // mediaOffset via their click handlers.
-                int pos=count==0?0:Math.max(0,Math.min(requested,count-1));
+                int requestedPosition=requested;
+                boolean anchorExists=readingAnchor>0&&source.hasMessage(readingAnchor);
+                if(anchorExists){
+                    int anchorPosition=source.positionFor(readingAnchor);
+                    // Include some preceding context; a recreated Activity may
+                    // not yet have obtained the old request's numeric offset.
+                    if(anchorPosition<requested||anchorPosition>=((long)requested+chatLimit))
+                        requestedPosition=Math.max(0,anchorPosition-3);
+                    else if(requested==anchorPosition)requestedPosition=Math.max(0,anchorPosition-3);
+                }
+                if(token!=loadToken)return;
+                int pos=count==0?0:Math.max(0,Math.min(requestedPosition,count-1));
                 List<MessageDb.Attachment> attachments=gallery?
                     source.mediaPage(kind,pos,MediaGalleryState.PAGE_SIZE):null;
                 List<MessageDb.Item> messages=gallery?null:source.page(pos,tab.equals("chat")?chatLimit:tab.equals("search")?searchLimit:PAGE,find?search:"",find&&deepMode,find&&deepMode?who:"",find&&deepMode&&hasMedia,favs);
@@ -4352,6 +4342,7 @@ public class MainActivity extends Activity {
                 Map<Long,MessageDb.ReplyInfo> replies=messages==null?new HashMap<>():source.replyPreviews(messages);
                 runOnUiThread(()->{
                     if(!sameScreenRequest(source,archive,token))return;
+                    if(readingAnchor>0&&!anchorExists&&pendingRestoreId==readingAnchor)pendingRestoreId=-1;
                     total=count;setOffset(pos);list.removeAllViews();
                     if("chat".equals(tab))autoLoaded=messages.size();
                     if("search".equals(tab))searchLoaded=messages.size();
@@ -5556,10 +5547,28 @@ public class MainActivity extends Activity {
         if(append)return; // Never jump to the top when more history is appended.
         if(results&&pendingSearchScroll>=0)return; // The return path restores after layout.
         if("chat".equals(screen)&&pendingRestoreId>0){
-            final View restored=renderedMessageViews.get(pendingRestoreId);
+            final long restoreId=pendingRestoreId;
+            final View restored=renderedMessageViews.get(restoreId);
             final int top=pendingRestoreTop;
+            if(restored!=null){
+                final int restoreToken=loadToken;
+                final String restoreArchive=activeKey;
+                list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
+                    @Override public boolean onPreDraw(){
+                        if(list.getViewTreeObserver().isAlive())list.getViewTreeObserver().removeOnPreDrawListener(this);
+                        if(restoreToken==loadToken&&"chat".equals(screen)&&!home&&restoreArchive.equals(activeKey)
+                            &&pendingRestoreId==restoreId&&restored.getParent()==list){
+                            scroll.scrollTo(0,Math.max(0,restored.getTop()-top));
+                            // Until measured restoration completes, neither a scroll
+                            // callback nor rotation may replace this pending ID.
+                            pendingRestoreId=-1;
+                        }
+                        return true;
+                    }
+                });
+                return;
+            }
             pendingRestoreId=-1;
-            if(restored!=null){final int restoreToken=loadToken;scroll.post(()->{if(restoreToken==loadToken&&"chat".equals(screen)&&!home&&restored.getParent()==list)scroll.scrollTo(0,Math.max(0,restored.getTop()-top));});return;}
         }
         final View target=focus;
         final View targetBubble=glowBubble;
