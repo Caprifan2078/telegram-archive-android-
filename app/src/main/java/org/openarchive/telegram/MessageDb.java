@@ -428,30 +428,52 @@ class MessageDb extends SQLiteOpenHelper {
         return cancelled.get()?null:answer.finish();
     }
 
-    ChatAnalytics.Snapshot analytics(){
+    ChatAnalytics.Snapshot analytics(){return analytics(null);}
+    /** A cancelled report must never be rendered as a partial successful snapshot. */
+    ChatAnalytics.Snapshot analytics(android.os.CancellationSignal signal){
+        checkAnalyticsCancellation(signal);
         SQLiteDatabase database=getReadableDatabase();
         ChatAnalytics.Accumulator stats=new ChatAnalytics.Accumulator();
-        try(Cursor rows=database.rawQuery("SELECT author,date_text,body FROM messages ORDER BY id",null)){
-            while(rows.moveToNext())stats.message(rows.getString(0),rows.getString(1),rows.getString(2));
+        try(Cursor rows=database.rawQuery("SELECT author,date_text,body FROM messages ORDER BY id",null,signal)){
+            while(rows.moveToNext()){
+                checkAnalyticsCancellation(signal);
+                stats.message(rows.getString(0),rows.getString(1),rows.getString(2));
+            }
         }
+        checkAnalyticsCancellation(signal);
         try(Cursor media=database.rawQuery("SELECT m.author,a.kind,COUNT(*) FROM attachments a " +
-                "INNER JOIN messages m ON m.id=a.message_id GROUP BY m.author,a.kind",null)){
-            while(media.moveToNext())stats.media(media.getString(0),media.getString(1),media.getLong(2));
+                "INNER JOIN messages m ON m.id=a.message_id GROUP BY m.author,a.kind",null,signal)){
+            while(media.moveToNext()){
+                checkAnalyticsCancellation(signal);
+                stats.media(media.getString(0),media.getString(1),media.getLong(2));
+            }
         }
-        stats.replyNetwork(replyNetwork(database));
-        return stats.snapshot();
+        checkAnalyticsCancellation(signal);
+        stats.replyNetwork(replyNetwork(database,signal));
+        checkAnalyticsCancellation(signal);
+        ChatAnalytics.Snapshot report=stats.snapshot();
+        checkAnalyticsCancellation(signal);
+        return report;
     }
 
-    private static ReplyNetwork replyNetwork(SQLiteDatabase database){
+    private static void checkAnalyticsCancellation(android.os.CancellationSignal signal){
+        if(signal!=null)signal.throwIfCanceled();
+    }
+
+    private static ReplyNetwork replyNetwork(SQLiteDatabase database,android.os.CancellationSignal signal){
         long total=0,resolved=0;
-        try(Cursor c=database.rawQuery("SELECT COUNT(*),COUNT(t.id) FROM message_replies r JOIN messages m ON m.id=r.message_id LEFT JOIN messages t ON t.id=r.target_message_id",null)){
+        try(Cursor c=database.rawQuery("SELECT COUNT(*),COUNT(t.id) FROM message_replies r JOIN messages m ON m.id=r.message_id LEFT JOIN messages t ON t.id=r.target_message_id",null,signal)){
             if(c.moveToFirst()){total=c.getLong(0);resolved=c.getLong(1);}
         }
+        checkAnalyticsCancellation(signal);
         ArrayList<ReplyNetwork.Pair> top=new ArrayList<>();
         if(resolved>0)try(Cursor c=database.rawQuery(
             "SELECT m.author,t.author,COUNT(*) AS n FROM message_replies r JOIN messages m ON m.id=r.message_id JOIN messages t ON t.id=r.target_message_id "+
-            "GROUP BY m.author,t.author ORDER BY n DESC,m.author,t.author LIMIT 8",null)){
-            while(c.moveToNext())top.add(new ReplyNetwork.Pair(c.getString(0),c.getString(1),c.getLong(2)));
+            "GROUP BY m.author,t.author ORDER BY n DESC,m.author,t.author LIMIT 8",null,signal)){
+            while(c.moveToNext()){
+                checkAnalyticsCancellation(signal);
+                top.add(new ReplyNetwork.Pair(c.getString(0),c.getString(1),c.getLong(2)));
+            }
         }
         return new ReplyNetwork(total,resolved,top);
     }
