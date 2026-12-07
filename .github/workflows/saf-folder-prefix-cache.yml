@@ -1,28 +1,278 @@
-name: Viewer bounded SAF folder prefix cache
+name: QA329 integrated Viewer storage, gallery and ARM64 preview
 on:
   push:
     branches: [qa/saf-folder-prefix-cache-20261208]
-    paths:
-      - '.github/workflows/saf-folder-prefix-cache.yml'
-      - '.github/scripts/**'
-      - 'app/src/main/**'
-      - 'app/src/localSpeech/**'
-      - 'app/src/androidTest/java/**'
-      - 'app/src/androidTest/assets/qa-human-*/**'
-      - 'app/src/test/**'
-      - 'app/build.gradle'
-      - 'build.gradle'
-      - 'gradle/**'
 permissions:
   contents: read
 concurrency:
-  group: viewer-saf-folder-cache-${{ github.ref }}
+  group: qa329-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  host:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Regression-test CI entrypoint and bounded Maven retry policy
+        run: |
+          bash -n .github/scripts/qa326-integrated-shard.sh .github/scripts/gradle-ci-retry.sh .github/scripts/viewer-cold-start.sh
+          python3 qa/host_tests/ViewerCiHostCheck.py
+      - name: Stress bounded SAF folder prefix cache
+        run: |
+          javac --release 17 -encoding UTF-8 -d /tmp/folder-cache app/src/main/java/org/openarchive/telegram/FolderIdCache.java qa/host_tests/FolderIdCacheHostCheck.java
+          java -cp /tmp/folder-cache org.openarchive.telegram.FolderIdCacheHostCheck
+      - name: Stress real media geometry implementation
+        run: |
+          javac -encoding UTF-8 -d /tmp/visual-check app/src/main/java/org/openarchive/telegram/ChatControlSizing.java qa/host_tests/VisualMediaSizingHostCheck.java qa/host_tests/ChatControlSizingHostCheck.java
+          java -cp /tmp/visual-check org.openarchive.telegram.VisualMediaSizingHostCheck
+          java -cp /tmp/visual-check org.openarchive.telegram.ChatControlSizingHostCheck
+      - name: Stress real model recovery filesystem implementation
+        run: bash .github/scripts/qa273-bundle-recovery-host.sh
+      - name: Stress production PDF and transcript controls
+        run: |
+          javac -encoding UTF-8 -d /tmp/qa329-host app/src/main/java/org/openarchive/telegram/PdfPreviewCache.java app/src/main/java/org/openarchive/telegram/PdfExportControl.java app/src/main/java/org/openarchive/telegram/TranscriptEditExitGate.java qa/host_tests/PdfExportHostCheck.java qa/host_tests/TranscriptEditExitHostCheck.java
+          java -cp /tmp/qa329-host org.openarchive.telegram.PdfExportHostCheck
+          java -cp /tmp/qa329-host org.openarchive.telegram.TranscriptEditExitHostCheck
   settings:
+    needs: host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Independent encrypted fixtures
+        run: |
+          bash .github/scripts/generate-zip-codec-probe.sh
+          bash .github/scripts/generate-external-7zip.sh
+      - name: Restore prior same-branch dependency snapshot
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa329-base-dependencies-${{ hashFiles('settings.gradle','build.gradle','app/build.gradle','gradle/**') }}
+          restore-keys: qa329-base-dependencies-
+      - name: Prepare Android dependencies and JVM tests before parallel runners
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
+      - name: Save successfully prepared base dependencies before native warm-up
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa329-base-dependencies-${{ hashFiles('settings.gradle','build.gradle','app/build.gradle','gradle/**') }}
+      - name: Verify pinned native speech dependency for serialized warm-up
+        run: bash .github/scripts/fetch-speech-runtime.sh
+      - name: Warm local-model native dependency graph before parallel runners
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaLocalModel=true -PqaLocalSpeech=true -PqaProtectedArchiveInstrumentation=true
+      - name: Save shared dependency cache for this exact revision
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa329-android-dependencies-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa329-jvm-results
+          path: app/build/test-results/
+          retention-days: 14
+  focused:
+    needs: settings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Independent encrypted fixtures
+        run: |
+          bash .github/scripts/generate-zip-codec-probe.sh
+          bash .github/scripts/generate-external-7zip.sh
+      - name: Restore prepared dependency cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa329-android-dependencies-${{ github.sha }}
+      - name: Build app and instrumentation
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Focused real reading, rotation and analytics tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 4096M
+          disk-size: 8192M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: bash .github/scripts/integrated-viewer-audit.sh qa329_focused
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa329-focused-evidence
+          path: |
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            app/build/ui-audit/
+          retention-days: 14
+
+  audit:
+    needs: focused
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Independent encrypted fixtures
+        run: |
+          bash .github/scripts/generate-zip-codec-probe.sh
+          bash .github/scripts/generate-external-7zip.sh
+      - name: Restore prepared dependency cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa329-android-dependencies-${{ github.sha }}
+      - name: Build app and instrumentation
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Integrated Android audit
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          AUDIT_SHARD: ${{ matrix.shard }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 4096M
+          disk-size: 8192M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: bash .github/scripts/qa326-integrated-shard.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa329-audit-shard-${{ matrix.shard }}
+          path: |
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            app/build/ui-audit/
+          retention-days: 14
+
+  pdf_performance:
+    needs: focused
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Restore prepared dependency cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa329-android-dependencies-${{ github.sha }}
+      - name: Build app and instrumentation
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Measured PDF performance, cancellation and renderer audit
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 5120M
+          disk-size: 8192M
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: bash .github/scripts/qa319-pdf-audit.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa329-pdf-performance
+          path: |
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            app/build/qa319-pdf-performance/
+          retention-days: 14
+
+  native_speech:
+    needs: focused
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [gigaam, gigaam_v4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,23 +287,40 @@ jobs:
           cache-read-only: false
       - name: Android SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
-      - name: Restore prepared dependencies
+      - name: Restore prepared dependency cache
         uses: actions/cache/restore@v4
         with:
           path: ~/.gradle/caches/modules-2
-          key: qa324-android-dependencies-e37aad65722d8f6c1124c798eec63ba7bb9ba77a
-      - name: Host stress exact folder prefix cache
+          key: qa329-android-dependencies-${{ github.sha }}
+      - name: Verify pinned native speech dependency
+        run: bash .github/scripts/fetch-speech-runtime.sh
+      - name: Prepare identical pinned Russian corpus
         run: |
-          javac --release 17 -encoding UTF-8 -d /tmp/folder-cache app/src/main/java/org/openarchive/telegram/FolderIdCache.java qa/host_tests/FolderIdCacheHostCheck.java
-          java -cp /tmp/folder-cache org.openarchive.telegram.FolderIdCacheHostCheck
-      - name: Compile app and instrumentation
-        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/qa251-env"
+          "$RUNNER_TEMP/qa251-env/bin/pip" install --disable-pip-version-check pyarrow==19.0.1
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+          "$RUNNER_TEMP/qa251-env/bin/python" .github/scripts/prepare-human-speech.py
+          test -s app/src/androidTest/assets/qa-human-speech/manifest.json
+      - name: Compile native runtime, instrumentation and JVM regressions
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaLocalModel=true -PqaLocalSpeech=true -PqaProtectedArchiveInstrumentation=true
+      - name: Verify x86_64 native runtime inventory
+        run: |
+          set -euo pipefail
+          count="$(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk' | wc -l)"
+          [[ "$count" -eq 1 ]]
+          apk="$(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk' -print -quit)"
+          bash .github/scripts/verify-full-native.sh "$apk" app/libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar x86_64
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run real ZIP 7z RAR and cancellation regressions
+      - name: Run isolated model benchmark
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -64,14 +331,73 @@ jobs:
           disk-size: 12288M
           disable-animations: true
           emulator-boot-timeout: 420
-          script: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true "-Pandroid.testInstrumentationRunnerArguments.class=org.openarchive.telegram.DocumentFolderCacheRegressionTest,org.openarchive.telegram.ArchiveReadOnlySafPipeRegressionTest,org.openarchive.telegram.SevenZTelegramImportRegressionTest,org.openarchive.telegram.RarCompatibilityRegressionTest,org.openarchive.telegram.EncryptedTelegramImportRegressionTest,org.openarchive.telegram.ImportCancellationRegressionTest,org.openarchive.telegram.ArchiveImportPathRegressionTest"
+          script: bash .github/scripts/qa319-native-recovery.sh ${{ matrix.model }}
       - name: Preserve metrics and machine-readable test results only
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: saf-folder-prefix-cache-evidence
+          name: qa329-native-${{ matrix.model }}
           path: |
+            app/build/qa272-recovery-audit/metrics.txt
             app/build/test-results/
             app/build/outputs/androidTest-results/
             app/build/reports/androidTests/
+            app/build/qa263-ui-evidence/
           retention-days: 14
+
+  preview:
+    needs: [focused, audit, pdf_performance, native_speech]
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: false
+      - name: SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Restore prepared dependency cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: qa329-android-dependencies-${{ github.sha }}
+      - name: Verify native speech dependency
+        run: bash .github/scripts/fetch-speech-runtime.sh
+      - name: Build isolated manual test candidate
+        run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa -PqaArm64Only=true -PqaLocalModel=true -PqaLocalSpeech=true -Pqa329PhonePreview=true
+      - name: Verify package signature, ABI and pinned runtime
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find app/build/outputs/apk/protectedArchiveQa -type f -name '*.apk')
+          [[ "${#apks[@]}" == 1 ]]
+          apk="${apks[0]}"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" > /tmp/qa329-badging.txt
+          grep -F "package: name='org.openarchive.telegram.qa.manualqa32920261208'" /tmp/qa329-badging.txt
+          grep -F "versionName='0.52-qa329-preview'" /tmp/qa329-badging.txt
+          grep -F "application: label='Telegram Archive 0.52 QA'" /tmp/qa329-badging.txt
+          grep -Fx "native-code: 'arm64-v8a'" /tmp/qa329-badging.txt
+          bash .github/scripts/verify-full-native.sh "$apk" app/libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar arm64-v8a
+          mkdir -p preview
+          cp "$apk" preview/Telegram-Archive-Viewer-QA329-ARM64-preview.apk
+          cp /tmp/qa329-badging.txt preview/package-info.txt
+          git rev-parse HEAD > preview/source-commit.txt
+          printf '%s\n' 'Manual test only; independent package, not an update to existing installations.' 'The four-shard non-native integrated audit (including reading, analytics cancellation, bounded SAF directory cache, stalled import guard, home, viewport-aware gallery and search regressions), focused reading and rotation checks, five cold-process launches, dedicated 19-test measured PDF audit, JVM and host stress passed on this exact QA329 source. Native GigaAM v3/v4 restoration, Russian pilot, real inline recognition, settings, correction failure, cancellation, service and repair checks passed. Physical ARM64 hardware is not certified.' 'Use a copied export for manual testing. Models require a separate download.' > preview/README.txt
+          (cd preview && sha256sum *.apk | tee SHA256SUMS.txt)
+          cat preview/source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-Archive-Viewer-QA329-ARM64-manual-preview
+          path: preview/
+          if-no-files-found: error
+          retention-days: 14
+
