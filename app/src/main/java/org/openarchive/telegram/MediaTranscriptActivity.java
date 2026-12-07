@@ -17,6 +17,13 @@ public final class MediaTranscriptActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancel=new AtomicBoolean();
     static final AtomicBoolean ENGINE_BUSY=new AtomicBoolean();
+    private static final String ACTION_OPEN_SETTINGS="org.openarchive.telegram.OPEN_SPEECH_SETTINGS";
+    static Intent directSettings(Intent intent){
+        return intent.setAction(ACTION_OPEN_SETTINGS).putExtra("open_speech_settings",true);
+    }
+    private static boolean directSettingsRequested(Intent intent){
+        return ACTION_OPEN_SETTINGS.equals(intent.getAction())||intent.getBooleanExtra("open_speech_settings",false);
+    }
     private ViewerPalette palette;
     private Button modelButton,languageButton,download,recognize,stop,save,analyst,copy,edit;
     private TextView status,result,resultHeading;
@@ -45,7 +52,11 @@ public final class MediaTranscriptActivity extends Activity {
         ViewerUi.applyActivityTheme(this);super.onCreate(state);palette=ViewerUi.palette(this);ViewerUi.systemBars(this,palette);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         Intent args=getIntent();source=args.getData();archive=args.getStringExtra("archive");
-        settingsOpen=state!=null?state.getBoolean("speech_settings_open",args.getBooleanExtra("open_speech_settings",false)):args.getBooleanExtra("open_speech_settings",false);
+        // Direct entry expands a fresh workspace. A recreated activity restores
+        // the user's most recent expanded/collapsed state.
+        boolean direct=directSettingsRequested(args);
+        settingsOpen=state!=null?state.getBoolean("speech_settings_open",direct):direct;
+        android.util.Log.d("SpeechSettingsEntry","direct="+direct+" restored="+(state!=null)+" expanded="+settingsOpen);
         kind=args.getStringExtra("kind");path=args.getStringExtra("path");transcriptKey=args.getStringExtra("transcript_key");
         message=args.getLongExtra("message",-1);attachment=args.getLongExtra("attachment",-1);
         try{
