@@ -24,6 +24,22 @@ public final class SpeechSettingsProcessUiTest {
         return item;
     }
 
+    private void requireExpandedPanel(String summary){
+        String text=require(By.textStartsWith(summary)).getText();
+        assertTrue("Direct settings must be expanded: "+text,text.endsWith("▾"));
+    }
+    private UiObject2 requireLanguage(String label)throws Exception{
+        UiObject2 item=device.wait(Until.findObject(By.text(label)),1500);
+        if(item==null){
+            // A small viewport can clip a visible control below the fold.
+            // Do not open a collapsed panel here; requireExpandedPanel checks that separately.
+            UiScrollable scroll=new UiScrollable(new UiSelector().className("android.widget.ScrollView").scrollable(true));
+            scroll.setMaxSearchSwipes(5);
+            scroll.scrollIntoView(new UiSelector().text(label));
+        }
+        return require(By.text(label));
+    }
+
     @Test public void actualSpeechPickerPersistsBothDirectionsAcrossProcesses() throws Exception {
         assertEquals("Instrumentation must be in main process",target.getPackageName(),Application.getProcessName());
         String key="qa263_"+UUID.randomUUID().toString().replace("-","");
@@ -55,18 +71,19 @@ public final class SpeechSettingsProcessUiTest {
                 String pid=device.executeShellCommand("pidof "+target.getPackageName()+":speech").trim();
                 assertTrue("Separate speech process must exist",pid.matches("[0-9]+"));
                 assertNotEquals("Speech process must differ from test process",Integer.toString(android.os.Process.myPid()),pid);
-                require(By.textStartsWith("Настройки · base · EN"));
+                requireExpandedPanel("Настройки · base · EN");
                 require(By.textStartsWith("Whisper Base ·")); // Must be visible immediately.
                 require(By.textStartsWith("Whisper Base ·")).click();
                 require(By.text("Модель распознавания"));
                 require(By.text("GigaAM v4 · русский · эксперимент · ~247 МБ")).click();
-                require(By.textStartsWith("Настройки · gigaam_v4 · RU"));
+                requireExpandedPanel("Настройки · gigaam_v4 · RU");
                 assertFalse("Russian-only experimental model disables language choice",
-                    require(By.text("Язык: русский (GigaAM)")).isEnabled());
+                    requireLanguage("Язык: русский (GigaAM)").isEnabled());
                 assertEquals("gigaam_v4",reader.read().model);
                 assertEquals("en",reader.read().language);
                 device.pressBack();
-                assertTrue(device.wait(Until.gone(By.text("Расшифровка медиа")),10000));
+                assertTrue("First editor must actually return to main activity",device.wait(Until.gone(By.textStartsWith("Настройки ·")),10000));
+                foreground.onActivity(activity->assertFalse(activity.isFinishing()));
                 reader.setModel("base");
                 reader.setLanguage("auto");
                 foreground.onActivity(activity->{
@@ -74,21 +91,21 @@ public final class SpeechSettingsProcessUiTest {
                     activity.startActivity(new Intent(launch).setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
                 });
                 require(By.text("Расшифровка медиа"));
-                require(By.textStartsWith("Настройки · base · авто"));
-                require(By.text("Язык: автоматически")).click();
+                requireExpandedPanel("Настройки · base · авто");
+                requireLanguage("Язык: автоматически").click();
                 require(By.text("Язык речи"));
                 require(By.text("Русский")).click();
-                require(By.textStartsWith("Настройки · base · RU"));
+                requireExpandedPanel("Настройки · base · RU");
                 assertEquals("base",reader.read().model);
                 assertEquals("ru",reader.read().language);
                 require(By.textStartsWith("Whisper Base ·")).click();
                 require(By.text("Автоматически (по языку и памяти)")).click();
-                require(By.textStartsWith("Настройки · авто → "));
+                requireExpandedPanel("Настройки · авто → ");
                 assertNull("Automatic mode must clear explicit selection",reader.read().model);
-                assertTrue("Automatic mode must allow changing language",require(By.text("Язык: русский")).isEnabled());
-                require(By.text("Язык: русский")).click();
+                assertTrue("Automatic mode must allow changing language",requireLanguage("Язык: русский").isEnabled());
+                requireLanguage("Язык: русский").click();
                 require(By.text("Английский")).click();
-                require(By.text("Язык: английский"));
+                requireLanguage("Язык: английский");
                 assertNull(reader.read().model);
                 assertEquals("en",reader.read().language);
                 String automatic=require(By.textStartsWith("Настройки · авто → ")).getText();
