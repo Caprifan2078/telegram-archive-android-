@@ -31,7 +31,9 @@ final class ConversationPdfExporter {
         final long layoutNanos,previewNanos,writeNanos;
         Result(int p,int v,int m,long layout,long preview,long write){pages=p;previews=v;missing=m;layoutNanos=layout;previewNanos=preview;writeNanos=write;}
     }
-    private ConversationPdfExporter(String title){}
+    interface PreviewReader {MediaVisionInput.BitmapSample read(Context context,Uri uri,boolean video,java.util.concurrent.atomic.AtomicBoolean cancel)throws Exception;}
+    private final PreviewReader previewReader;
+    private ConversationPdfExporter(PreviewReader previewReader){this.previewReader=previewReader;}
     private void finishPage(){
         if(page==null)return;
         Canvas c=page.getCanvas();
@@ -123,7 +125,7 @@ final class ConversationPdfExporter {
             try{
                 Uri uri=folder.resolve(path);
                 if(uri!=null){
-                    MediaVisionInput.BitmapSample sample=MediaVisionInput.readBitmap(context,uri,video,new java.util.concurrent.atomic.AtomicBoolean());
+                    MediaVisionInput.BitmapSample sample=previewReader.read(context,uri,video,new java.util.concurrent.atomic.AtomicBoolean());
                     Bitmap raw=sample.bitmap;
                     if(raw!=null){
                         if("round".equals(kind)&&sample.frames>1){
@@ -173,7 +175,11 @@ final class ConversationPdfExporter {
     }
     interface Progress {void update(int processed,int total,String phase);}
     static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress)throws IOException{
-        ConversationPdfExporter e=new ConversationPdfExporter(title);
+        return write(db,title,output,context,folder,include,progress,MediaVisionInput::readBitmap);
+    }
+    // The test seam allows paired measurement against the legacy preview pipeline.
+    static Result write(MessageDb db,String title,OutputStream output,Context context,DocumentFolder folder,boolean include,Progress progress,PreviewReader reader)throws IOException{
+        ConversationPdfExporter e=new ConversationPdfExporter(reader);
         long started=System.nanoTime();
         try{
             e.nextPage();
