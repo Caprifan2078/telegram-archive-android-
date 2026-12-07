@@ -21,19 +21,25 @@ final class AnalystModelDownload {
              h.equals("transfer.xethub.hf.co")||h.equals("transfer.xethub-eu.hf.co")||
              h.equals("cas-server.xethub.hf.co")||h.equals("cas-server.xethub-eu.hf.co"));
     }
+    private static boolean stopped(AtomicBoolean cancel){
+        return cancel.get()||Thread.currentThread().isInterrupted();
+    }
+    private static void checkCancelled(AtomicBoolean cancel)throws InterruptedIOException{
+        if(stopped(cancel))throw new InterruptedIOException("Cancelled");
+    }
     /** Revalidate installed catalog models on the worker thread before native inference. */
     static boolean matches(File file,long expectedSize,String expectedSha,AtomicBoolean cancel)throws IOException{
-        if(cancel.get()||!file.isFile()||expectedSize<=0||file.length()!=expectedSize)return false;
+        if(stopped(cancel)||!file.isFile()||expectedSize<=0||file.length()!=expectedSize)return false;
         final MessageDigest digest;
         try{digest=MessageDigest.getInstance("SHA-256");}catch(java.security.NoSuchAlgorithmException impossible){throw new IOException(impossible);}
         byte[] buffer=new byte[262144];long total=0;
         try(InputStream in=new BufferedInputStream(new FileInputStream(file))){
             int n;
-            while(!cancel.get()&&(n=in.read(buffer))!=-1){
+            while(!stopped(cancel)&&(n=in.read(buffer))!=-1){
                 total+=n;if(total>expectedSize)return false;digest.update(buffer,0,n);
             }
         }
-        if(cancel.get()||total!=expectedSize||file.length()!=expectedSize)return false;
+        if(stopped(cancel)||total!=expectedSize||file.length()!=expectedSize)return false;
         StringBuilder hex=new StringBuilder(64);
         for(byte b:digest.digest())hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
         return expectedSha.equals(hex.toString());
@@ -43,13 +49,13 @@ final class AnalystModelDownload {
     static long retryDelay(int failure){return 1000L<<Math.max(0,Math.min(2,failure));}
     private static void pauseRetry(long millis,AtomicBoolean cancel)throws IOException{
         long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(millis);
-        while(!cancel.get()){
+        while(!stopped(cancel)){
             long left=deadline-System.nanoTime();
             if(left<=0)return;
             try{java.util.concurrent.TimeUnit.NANOSECONDS.sleep(Math.min(left,100_000_000L));}
-            catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("Cancelled",e);}
+            catch(InterruptedException e){Thread.currentThread().interrupt();InterruptedIOException failure=new InterruptedIOException("Cancelled");failure.initCause(e);throw failure;}
         }
-        throw new IOException("Cancelled");
+        throw new InterruptedIOException("Cancelled");
     }
     private static final class ProtocolFailure extends IOException {
         ProtocolFailure(String message){super(message);}
@@ -78,13 +84,14 @@ final class AnalystModelDownload {
         File tmp=File.createTempFile("analyst-download-",".tmp",dir);
         try{
             for(int attempt=0;tmp.length()<size;attempt++){
-                if(cancel.get())throw new IOException("Cancelled");
+                checkCancelled(cancel);
                 try{
                     transfer(url,size,tmp,cancel,progress,opener);
                 }catch(ProtocolFailure invalid){
                     throw invalid;
                 }catch(IOException transientFailure){
-                    if(cancel.get()||attempt>=3)throw transientFailure;
+                    checkCancelled(cancel);
+                    if(attempt>=3)throw transientFailure;
                     // Do not retry a permanently incomplete download indefinitely.
                     // A new request starts at the exact number of bytes written.
                     if(tmp.length()>size)throw new IOException("Size overflow",transientFailure);
@@ -92,9 +99,12 @@ final class AnalystModelDownload {
                     pause.waitFor(retryDelay(attempt),cancel);
                 }
             }
-            if(cancel.get()||!matches(tmp,size,sha,cancel))throw new IOException("Integrity check failed");
+            checkCancelled(cancel);
+            boolean verified=matches(tmp,size,sha,cancel);
+            checkCancelled(cancel);
+            if(!verified)throw new IOException("Integrity check failed");
             try(RandomAccessFile saved=new RandomAccessFile(tmp,"rw")){saved.getFD().sync();}
-            if(cancel.get())throw new IOException("Cancelled");
+            checkCancelled(cancel);
             java.nio.file.Files.move(tmp.toPath(),model.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             progress.accept(size);
         }finally{if(tmp.exists())tmp.delete();}
@@ -108,7 +118,7 @@ final class AnalystModelDownload {
         try{
             URI url=URI.create(address);int code;
             for(int redirects=0;;redirects++){
-                if(cancel.get())throw new IOException("Cancelled");
+                checkCancelled(cancel);
                 if(redirects>10)throw new ProtocolFailure("Too many redirects");
                 if(!allowed(url))throw new ProtocolFailure("Blocked redirect host");
                 conn=opener.open(url);
@@ -142,7 +152,7 @@ final class AnalystModelDownload {
                 // Stop at the verified expected length. A server that stalls
                 // after the last byte cannot force another read to wait for EOF.
                 while(total<size){
-                    if(cancel.get())throw new IOException("Cancelled");
+                    checkCancelled(cancel);
                     int n=in.read(buffer,0,(int)Math.min(buffer.length,size-total));
                     if(n<0)throw new EOFException("Incomplete");
                     if(n==0)throw new IOException("No download progress");

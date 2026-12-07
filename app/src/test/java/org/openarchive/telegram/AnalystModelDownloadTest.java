@@ -176,4 +176,21 @@ public class AnalystModelDownloadTest {
         assertArrayEquals(old,Files.readAllBytes(model.toPath()));assertEquals(1,folder.getRoot().list().length);
     }
 
+    @Test public void interruptedSpeechWorkerDoesNotPublishOrRetry()throws Exception{
+        File model=new File(folder.getRoot(),"encoder.onnx");byte[] old={1,2,3};Files.write(model.toPath(),old);
+        AnalystModelCatalog.Model fixture=spec(DATA);
+        AtomicBoolean flag=new AtomicBoolean();int[] attempts={0};
+        try{
+            AnalystModelDownload.fetchPinned(fixture.url,fixture.size,fixture.sha,model,flag,n->{
+                Thread.currentThread().interrupt();
+            },uri->{attempts[0]++;return new Reply(uri,200,DATA,DATA.length,null);},
+                (ms,cancel)->fail("interruption retried"));
+            fail("interrupted worker published model");
+        }catch(InterruptedIOException expected){
+            assertTrue(Thread.currentThread().isInterrupted());assertFalse(flag.get());
+        }finally{Thread.interrupted();}
+        assertEquals(1,attempts[0]);assertArrayEquals(old,Files.readAllBytes(model.toPath()));
+        assertEquals(1,folder.getRoot().list().length);
+    }
+
 }
