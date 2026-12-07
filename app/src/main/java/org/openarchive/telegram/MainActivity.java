@@ -7807,8 +7807,8 @@ public class MainActivity extends Activity {
             if(speechActivityPending||!archive.equals(activeKey)||requestToken!=loadToken||isFinishing()||isDestroyed()||(sourceView!=null&&!sourceView.isAttachedToWindow()))return;
             Intent intent=new Intent(this,MediaTranscriptActivity.class).setData(uri)
                 .putExtra("archive",archive).putExtra("message",a.messageId).putExtra("attachment",a.id)
-                .putExtra("kind",a.kind).putExtra("path",a.path).putExtra("transcript_key",key)
-                .putExtra("open_speech_settings",settings);
+                .putExtra("kind",a.kind).putExtra("path",a.path).putExtra("transcript_key",key);
+            if(settings)MediaTranscriptActivity.directSettings(intent);
             if(uri!=null)intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             speechActivityPending=true;
             speechReturnView=sourceView==null?null:new java.lang.ref.WeakReference<>(sourceView);
