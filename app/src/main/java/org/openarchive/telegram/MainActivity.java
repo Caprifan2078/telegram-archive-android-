@@ -124,7 +124,9 @@ public class MainActivity extends Activity {
     private String pendingMediaSavePath;
     private MediaSavePolicy.Spec pendingMediaSaveSpec;
     private String pendingMessageText;
-    private static final int SAVE_CONVERSATION_PDF_REQUEST=118;
+    private static final int SAVE_CONVERSATION_PDF_REQUEST=118,SPEECH_TRANSCRIPT_REQUEST=120;
+    private java.lang.ref.WeakReference<InlineTranscriptView> speechReturnView;
+    private boolean speechActivityPending;
     private String pendingPdfKey,pendingPdfName;
     private boolean pendingPdfMedia=true;
     private final LinkedHashMap<Long,MessageDb.Attachment> mediaSelection=new LinkedHashMap<>();
@@ -3668,7 +3670,13 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(request==119){
+        if(request==119||request==SPEECH_TRANSCRIPT_REQUEST){
+            if(request==SPEECH_TRANSCRIPT_REQUEST){
+                speechActivityPending=false;
+                InlineTranscriptView returned=speechReturnView==null?null:speechReturnView.get();
+                speechReturnView=null;
+                if(returned!=null)returned.refreshSavedTranscript();
+            }
             if(result==RESULT_OK&&data!=null&&!home){
                 String source=data.getStringExtra("archive");long id=data.getLongExtra("message",-1);
                 if(id>0&&"analytics".equals(screen)&&activeKey.equals(source))jump(id,"analytics");
@@ -7766,20 +7774,25 @@ public class MainActivity extends Activity {
             (success,missing)->{
                 if(!archive.equals(activeKey)||isFinishing()||isDestroyed()){missing.run();return;}
                 resolveMedia(a.path,success,missing);
-            },()->{if(archive.equals(activeKey))openSpeechTranscript(a);},FG,SUB,ACCENT,speechRuntimeBundled());
+            },sourceView->{if(archive.equals(activeKey))openSpeechTranscript(a,sourceView);},FG,SUB,ACCENT,speechRuntimeBundled());
         return view;
     }
-    private void openSpeechTranscript(MessageDb.Attachment a){
+    private void openSpeechTranscript(MessageDb.Attachment a){openSpeechTranscript(a,null);}
+    private void openSpeechTranscript(MessageDb.Attachment a,InlineTranscriptView sourceView){
+        if(speechActivityPending)return;
         final String archive=activeKey;
         final String key=TranscriptStore.key(archive,treeForArchive(archive),a);
         final int requestToken=loadToken;
         java.util.function.Consumer<Uri> launch=uri->{
-            if(!archive.equals(activeKey)||requestToken!=loadToken||isFinishing()||isDestroyed())return;
+            if(speechActivityPending||!archive.equals(activeKey)||requestToken!=loadToken||isFinishing()||isDestroyed()||(sourceView!=null&&!sourceView.isAttachedToWindow()))return;
             Intent intent=new Intent(this,MediaTranscriptActivity.class).setData(uri)
                 .putExtra("archive",archive).putExtra("message",a.messageId).putExtra("attachment",a.id)
                 .putExtra("kind",a.kind).putExtra("path",a.path).putExtra("transcript_key",key);
             if(uri!=null)intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivityForResult(intent,119);
+            speechActivityPending=true;
+            speechReturnView=sourceView==null?null:new java.lang.ref.WeakReference<>(sourceView);
+            try{startActivityForResult(intent,SPEECH_TRANSCRIPT_REQUEST);}
+            catch(RuntimeException failure){speechActivityPending=false;speechReturnView=null;toast("Не удалось открыть расшифровку");}
         };
         // Open saved text even when the external archive is disconnected.
         // A missing recording only prevents a new recognition.

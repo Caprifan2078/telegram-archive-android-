@@ -19,7 +19,7 @@ final class InlineTranscriptView extends LinearLayout {
     private final String key;
     private final boolean recognitionAvailable;
     private final Resolver resolver;
-    private final Runnable advanced;
+    private final Consumer<InlineTranscriptView> advanced;
     private final TextView toggle,body,more;
     private final TextView provenance;
     private final LinearLayout toolbar;
@@ -36,8 +36,10 @@ final class InlineTranscriptView extends LinearLayout {
     private SpeechConnectionGate requestGate;
     private ServiceConnection connection;
     private Messenger remote,replyChannel;
-    private boolean refreshOnReturn;
     InlineTranscriptView(Activity host,String key,Resolver resolver,Runnable advanced,int foreground,int secondary,int accent,boolean recognitionAvailable){
+        this(host,key,resolver,view->advanced.run(),foreground,secondary,accent,recognitionAvailable);
+    }
+    InlineTranscriptView(Activity host,String key,Resolver resolver,Consumer<InlineTranscriptView> advanced,int foreground,int secondary,int accent,boolean recognitionAvailable){
         super(host);this.host=host;this.key=key;this.resolver=resolver;this.advanced=advanced;
         this.recognitionAvailable=recognitionAvailable;
         setOrientation(VERTICAL);
@@ -231,11 +233,11 @@ final class InlineTranscriptView extends LinearLayout {
             return false;
         });menu.show();
     }
-    private void openAdvanced(){refreshOnReturn=true;advanced.run();}
-    @Override public void onWindowFocusChanged(boolean hasFocus){
-        super.onWindowFocusChanged(hasFocus);
-        if(!hasFocus||!refreshOnReturn||busy||!isAttachedToWindow())return;
-        refreshOnReturn=false;final int token=++generation;
+    private void openAdvanced(){advanced.accept(this);}
+    /** Called when the actual transcript activity returns, not on transient dialog focus. */
+    void refreshSavedTranscript(){
+        if(busy||!isAttachedToWindow()||host.isFinishing()||host.isDestroyed())return;
+        final int token=++generation;
         READS.execute(()->{
             TranscriptStore.Entry entry=null;
             try(TranscriptStore store=new TranscriptStore(host.getApplicationContext())){entry=store.get(key);}catch(RuntimeException ignored){}
