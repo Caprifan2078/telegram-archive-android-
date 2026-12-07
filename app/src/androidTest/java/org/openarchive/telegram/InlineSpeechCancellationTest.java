@@ -38,6 +38,7 @@ public final class InlineSpeechCancellationTest {
         assertFalse("Clean emulator required",SpeechModelFiles.directory(target.getNoBackupFilesDir(),SpeechModelFiles.TINY).exists());
         java.util.concurrent.atomic.AtomicInteger resolves=new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicInteger advanced=new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean settingsDestination=new java.util.concurrent.atomic.AtomicBoolean();
         try(SpeechSettingsStore settings=new SpeechSettingsStore(target);
             ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             SpeechSettingsStore.Snapshot original=settings.read();
@@ -47,7 +48,9 @@ public final class InlineSpeechCancellationTest {
                 String key=TranscriptStore.identity("qa277",UUID.randomUUID().toString());
                 scenario.onActivity(a->{
                     InlineTranscriptView v=new InlineTranscriptView(a,key,
-                        (ok,fail)->resolves.incrementAndGet(),advanced::incrementAndGet,
+                        (ok,fail)->resolves.incrementAndGet(),(origin,settingsOpen)->{
+                            advanced.incrementAndGet();settingsDestination.set(settingsOpen);assertSame(view.get(),origin);
+                        },
                         0xffffffff,0xffbbbbbb,0xff99ccff,true);
                     view.set(v);
                     ViewGroup root=a.findViewById(android.R.id.content);
@@ -59,7 +62,7 @@ public final class InlineSpeechCancellationTest {
                 choice.click();
                 device.waitForIdle();
                 scenario.onActivity(a->{
-                    assertEquals(1,advanced.get());
+                    assertEquals(1,advanced.get());assertTrue("Request direct settings",settingsDestination.get());
                     assertEquals(0,resolves.get());
                     assertNull(pending(view.get()));
                     assertEquals("Расшифровать звук локально",control(view.get()).getContentDescription().toString());

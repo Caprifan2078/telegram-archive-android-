@@ -7774,11 +7774,11 @@ public class MainActivity extends Activity {
             (success,missing)->{
                 if(!archive.equals(activeKey)||isFinishing()||isDestroyed()){missing.run();return;}
                 resolveMedia(a.path,success,missing);
-            },sourceView->{if(archive.equals(activeKey))openSpeechTranscript(a,sourceView);},FG,SUB,ACCENT,speechRuntimeBundled());
+            },(sourceView,settings)->{if(archive.equals(activeKey))openSpeechTranscript(a,sourceView,settings);},FG,SUB,ACCENT,speechRuntimeBundled());
         return view;
     }
-    private void openSpeechTranscript(MessageDb.Attachment a){openSpeechTranscript(a,null);}
-    private void openSpeechTranscript(MessageDb.Attachment a,InlineTranscriptView sourceView){
+    private void openSpeechTranscript(MessageDb.Attachment a){openSpeechTranscript(a,null,false);}
+    private void openSpeechTranscript(MessageDb.Attachment a,InlineTranscriptView sourceView,boolean settings){
         if(speechActivityPending)return;
         final String archive=activeKey;
         final String key=TranscriptStore.key(archive,treeForArchive(archive),a);
@@ -7787,7 +7787,8 @@ public class MainActivity extends Activity {
             if(speechActivityPending||!archive.equals(activeKey)||requestToken!=loadToken||isFinishing()||isDestroyed()||(sourceView!=null&&!sourceView.isAttachedToWindow()))return;
             Intent intent=new Intent(this,MediaTranscriptActivity.class).setData(uri)
                 .putExtra("archive",archive).putExtra("message",a.messageId).putExtra("attachment",a.id)
-                .putExtra("kind",a.kind).putExtra("path",a.path).putExtra("transcript_key",key);
+                .putExtra("kind",a.kind).putExtra("path",a.path).putExtra("transcript_key",key)
+                .putExtra("open_speech_settings",settings);
             if(uri!=null)intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             speechActivityPending=true;
             speechReturnView=sourceView==null?null:new java.lang.ref.WeakReference<>(sourceView);

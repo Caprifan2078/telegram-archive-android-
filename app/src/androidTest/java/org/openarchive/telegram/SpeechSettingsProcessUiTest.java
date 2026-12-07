@@ -49,13 +49,14 @@ public final class SpeechSettingsProcessUiTest {
                 reader.setLanguage("en");
                 foreground.onActivity(activity->{
                     android.util.Log.i("QA263SpeechUI","Launching speech activity from visible main activity");
-                    activity.startActivity(new Intent(launch).setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                    activity.startActivity(new Intent(launch).setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra("open_speech_settings",true));
                 });
                 require(By.text("Расшифровка медиа"));
                 String pid=device.executeShellCommand("pidof "+target.getPackageName()+":speech").trim();
                 assertTrue("Separate speech process must exist",pid.matches("[0-9]+"));
                 assertNotEquals("Speech process must differ from test process",Integer.toString(android.os.Process.myPid()),pid);
-                require(By.textStartsWith("Настройки · base · EN")).click();
+                require(By.textStartsWith("Настройки · base · EN"));
+                require(By.textStartsWith("Whisper Base ·")); // Must be visible immediately.
                 require(By.textStartsWith("Whisper Base ·")).click();
                 require(By.text("Модель распознавания"));
                 require(By.text("GigaAM v4 · русский · эксперимент · ~247 МБ")).click();
@@ -73,7 +74,7 @@ public final class SpeechSettingsProcessUiTest {
                     activity.startActivity(new Intent(launch).setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
                 });
                 require(By.text("Расшифровка медиа"));
-                require(By.textStartsWith("Настройки · base · авто")).click();
+                require(By.textStartsWith("Настройки · base · авто"));
                 require(By.text("Язык: автоматически")).click();
                 require(By.text("Язык речи"));
                 require(By.text("Русский")).click();
