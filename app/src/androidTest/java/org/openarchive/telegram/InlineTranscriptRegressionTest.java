@@ -133,13 +133,41 @@ public class InlineTranscriptRegressionTest {
                         UiObject2 input=device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000);
                         assertNotNull(input);input.setText(edited);
                         UiObject2 apply=device.wait(Until.findObject(By.res("android","button1").text("Применить")),5000);
-                        assertNotNull(apply);apply.click();
-                        assertNotNull("Wait for durable manual correction",device.wait(Until.findObject(By.text("Исправленный текст сохранён.")),10000));
+                        assertNotNull(apply);
+                        // Fail only writes for this unique synthetic transcript. Other rows are untouched.
+                        String trigger="qa281_"+UUID.randomUUID().toString().replace("-","");
+                        try(TranscriptStore store=new TranscriptStore(target)){
+                            assertTrue(TranscriptStore.valid(cacheKey));
+                            store.getWritableDatabase().execSQL("CREATE TRIGGER "+trigger+
+                                " BEFORE INSERT ON transcripts WHEN NEW.source_key='"+cacheKey+
+                                "' BEGIN SELECT RAISE(ABORT, 'qa281 injected failure'); END");
+                            try{
+                                apply.click();
+                                assertNotNull("Actual SQLite write must fail",device.wait(Until.findObject(
+                                    By.textStartsWith("Не удалось сохранить исправления.")),10000));
+                                assertEquals("Original durable text must survive failed write",transcript,store.get(cacheKey).text);
+                                assertNotNull("Draft remains visible",device.wait(Until.findObject(By.text(edited)),5000));
+                                device.pressBack();
+                                assertNotNull("Unsaved draft requires confirmation",device.wait(Until.findObject(By.text("Исправления не сохранены")),5000));
+                                UiObject2 stay=device.wait(Until.findObject(By.text("Остаться")),5000);
+                                assertNotNull(stay);stay.click();
+                            }finally{
+                                store.getWritableDatabase().execSQL("DROP TRIGGER IF EXISTS "+trigger);
+                            }
+                        }
+                        UiObject2 retry=device.wait(Until.findObject(By.text("Повторить сохранение / уточнить")),5000);
+                        assertNotNull("Failed draft can be retried",retry);retry.click();
+                        UiObject2 draft=device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000);
+                        assertNotNull(draft);assertEquals("Retry retains draft",edited,draft.getText());
+                        UiObject2 retryApply=device.wait(Until.findObject(By.res("android","button1").text("Применить")),5000);
+                        assertNotNull(retryApply);
+                        // Use the ordinary Back immediately after applying, without waiting for a save status.
+                        retryApply.click();device.pressBack();
+                        assertNotNull("Editor must return only with the durable correction",device.wait(Until.findObject(By.text("Текст с ручными исправлениями")),15000));
                         try(TranscriptStore store=new TranscriptStore(target)){
                             TranscriptStore.Entry saved=store.get(cacheKey);
                             assertNotNull(saved);assertTrue(saved.corrected);assertEquals(edited,saved.text);
                         }
-                        device.pressBack();
                         assertNotNull("Actual activity result must refresh inline correction",device.wait(Until.findObject(By.text(edited)),10000));
                         assertNotNull("Manual provenance must refresh too",device.wait(Until.findObject(By.text("Текст с ручными исправлениями")),5000));
                         assertNull("Stale automatic text must not be visible",device.findObject(By.text(transcript)));
