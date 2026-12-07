@@ -30,6 +30,52 @@ public final class PdfExportCancellationUiTest {
     private static Object get(MainActivity activity,String name){
         try{return field(name).get(activity);}catch(ReflectiveOperationException e){throw new AssertionError(e);}
     }
+    @Test public void completedExportReplacesLongDestinationAndRenders()throws Exception{
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String key="qa289_"+UUID.randomUUID().toString().replace("-","");
+        File folder=new File(context.getFilesDir(),"telegram_imports");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        File destination=File.createTempFile("qa289-verified-", ".pdf",folder);
+        try{
+            try(RandomAccessFile original=new RandomAccessFile(destination,"rw")){original.setLength(4L*1024*1024);}
+            try(MessageDb db=new MessageDb(context,key)){
+                SQLiteDatabase sql=db.getWritableDatabase();
+                for(int i=0;i<20;i++)db.stage(sql,"QA","2026-01-01","Verified PDF message "+i,null,"");
+                db.publishStaged(sql);
+            }
+            Uri uri=androidx.core.content.FileProvider.getUriForFile(context,context.getPackageName()+".files",destination);
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{
+                    set(a,"pendingPdfKey",key);set(a,"pendingPdfName","QA289");set(a,"pendingPdfMedia",false);
+                    a.onActivityResult(118,Activity.RESULT_OK,new Intent().setData(uri));
+                    assertNotNull(get(a,"pdfProgressDialog"));
+                });
+                boolean[] finished={false};
+                long deadline=SystemClock.uptimeMillis()+30000;
+                while(!finished[0]&&SystemClock.uptimeMillis()<deadline){
+                    scenario.onActivity(a->finished[0]=!(Boolean)get(a,"pdfExporting"));
+                    if(!finished[0])SystemClock.sleep(100);
+                }
+                assertTrue("Verified export must settle",finished[0]);
+                assertTrue(destination.length()>100&&destination.length()<4L*1024*1024);
+                try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(destination,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                    android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd)){
+                    assertTrue(renderer.getPageCount()>0);
+                    try(android.graphics.pdf.PdfRenderer.Page page=renderer.openPage(0)){
+                        android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(page.getWidth(),page.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);
+                        try{
+                            page.render(image,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                            boolean ink=false;
+                            for(int y=40;y<image.getHeight()-40&&!ink;y+=3)
+                                for(int x=40;x<image.getWidth()-40;x+=3)if(image.getPixel(x,y)!=android.graphics.Color.WHITE){ink=true;break;}
+                            assertTrue("Rendered PDF has content",ink);
+                        }finally{image.recycle();}
+                    }
+                }
+                try(MessageDb db=new MessageDb(context,key)){assertEquals(20,db.totalMessages());}
+            }
+        }finally{destination.delete();context.deleteDatabase("telegram_"+key+".db");}
+    }
     @Test public void actualCancelButtonPreservesExistingDestinationAndSource()throws Exception{
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         String key="qa286_"+UUID.randomUUID().toString().replace("-","");

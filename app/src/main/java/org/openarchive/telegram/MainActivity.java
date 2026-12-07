@@ -3730,16 +3730,19 @@ public class MainActivity extends Activity {
                                 runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&pdfProgressDialog!=null&&!control.isCancelled()){pdfProgressDialog.setProgress(percent);pdfProgressDialog.setMessage(phase+" · "+done+" / "+total+" сообщений");}});
                             },control);
                         }
-                        if(!control.beginCommit())throw new java.io.InterruptedIOException("Экспорт PDF отменён");
-                        runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&pdfProgressDialog!=null){bindPdfCancelButton();pdfProgressDialog.setProgress(95);pdfProgressDialog.setMessage("Сохранение готового файла…");}});
-                        try(InputStream in=new java.io.FileInputStream(temporary);
-                            OutputStream out=getContentResolver().openOutputStream(destination,"w")){
-                            if(out==null)throw new IOException("Нет доступа к файлу");
-                            byte[] buffer=new byte[32768];int n;
-                            while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
-                            out.flush();
-                        }
-                        runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){showPdfStatus(key,"PDF сохранён · страниц: "+report.pages+" · превью: "+report.previews+(report.missing>0?" · недоступно: "+report.missing:""));toast("PDF сохранён"+(report.missing>0?" · не все превью доступны":""));}});
+                        PdfExportGate.saveAndVerify(temporary,new PdfExportGate.Target(){
+                            @Override public OutputStream openWrite()throws IOException{
+                                return getContentResolver().openOutputStream(destination,"wt");
+                            }
+                            @Override public InputStream openRead()throws IOException{
+                                return getContentResolver().openInputStream(destination);
+                            }
+                        },control,phase->runOnUiThread(()->{
+                            if(!isDestroyed()&&!isFinishing()&&pdfProgressDialog!=null){
+                                bindPdfCancelButton();pdfProgressDialog.setProgress(phase.startsWith("Проверка")?98:95);pdfProgressDialog.setMessage(phase);
+                            }
+                        }));
+                        runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){showPdfStatus(key,"PDF сохранён и проверен · страниц: "+report.pages+" · превью: "+report.previews+(report.missing>0?" · недоступно: "+report.missing:""));toast("PDF сохранён"+(report.missing>0?" · не все превью доступны":""));}});
                     }catch(Exception error){
                         if(control.isCancelled()){
                             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){showPdfStatus(key,"Экспорт PDF отменён");toast("Экспорт отменён");}});
