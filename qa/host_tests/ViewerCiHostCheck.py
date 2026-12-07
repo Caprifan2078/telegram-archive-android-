@@ -69,7 +69,7 @@ class Entrypoint(unittest.TestCase):
                 result=subprocess.run(["sh","-c","bash .github/scripts/qa326-integrated-shard.sh"],cwd=root,env=dict(os.environ,AUDIT_SHARD=shard))
                 calls=(root/"calls").read_text().splitlines() if (root/"calls").exists() else []
                 self.assertEqual((result.returncode,calls),(rc,expected))
-            (root/"calls").unlink()
+            (root/"calls").unlink(missing_ok=True)
             result=subprocess.run(["sh","-c","bash .github/scripts/qa326-integrated-shard.sh"],cwd=root,env=dict(os.environ,AUDIT_SHARD="0",MOCK_STARTUP="19"))
             self.assertEqual((result.returncode,(root/"calls").read_text().splitlines()),(19,["startup"]))
 if __name__=="__main__":unittest.main()
