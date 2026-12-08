@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.zip.GZIPInputStream;
 
 /** Telegram .tgs = GZIP-compressed Lottie JSON. Fully offline; enforce input and inflation limits. */
@@ -56,6 +57,7 @@ final class TgsPayload {
     // Reject excessive nesting and non-standard JSON before Android JSONObject or
     // Lottie can recursively parse attacker-controlled shapes. No AST allocation.
     static final int MAX_JSON_DEPTH=64;
+    static final int MAX_OBJECT_KEYS=4096;
     private static final class JsonGuard {
         private final String s;
         private int p;
@@ -81,29 +83,57 @@ final class TgsPayload {
                 if(depth>=MAX_JSON_DEPTH)throw new IOException("Слишком глубокий JSON TGS");
                 boolean object=c=='{';char close=object?'}':']';next();space();
                 if(take(close))return;
+                HashSet<String> keys=object?new HashSet<>():null;
                 do{
-                    space();if(object){string();space();expect(':');}
+                    space();if(object){
+                        String key=string(true);
+                        if(keys.size()>=MAX_OBJECT_KEYS)throw new IOException("Слишком много полей объекта TGS");
+                        if(!keys.add(key))throw new IOException("Повторяющийся ключ JSON TGS");
+                        space();expect(':');
+                    }
                     value(depth+1);space();
                     if(take(close))return;
                     expect(',');
                 }while(true);
             }
-            if(c=='"'){string();return;}
+            if(c=='"'){string(false);return;}
             if(c=='t'){literal("true");return;}
             if(c=='f'){literal("false");return;}
             if(c=='n'){literal("null");return;}
             number();
         }
         private void literal(String word)throws IOException{for(int i=0;i<word.length();i++)expect(word.charAt(i));}
-        private void string()throws IOException{
+        // Decode keys, including escapes, so "layers" and "\u006cayers" are equal.
+        // Ordinary string values still need no temporary buffer.
+        private String string(boolean key)throws IOException{
+            StringBuilder decoded=key?new StringBuilder():null;
             expect('"');
             while(true){
-                char c=next();if(c=='"')return;if(c<32)throw invalid();
-                if(c!='\\')continue;
-                c=next();
-                if(c=='u'){
-                    for(int i=0;i<4;i++){char h=next();if(!digit(h)&&!(h>='a'&&h<='f')&&!(h>='A'&&h<='F'))throw invalid();}
-                }else if(c!='"'&&c!='\\'&&c!='/'&&c!='b'&&c!='f'&&c!='n'&&c!='r'&&c!='t')throw invalid();
+                char c=next();if(c=='"')return key?decoded.toString():null;if(c<32)throw invalid();
+                if(c=='\\'){
+                    c=next();
+                    switch(c){
+                        case '"':case '\\':case '/':break;
+                        case 'b':c='\b';break;
+                        case 'f':c='\f';break;
+                        case 'n':c='\n';break;
+                        case 'r':c='\r';break;
+                        case 't':c='\t';break;
+                        case 'u':
+                            int value=0;
+                            for(int i=0;i<4;i++){
+                                char h=next();int digit;
+                                if(h>='0'&&h<='9')digit=h-'0';
+                                else if(h>='a'&&h<='f')digit=h-'a'+10;
+                                else if(h>='A'&&h<='F')digit=h-'A'+10;
+                                else throw invalid();
+                                value=value*16+digit;
+                            }
+                            c=(char)value;break;
+                        default:throw invalid();
+                    }
+                }
+                if(key)decoded.append(c);
             }
         }
         private static boolean digit(char c){return c>='0'&&c<='9';}
