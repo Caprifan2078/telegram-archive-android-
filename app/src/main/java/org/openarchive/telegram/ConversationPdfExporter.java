@@ -23,7 +23,15 @@ final class ConversationPdfExporter {
     private final ArrayList<Bitmap> pageBitmaps=new ArrayList<>();
     private PdfDocument.Page page;
     private int pageCount,y,previews,missing;
-    private long previewBytes,previewNanos;
+    private long previewBytes,previewNanos,visualCount;
+    private boolean reducedResolution;
+    enum MissingReason {
+        NO_SOURCE("исходная папка не подключена"), FILE_MISSING("файл не найден"),
+        DECODE("не удалось прочитать или декодировать"), BUDGET("достигнут лимит памяти PDF");
+        final String text;
+        MissingReason(String text){this.text=text;}
+    }
+    private final EnumMap<MissingReason,Integer> missingReasons=new EnumMap<>(MissingReason.class);
     private int previewHits,previewReads;
     private final PdfPreviewCache<List<String>,Bitmap> previewCache=new PdfPreviewCache<>(16L*1024*1024,64);
     private int bubbleColor=0xffedf4f8;
@@ -31,7 +39,9 @@ final class ConversationPdfExporter {
     static final class Result {
         final int pages,previews,missing,previewHits,previewReads;
         final long layoutNanos,previewNanos,writeNanos;
-        Result(int p,int v,int m,long layout,long preview,long write,int hits,int reads){pages=p;previews=v;missing=m;layoutNanos=layout;previewNanos=preview;writeNanos=write;previewHits=hits;previewReads=reads;}
+        final Map<MissingReason,Integer> missingReasons;
+        final boolean reducedResolution;
+        Result(int p,int v,int m,long layout,long preview,long write,int hits,int reads,Map<MissingReason,Integer> reasons,boolean reduced){pages=p;previews=v;missing=m;layoutNanos=layout;previewNanos=preview;writeNanos=write;previewHits=hits;previewReads=reads;missingReasons=Collections.unmodifiableMap(new EnumMap<>(reasons));reducedResolution=reduced;}
     }
     interface PreviewReader {MediaVisionInput.BitmapSample read(Context context,Uri uri,boolean video,java.util.concurrent.atomic.AtomicBoolean cancel)throws Exception;}
     private final PreviewReader previewReader;
@@ -119,12 +129,36 @@ final class ConversationPdfExporter {
         }
     }
     private static String filename(String path){int slash=Math.max(path.lastIndexOf('/'),path.lastIndexOf('\\'));return path.substring(slash+1);}
+    private static boolean visual(String path,String kind){
+        String ext=PdfMediaPreview.extension(path);
+        return "image".equals(kind)||"gif".equals(kind)||"sticker".equals(kind)||"round".equals(kind)||"video".equals(kind)||"tgs".equals(ext)||PdfMediaPreview.video(ext);
+    }
+    private static long countVisual(android.database.sqlite.SQLiteDatabase sql,PdfExportControl control)throws IOException{
+        long n=0;
+        // Match the exact attachment/legacy fallback used by the streaming export.
+        String query="SELECT a.path,a.kind FROM attachments a JOIN messages m ON m.id=a.message_id "+
+            "UNION ALL SELECT m.media,m.media_type FROM messages m WHERE m.media IS NOT NULL AND m.media<>'' "+
+            "AND NOT EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=m.id)";
+        try(Cursor rows=sql.rawQuery(query,null)){
+            while(rows.moveToNext()){
+                control.check();if(visual(rows.getString(0),rows.getString(1)))n++;
+            }
+        }
+        return n;
+    }
     private void attachment(Context context,DocumentFolder folder,String path,String kind,boolean include)throws IOException{
         control.check();
         if(kind==null)kind="";
         String label=kindLabel(kind);
-        boolean video="round".equals(kind)||"video".equals(kind)||path.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|webm|m4v)(\\?.*)?$");
-        boolean picture="image".equals(kind)||"gif".equals(kind)||"sticker".equals(kind)||video;
+        if(path==null)path="";
+        String ext=PdfMediaPreview.extension(path);
+        boolean tgs="tgs".equals(ext);
+        boolean sticker="sticker".equals(kind)||tgs;
+        if(tgs)label=kindLabel("sticker");
+        boolean video="round".equals(kind)||"video".equals(kind)||PdfMediaPreview.video(ext);
+        boolean picture=visual(path,kind);
+        MissingReason reason=folder==null||context==null?MissingReason.NO_SOURCE:
+            previewBytes>=MAX_PREVIEW_BYTES?MissingReason.BUDGET:MissingReason.FILE_MISSING;
         Bitmap bitmap=null;
         if(include&&picture&&context!=null&&folder!=null&&previewBytes<MAX_PREVIEW_BYTES){
             long previewStart=System.nanoTime();
@@ -136,14 +170,18 @@ final class ConversationPdfExporter {
                     long bytes=cached.getAllocationByteCount();
                     if(bytes<=MAX_PREVIEW_BYTES-previewBytes){
                         bitmap=cached;previewBytes+=bytes;previewHits++;
-                    }
+                    }else reason=MissingReason.BUDGET;
                 }else{
                     Uri uri=folder.resolve(path);
                     if(uri!=null){
                         previewReads++;
+                        reason=MissingReason.DECODE;
                         java.util.concurrent.atomic.AtomicBoolean cancel=control.mediaCancellation();
-                        MediaVisionInput.BitmapSample sample=optimizePreviews&&"round".equals(kind)
-                            ?MediaVisionInput.readRoundBitmap(context,uri,cancel):previewReader.read(context,uri,video,cancel);
+                        MediaVisionInput.BitmapSample sample;
+                        if(tgs)sample=PdfMediaPreview.sticker(context,uri,cancel);
+                        else if(sticker&&video)sample=PdfMediaPreview.frame(context,uri,cancel);
+                        else if(optimizePreviews&&"round".equals(kind))sample=PdfMediaPreview.round(context,uri,cancel);
+                        else sample=previewReader.read(context,uri,video,cancel);
                         raw=sample.bitmap;
                         if(raw!=null){
                         if("round".equals(kind)&&sample.frames>1){
@@ -152,18 +190,20 @@ final class ConversationPdfExporter {
                             if(center!=raw)raw.recycle();raw=center;
                         }
                         int maxEdge=Math.max(raw.getWidth(),raw.getHeight());
-                        int targetEdge="image".equals(kind)?768:480;
+                        int preferred="image".equals(kind)?768:480;
+                        int targetEdge=PdfPreviewBudget.edge(MAX_PREVIEW_BYTES,visualCount,preferred);
+                        if(targetEdge<preferred&&maxEdge>targetEdge)reducedResolution=true;
                         if(maxEdge>targetEdge){Bitmap scaled=Bitmap.createScaledBitmap(raw,Math.max(1,raw.getWidth()*targetEdge/maxEdge),Math.max(1,raw.getHeight()*targetEdge/maxEdge),true);if(scaled!=raw)raw.recycle();raw=scaled;}
                         long bytes=raw.getAllocationByteCount();
                         if(bytes<=MAX_PREVIEW_BYTES-previewBytes){
                             // Count each drawn preview conservatively even on a cache hit.
                             if(optimizePreviews)previewCache.put(cacheKey,raw,bytes);
                             bitmap=raw;previewBytes+=bytes;raw=null;
-                        }
+                        }else reason=MissingReason.BUDGET;
                         }
                     }
                 }
-            }catch(Exception|LinkageError ignored){/* Explicit fallback below. */}
+            }catch(Exception|LinkageError ignored){reason=MissingReason.DECODE;/* Explicit fallback below. */}
             finally{
                 if(raw!=null&&!raw.isRecycled())raw.recycle();
                 previewNanos+=System.nanoTime()-previewStart;
@@ -171,17 +211,22 @@ final class ConversationPdfExporter {
         }
         control.check();
         if(bitmap==null){
-            if(include&&picture){missing++;label+=" • превью недоступно";}
-            paragraph(label+" — "+filename(path),10,false,MUTED,true);
+            if(include&&picture){missing++;missingReasons.merge(reason,1,Integer::sum);label+=" • превью недоступно: "+reason.text;}
+            paragraph(label+" — "+(path.isEmpty()?"путь отсутствует":filename(path)),10,false,MUTED,true);
             return;
         }
         boolean round="round".equals(kind);
-        float maxW=round?158:WIDTH-2*MARGIN-24,maxH=round?158:420;
+        float maxW=round?158:sticker?180:WIDTH-2*MARGIN-24,maxH=round?158:sticker?180:420;
         float factor=Math.min(maxW/bitmap.getWidth(),maxH/bitmap.getHeight());
         float bw=bitmap.getWidth()*factor,bh=bitmap.getHeight()*factor;
         if(round){bw=bh=Math.min(bw,bh);}
-        ensure((int)Math.ceil(bh)+38);
-        paragraph(label+(video?" • кадры без звука":""),10,true,BLUE,true);
+        String caption=label+(video?" • кадры без звука":"")+" — "+filename(path);
+        // Keep ordinary filenames and their previews together on one page.
+        TextPaint cp=configured(10,BLUE,true);
+        int captionHeight=StaticLayout.Builder.obtain(caption,0,caption.length(),cp,WIDTH-2*(MARGIN+12))
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).setLineSpacing(2,1f).build().getHeight()+8;
+        ensure((int)Math.ceil(bh)+10+Math.min(captionHeight,BOTTOM-TOP-(int)Math.ceil(bh)-10));
+        paragraph(caption,10,true,BLUE,true);
         ensure((int)Math.ceil(bh)+10);
         background((int)Math.ceil(bh)+10,bubbleColor);
         Canvas c=page.getCanvas();float left=MARGIN+12+(WIDTH-2*MARGIN-24-bw)/2,top=y+5;
@@ -234,6 +279,7 @@ final class ConversationPdfExporter {
             if(initial[0]>Integer.MAX_VALUE)throw new IOException("Слишком много сообщений для PDF");
             int count=0,total=(int)initial[0];
             if(progress!=null)progress.update(0,total,"Подготовка страниц");
+            if(include&&context!=null&&folder!=null)e.visualCount=countVisual(sql,control);
             // A second ordered cursor keeps multi-attachment messages complete without N+1 queries.
             try(Cursor rows=sql.rawQuery("SELECT id,author,date_text,body,media,media_type FROM messages ORDER BY id",null);
                 Cursor attachments=sql.rawQuery("SELECT message_id,path,kind FROM attachments ORDER BY message_id,id",null)){
@@ -259,14 +305,17 @@ final class ConversationPdfExporter {
                 throw new IOException("Переписка изменилась во время экспорта. Дождись завершения импорта и повтори сохранение PDF.");
             if(count==0)e.paragraph("В переписке нет сообщений.",11,false,INK,false);
             if(include&&e.missing>0){
-                e.y+=8;e.paragraph("Превью не удалось встроить: "+e.missing+". Возможные причины: файл отсутствует, формат не поддерживается или достигнут лимит памяти PDF. Все сообщения сохранены.",10,false,MUTED,false);
+                e.y+=8;e.paragraph("Превью не удалось встроить: "+e.missing+". Все сообщения сохранены.",10,false,MUTED,false);
+                for(Map.Entry<MissingReason,Integer> reason:e.missingReasons.entrySet())
+                    e.paragraph(reason.getKey().text+": "+reason.getValue(),10,false,MUTED,false);
             }
+            if(e.reducedResolution)e.paragraph("Для большой переписки разрешение части превью уменьшено, чтобы сохранить больше вложений.",10,false,MUTED,false);
             if(progress!=null)progress.update(count,total,"Запись PDF");
             control.check();
             e.finishPage();long writeStart=System.nanoTime();
             e.document.writeTo(output);output.flush();
             control.check();long ended=System.nanoTime();
-            return new Result(e.pageCount,e.previews,e.missing,Math.max(0,writeStart-started-e.previewNanos),e.previewNanos,ended-writeStart,e.previewHits,e.previewReads);
+            return new Result(e.pageCount,e.previews,e.missing,Math.max(0,writeStart-started-e.previewNanos),e.previewNanos,ended-writeStart,e.previewHits,e.previewReads,e.missingReasons,e.reducedResolution);
         }catch(OutOfMemoryError memory){throw new IOException("Недостаточно памяти для PDF. Попробуй текстовый экспорт. Исходная переписка сохранена.",memory);}
         finally{try{e.finishPage();}finally{try{e.document.close();}finally{e.previewCache.clear();}}}
     }

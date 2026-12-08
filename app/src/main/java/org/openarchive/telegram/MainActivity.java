@@ -3023,7 +3023,7 @@ public class MainActivity extends Activity {
         }
         LinearLayout choices=column();
         choices.setPadding(px(20),px(8),px(20),px(8));
-        TextView explanation=text("Выбери состав PDF. Вложения будут обозначены в тексте. В режиме с медиа добавляются доступные фотографии и кадры видео; сами видео и аудио в PDF не встраиваются.",14,FG);
+        TextView explanation=text("Выбери состав PDF. Вложения будут обозначены в тексте. В режиме с медиа добавляются фотографии, стикеры и кадры видео, включая кружки; сами видео и аудио в PDF не встраиваются.",14,FG);
         choices.addView(explanation,p(-1,-2));
         android.widget.RadioGroup modes=new android.widget.RadioGroup(this);
         modes.setOrientation(LinearLayout.VERTICAL);
