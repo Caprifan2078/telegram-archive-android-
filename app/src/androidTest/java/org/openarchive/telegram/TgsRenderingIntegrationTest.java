@@ -12,6 +12,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import java.io.InputStream;
 import org.json.JSONObject;
+import org.json.JSONArray;
 import static org.junit.Assert.*;
 
 /** Real Android Lottie parser and first-frame renderer: synthetic local Telegram TGS. */
@@ -26,6 +27,7 @@ public class TgsRenderingIntegrationTest {
         JSONObject manifest=new JSONObject(json);
         assertEquals(512,manifest.getInt("w"));
         assertEquals(60,manifest.getInt("fr"));
+        TgsPrecompSafety.requireAcyclic(manifest);
         LottieResult<LottieComposition> parsed=LottieCompositionFactory.fromJsonStringSync(json,null);
         if(parsed.getException()!=null)throw new AssertionError(parsed.getException());
         assertNotNull(parsed.getValue());
@@ -56,7 +58,7 @@ public class TgsRenderingIntegrationTest {
     private static void requireRejected(String json) throws Exception {
         try{
             TgsPrecompSafety.requireAcyclic(new JSONObject(decodeFixture(json)));
-            fail("Cyclic TGS precompositions must be rejected before rendering");
+            fail("Unsafe TGS precompositions must be rejected before rendering");
         }catch(java.io.IOException expected){
             assertNotNull(expected.getMessage());
         }
@@ -75,6 +77,24 @@ public class TgsRenderingIntegrationTest {
         requireRejected(json);
     }
 
+    private static JSONObject precompRef(String id)throws Exception{
+        return new JSONObject().put("ty",0).put("refId",id);
+    }
+    @Test public void rejectsExcessiveExpandedTreeEvenWithoutCycles()throws Exception{
+        JSONArray assets=new JSONArray();
+        assets.put(new JSONObject().put("id","n0").put("layers",new JSONArray().put(new JSONObject().put("ty",4))));
+        for(int i=1;i<=16;i++)assets.put(new JSONObject().put("id","n"+i)
+            .put("layers",new JSONArray().put(precompRef("n"+(i-1))).put(precompRef("n"+(i-1)))));
+        JSONObject root=new JSONObject().put("assets",assets).put("layers",new JSONArray().put(precompRef("n16")));
+        requireRejected(root.toString());
+    }
+    @Test public void rootOnlyLayerCountIsBoundedEvenWithoutAssets()throws Exception{
+        JSONArray layers=new JSONArray();
+        for(int i=0;i<TgsExpansionBudget.MAX_LAYERS;i++)layers.put(new JSONObject().put("ty",4));
+        JSONObject root=new JSONObject().put("layers",layers);
+        TgsPrecompSafety.requireAcyclic(new JSONObject(decodeFixture(root.toString())));
+        layers.put(new JSONObject().put("ty",4));requireRejected(root.toString());
+    }
     @Test public void acceptsNonRecursivePrecompTgs() throws Exception {
         String json="{\"fr\":60,\"assets\":[{\"id\":\"A\",\"layers\":[{\"ty\":0,\"refId\":\"B\"}]},"
             +"{\"id\":\"B\",\"layers\":[]}],"
