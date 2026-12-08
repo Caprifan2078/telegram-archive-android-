@@ -64,6 +64,7 @@ public final class PdfStickerRoundPixelsTest {
             try(FileOutputStream out=new FileOutputStream(pdf)){
                 report=ConversationPdfExporter.write(db,key,out,ctx,new DocumentFolder(ctx.getContentResolver(),folder),true);
             }
+            assertEquals("Four small media previews and missing-file summary should fit one A4 page",1,report.pages);
             assertEquals("Four actual previews",4,report.previews);assertEquals(1,report.missing);
             assertEquals(Integer.valueOf(1),report.missingReasons.get(ConversationPdfExporter.MissingReason.FILE_MISSING));
             assertFalse(report.reducedResolution);
