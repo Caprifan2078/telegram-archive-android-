@@ -5025,9 +5025,7 @@ public class MainActivity extends Activity {
             analyticsText(parent,"Нет сообщений с распознанным часом.",SUB,12);
             return;
         }
-        int peak=0;for(int i=1;i<counts.length;i++)if(counts[i]>counts[peak])peak=i;
-        analyticsText(parent,"Пик: "+String.format(Locale.ROOT,"%02d:00–%02d:59",peak,peak)+
-            " · "+counts[peak]+" сообщений",ACCENT,13);
+        analyticsText(parent,ActivityChartGeometry.peakLabel(counts),ACCENT,13);
         analyticsText(parent,"Сообщения за каждый час · шкала 0–"+max,SUB,12);
         HourlyActivityChart overview=new HourlyActivityChart(this,counts,ACCENT,ViewerUi.mix(PANEL,SUB,35));
         parent.addView(overview,p(-1,104));
