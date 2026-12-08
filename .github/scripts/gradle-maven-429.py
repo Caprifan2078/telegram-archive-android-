@@ -7,14 +7,17 @@ from pathlib import Path
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 RESOLUTION = re.compile(r"Could not resolve all (?:files|artifacts|dependencies) for configuration")
 RATE_LIMIT = re.compile(r"Could not GET 'https://repo\.maven\.apache\.org/[^'\n]+'.*Received status code 429\b")
-TEST_STARTED = re.compile(r"Starting \d+ tests? on|Finished \d+ tests? on|tests? completed[.,]|Tests \d+/\d+ completed|> Task \S*(?:UnitTest|AndroidTest|connected\S*)\s+FAILED|AssertionError|FAILURES!!!", re.I)
+# A connectedAndroidTest task can fail resolving UTP before any instrumentation runs.
+# Require the exact dependency failure below; do not treat its task name as test evidence.
+TEST_STARTED = re.compile(r"Starting \d+ tests? on|Finished \d+ tests? on|tests? completed[.,]|Tests \d+/\d+ completed|> Task \S*UnitTest\s+FAILED|AssertionError|FAILURES!!!", re.I)
+TEST_FAILURE = re.compile(r"There (?:was|were) (?:failing tests|\d+ failures?)|Tests on .* failed|Instrumentation (?:failed|run failed)|No tests found|Process crashed|INSTRUMENTATION_FAILED", re.I)
 OTHER_STATUS = re.compile(r"Received status code (?!429\b)\d{3}\b")
 COMPILER_ERROR = re.compile(r"(?m)^\s*(?:e:|error:)|\.java:\d+: error:")
 
 def may_retry(raw):
     log = ANSI.sub("", raw)
     # A test invocation that has begun (including passing tests) is never replayed.
-    if TEST_STARTED.search(log) or OTHER_STATUS.search(log) or COMPILER_ERROR.search(log):
+    if TEST_STARTED.search(log) or TEST_FAILURE.search(log) or OTHER_STATUS.search(log) or COMPILER_ERROR.search(log):
         return False
     # A multi-failure Gradle report must consist entirely of the same network failure.
     sections = re.findall(r"(?ms)^\* What went wrong:\s*\n(.*?)(?=^\* Try:|^\* What went wrong:|\Z)", log)

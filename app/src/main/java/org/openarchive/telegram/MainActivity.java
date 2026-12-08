@@ -1093,6 +1093,7 @@ public class MainActivity extends Activity {
         TextView desc=text("Чаты, файлы и настройки",12,SUB);
         desc.setPadding(px(5),0,0,px(11));pane.addView(desc);
         ScrollView menuScroll=new ScrollView(this);menuScroll.setVerticalScrollBarEnabled(false);
+        menuScroll.setContentDescription("Меню инструментов");
         menuScroll.setFillViewport(false);pane.addView(menuScroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout items=column();menuScroll.addView(items);
         sideMenuItem(items,dialog,pane,"Переписки","К списку всех чатов",()->{
