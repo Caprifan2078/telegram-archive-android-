@@ -39,14 +39,32 @@ final class TgsPrecompSafety {
         int count=layers==null?0:layers.length();
         if(count>TgsExpansionBudget.MAX_LAYERS)throw new IOException("TGS: слишком много объявленных слоёв");
         List<String> refs=new ArrayList<>();
+        int[] ids=new int[count],parents=new int[count];
         for(int i=0;i<count;i++){
             JSONObject layer=layers.optJSONObject(i);
-            if(layer!=null&&layer.optInt("ty",-1)==0){
+            if(layer==null)throw new IOException("Некорректный слой TGS");
+            ids[i]=layerInt(layer,"ind",0);parents[i]=layerInt(layer,"parent",-1);
+            if(layer.optInt("ty",-1)==0){
                 String ref=layer.optString("refId", "");
                 if(ref.isEmpty())throw new IOException("TGS: пустая ссылка прекомпозиции");
                 refs.add(ref);
             }
         }
+        TgsParentBudget.validate(ids,parents);
         return new TgsExpansionBudget.Node(count,refs);
+    }
+
+    // Lottie reads these fields with nextInt. Do not silently truncate or wrap
+    // invalid numbers through JSONObject.optInt before graph validation.
+    private static int layerInt(JSONObject layer,String name,int fallback)throws IOException{
+        if(!layer.has(name))return fallback;
+        Object raw=layer.opt(name);
+        if(raw instanceof Number||raw instanceof String){
+            try{
+                double d=Double.parseDouble(raw.toString());int value=(int)d;
+                if(d==value)return value;
+            }catch(NumberFormatException ignored){}
+        }
+        throw new IOException("Некорректный ID слоя TGS: "+name);
     }
 }
