@@ -158,4 +158,24 @@ public class MediaSaveIntegrationTest {
             }
         }finally{source.delete();}
     }
+
+    @Test public void distinctRegularProviderFilesStillCopyExactly()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File folder=new File(ctx.getFilesDir(),"telegram_imports");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        File source=File.createTempFile("ta-provider-source-",".bin",folder);
+        File destination=File.createTempFile("ta-provider-target-",".bin",folder);
+        byte[] expected=new byte[384*1024+29];new java.util.Random(340).nextBytes(expected);
+        try{
+            java.nio.file.Files.write(source.toPath(),expected);
+            try(java.io.RandomAccessFile old=new java.io.RandomAccessFile(destination,"rw")){old.setLength(1024*1024);}
+            Uri from=androidx.core.content.FileProvider.getUriForFile(ctx,ctx.getPackageName()+".files",source);
+            Uri to=androidx.core.content.FileProvider.getUriForFile(ctx,ctx.getPackageName()+".files",destination);
+            assertNotEquals(from,to);
+            MediaSaver.requireDistinct(ctx,from,to);
+            assertEquals(expected.length,MediaSaver.copy(ctx,from,to));
+            assertArrayEquals(expected,java.nio.file.Files.readAllBytes(source.toPath()));
+            assertArrayEquals(expected,java.nio.file.Files.readAllBytes(destination.toPath()));
+        }finally{source.delete();destination.delete();}
+    }
 }
