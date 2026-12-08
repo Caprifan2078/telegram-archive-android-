@@ -123,8 +123,13 @@ final class ConversationPdfExporter {
         control.check();
         if(kind==null)kind="";
         String label=kindLabel(kind);
-        boolean video="round".equals(kind)||"video".equals(kind)||path.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|webm|m4v)(\\?.*)?$");
-        boolean picture="image".equals(kind)||"gif".equals(kind)||"sticker".equals(kind)||video;
+        if(path==null||path.isEmpty())return;
+        String ext=PdfMediaPreview.extension(path);
+        boolean tgs="tgs".equals(ext);
+        boolean sticker="sticker".equals(kind)||tgs;
+        if(tgs)label=kindLabel("sticker");
+        boolean video="round".equals(kind)||"video".equals(kind)||PdfMediaPreview.video(ext);
+        boolean picture="image".equals(kind)||"gif".equals(kind)||sticker||video;
         Bitmap bitmap=null;
         if(include&&picture&&context!=null&&folder!=null&&previewBytes<MAX_PREVIEW_BYTES){
             long previewStart=System.nanoTime();
@@ -142,8 +147,11 @@ final class ConversationPdfExporter {
                     if(uri!=null){
                         previewReads++;
                         java.util.concurrent.atomic.AtomicBoolean cancel=control.mediaCancellation();
-                        MediaVisionInput.BitmapSample sample=optimizePreviews&&"round".equals(kind)
-                            ?MediaVisionInput.readRoundBitmap(context,uri,cancel):previewReader.read(context,uri,video,cancel);
+                        MediaVisionInput.BitmapSample sample;
+                        if(tgs)sample=PdfMediaPreview.sticker(context,uri,cancel);
+                        else if(sticker&&video)sample=PdfMediaPreview.frame(context,uri,cancel);
+                        else if(optimizePreviews&&"round".equals(kind))sample=PdfMediaPreview.round(context,uri,cancel);
+                        else sample=previewReader.read(context,uri,video,cancel);
                         raw=sample.bitmap;
                         if(raw!=null){
                         if("round".equals(kind)&&sample.frames>1){
@@ -176,7 +184,7 @@ final class ConversationPdfExporter {
             return;
         }
         boolean round="round".equals(kind);
-        float maxW=round?158:WIDTH-2*MARGIN-24,maxH=round?158:420;
+        float maxW=round?158:sticker?180:WIDTH-2*MARGIN-24,maxH=round?158:sticker?180:420;
         float factor=Math.min(maxW/bitmap.getWidth(),maxH/bitmap.getHeight());
         float bw=bitmap.getWidth()*factor,bh=bitmap.getHeight()*factor;
         if(round){bw=bh=Math.min(bw,bh);}
