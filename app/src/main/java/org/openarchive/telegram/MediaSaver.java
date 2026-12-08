@@ -6,6 +6,11 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructStat;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import java.io.InputStream;
@@ -25,6 +30,9 @@ final class MediaSaver {
         SameSourceException(){super("Нельзя сохранять поверх исходного файла");}
     }
     static void requireDistinct(Context context,Uri source,Uri destination)throws IOException{
+        requireDistinct(context,source,destination,true);
+    }
+    private static void requireDistinct(Context context,Uri source,Uri destination,boolean checkBackingFile)throws IOException{
         if(source==null||destination==null)throw new IOException("Не выбран файл");
         if(source.equals(destination))throw new SameSourceException();
         if("file".equals(source.getScheme())&&"file".equals(destination.getScheme())){
@@ -32,6 +40,7 @@ final class MediaSaver {
             java.io.File b=new java.io.File(destination.getPath()).getCanonicalFile();
             if(a.equals(b)||(a.exists()&&b.exists()&&java.nio.file.Files.isSameFile(a.toPath(),b.toPath())))
                 throw new SameSourceException();
+            return;
         }
         if("content".equals(source.getScheme())&&"content".equals(destination.getScheme())&&
             java.util.Objects.equals(source.getAuthority(),destination.getAuthority())){
@@ -40,6 +49,38 @@ final class MediaSaver {
                     DocumentsContract.getDocumentId(source).equals(DocumentsContract.getDocumentId(destination)))
                     throw new SameSourceException();
             }catch(IllegalArgumentException ignored){/* not a document URI */}
+        }
+        // FileProvider and other local providers may expose the very same file
+        // through a different authority, encoded path, or scheme. Compare the
+        // regular file identity before opening any output stream, not the text
+        // of the URI. Pipes and write-only/opaque providers cannot be proved.
+        if(checkBackingFile){
+            StructStat a=regularFileIdentity(context,source);
+            if(a!=null){
+                StructStat b=regularFileIdentity(context,destination);
+                if(b!=null&&a.st_dev==b.st_dev&&a.st_ino==b.st_ino)
+                    throw new SameSourceException();
+            }
+        }
+    }
+    private static StructStat regularFileIdentity(Context context,Uri uri){
+        try{
+            StructStat stat;
+            if("file".equals(uri.getScheme())){
+                String path=uri.getPath();
+                if(path==null)return null;
+                stat=Os.stat(path);
+            }else if("content".equals(uri.getScheme())){
+                try(ParcelFileDescriptor fd=context.getContentResolver().openFileDescriptor(uri,"r")){
+                    if(fd==null)return null;
+                    stat=Os.fstat(fd.getFileDescriptor());
+                }
+            }else return null;
+            return OsConstants.S_ISREG(stat.st_mode)&&stat.st_ino!=0?stat:null;
+        }catch(ErrnoException|IOException|RuntimeException unavailable){
+            // Preserve valid write-only/streaming provider exports; this is a
+            // best-effort identity check, not an atomic provider guarantee.
+            return null;
         }
     }
     static Result saveToLibrary(Context context, Uri source, MediaSavePolicy.Spec spec) throws IOException {
@@ -73,7 +114,9 @@ final class MediaSaver {
         if(destination==null)throw new IOException("Android не смог создать файл в медиатеке");
         boolean finished=false;
         try {
-            long bytes=copy(context,source,destination,buffer,cancel);
+            // This MediaStore row was just inserted by us. Retain the URI
+            // alias check but avoid a redundant provider open for every item.
+            long bytes=copy(context,source,destination,buffer,cancel,false);
             if(bytes==0)throw new IOException("Исходный файл пуст");
             ContentValues publish=new ContentValues();publish.put(MediaStore.MediaColumns.IS_PENDING,0);
             if(resolver.update(destination,publish,null,null)!=1)throw new IOException("Android не подтвердил сохранение файла");
@@ -90,9 +133,13 @@ final class MediaSaver {
         return copy(context,source,destination,new byte[128*1024],null);
     }
     static long copy(Context context,Uri source,Uri destination,byte[] buffer,java.util.concurrent.atomic.AtomicBoolean cancel) throws IOException {
+        return copy(context,source,destination,buffer,cancel,true);
+    }
+    private static long copy(Context context,Uri source,Uri destination,byte[] buffer,java.util.concurrent.atomic.AtomicBoolean cancel,boolean checkBackingFile) throws IOException {
         if(buffer==null||buffer.length==0)throw new IllegalArgumentException("Empty copy buffer");
         MediaCopyStream.check(cancel);
-        requireDistinct(context,source,destination);
+        requireDistinct(context,source,destination,checkBackingFile);
+        MediaCopyStream.check(cancel);
         ContentResolver resolver=context.getContentResolver();
         try(InputStream input=resolver.openInputStream(source)) {
             if(input==null)throw new IOException("Нет доступа к исходному файлу");
