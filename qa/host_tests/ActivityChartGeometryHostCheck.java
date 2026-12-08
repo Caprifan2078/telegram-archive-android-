@@ -48,6 +48,20 @@ public final class ActivityChartGeometryHostCheck {
         require(ActivityChartGeometry.maximum(new long[24])==0,"empty maximum");
         require(ActivityChartGeometry.height(-1,4,50,2)==0,"negative count");
         require(ActivityChartGeometry.height(4,0,50,2)==0,"invalid maximum");
+        long[] peaks=new long[24];
+        require(ActivityChartGeometry.peakLabel(peaks).isEmpty(),"empty peak");
+        peaks[23]=1;
+        require(ActivityChartGeometry.peakLabel(peaks).equals("Пик: 23:00–23:59 · 1 сообщение"),"last unique peak");
+        peaks[22]=1;
+        require(ActivityChartGeometry.peakLabel(peaks).equals("Пик: 22:00–23:59 · по 1 сообщение в час"),"contiguous tie");
+        peaks[0]=1;
+        require(ActivityChartGeometry.peakLabel(peaks).equals("Пик: 00:00–00:59 и ещё 2 ч · по 1 сообщение в час"),"non-contiguous tie");
+        java.util.Arrays.fill(peaks,3);
+        require(ActivityChartGeometry.peakLabel(peaks).equals("Пик: все 24 часа · по 3 сообщения в час"),"all hours tied");
+        java.util.Arrays.fill(peaks,0);peaks[10]=11;
+        require(ActivityChartGeometry.peakLabel(peaks).equals("Пик: 10:00–10:59 · 11 сообщений"),"Russian plural teens");
+        peaks[10]=24;
+        require(ActivityChartGeometry.peakLabel(peaks).equals("Пик: 10:00–10:59 · 24 сообщения"),"Russian plural 24");
         System.out.println("PASS "+checks+" chart geometry checks; 10000 independent BigInteger comparisons; all 24 positions");
     }
 }
