@@ -88,4 +88,42 @@ public class MediaSaveIntegrationTest {
             assertArrayEquals(expected,java.nio.file.Files.readAllBytes(source.toPath()));
         }finally{source.delete();destination.delete();}
     }
+
+    @Test public void emptyOrMissingSourceDoesNotOpenExistingPickerDocument()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File folder=new File(ctx.getFilesDir(),"telegram_imports");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        File empty=File.createTempFile("ta-empty-",".bin",ctx.getCacheDir());
+        File absent=File.createTempFile("ta-absent-",".bin",ctx.getCacheDir());
+        File destination=File.createTempFile("ta-picker-",".bin",folder);
+        byte[] old={7,1,3,5,9};
+        try{
+            assertTrue(absent.delete());
+            java.nio.file.Files.write(destination.toPath(),old);
+            Uri target=androidx.core.content.FileProvider.getUriForFile(ctx,ctx.getPackageName()+".files",destination);
+            assertEquals(0,MediaSaver.copy(ctx,Uri.fromFile(empty),target));
+            assertArrayEquals(old,java.nio.file.Files.readAllBytes(destination.toPath()));
+            try{MediaSaver.copy(ctx,Uri.fromFile(absent),target);fail("Missing media must fail");}
+            catch(java.io.IOException expected){}
+            assertArrayEquals(old,java.nio.file.Files.readAllBytes(destination.toPath()));
+            assertTrue(destination.isFile());
+        }finally{empty.delete();absent.delete();destination.delete();}
+    }
+
+    @Test public void pickerReplacementTruncatesOldSuffixAndKeepsSource()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File folder=new File(ctx.getFilesDir(),"telegram_imports");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        File source=File.createTempFile("ta-small-",".bin",ctx.getCacheDir());
+        File destination=File.createTempFile("ta-old-",".bin",folder);
+        byte[] expected=new byte[128*1024+17];new java.util.Random(336).nextBytes(expected);
+        try{
+            java.nio.file.Files.write(source.toPath(),expected);
+            try(java.io.RandomAccessFile old=new java.io.RandomAccessFile(destination,"rw")){old.setLength(1024*1024);}
+            Uri target=androidx.core.content.FileProvider.getUriForFile(ctx,ctx.getPackageName()+".files",destination);
+            assertEquals(expected.length,MediaSaver.copy(ctx,Uri.fromFile(source),target));
+            assertArrayEquals(expected,java.nio.file.Files.readAllBytes(destination.toPath()));
+            assertArrayEquals(expected,java.nio.file.Files.readAllBytes(source.toPath()));
+        }finally{source.delete();destination.delete();}
+    }
 }
