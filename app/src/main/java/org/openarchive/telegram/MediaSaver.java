@@ -91,29 +91,15 @@ final class MediaSaver {
     }
     static long copy(Context context,Uri source,Uri destination,byte[] buffer,java.util.concurrent.atomic.AtomicBoolean cancel) throws IOException {
         if(buffer==null||buffer.length==0)throw new IllegalArgumentException("Empty copy buffer");
-        checkCancelled(cancel);
+        MediaCopyStream.check(cancel);
         requireDistinct(context,source,destination);
         ContentResolver resolver=context.getContentResolver();
         try(InputStream input=resolver.openInputStream(source)) {
             if(input==null)throw new IOException("Нет доступа к исходному файлу");
-            try(OutputStream output=resolver.openOutputStream(destination,"w")){
-                if(output==null)throw new IOException("Нет доступа к файлу назначения");
-                long count=0;
-                for(;;){
-                    checkCancelled(cancel);
-                    int n=input.read(buffer);
-                    if(n==-1)break;
-                    checkCancelled(cancel);
-                    if(n==0)continue;
-                    output.write(buffer,0,n);count+=n;
-                }
-                checkCancelled(cancel);output.flush();return count;
-            }
+            // A selected destination may already contain data. Check the first
+            // source read before opening it; explicit wt prevents stale suffixes.
+            return MediaCopyStream.copy(input,()->resolver.openOutputStream(destination,"wt"),buffer,cancel);
         }
-    }
-    private static void checkCancelled(java.util.concurrent.atomic.AtomicBoolean cancel)throws java.io.InterruptedIOException{
-        if(Thread.currentThread().isInterrupted()||(cancel!=null&&cancel.get()))
-            throw new java.io.InterruptedIOException("Сохранение отменено");
     }
     static void discardIncompleteDocument(Context context, Uri uri){
         if(uri!=null)try{DocumentsContract.deleteDocument(context.getContentResolver(),uri);}catch(Exception ignored){}
