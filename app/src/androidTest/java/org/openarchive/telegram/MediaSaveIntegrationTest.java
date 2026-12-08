@@ -126,4 +126,56 @@ public class MediaSaveIntegrationTest {
             assertArrayEquals(expected,java.nio.file.Files.readAllBytes(source.toPath()));
         }finally{source.delete();destination.delete();}
     }
+
+    @Test public void mixedUriAliasesAndDistinctProviderUrisCannotTruncateOriginal()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File folder=new File(ctx.getFilesDir(),"telegram_imports");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        File source=File.createTempFile("ta-alias-",".bin",folder);
+        byte[] expected=new byte[512*1024+17];new java.util.Random(339).nextBytes(expected);
+        try{
+            java.nio.file.Files.write(source.toPath(),expected);
+            Uri local=Uri.fromFile(source);
+            Uri provider=androidx.core.content.FileProvider.getUriForFile(ctx,ctx.getPackageName()+".files",source);
+            Uri other=provider.buildUpon().appendQueryParameter("qa-alias","1").build();
+            assertNotEquals(local,provider);assertNotEquals(provider,other);
+            android.system.StructStat original=android.system.Os.stat(source.getAbsolutePath());
+            for(Uri uri:new Uri[]{provider,other}){
+                try(android.os.ParcelFileDescriptor fd=ctx.getContentResolver().openFileDescriptor(uri,"r")){
+                    assertNotNull(fd);
+                    android.system.StructStat stat=android.system.Os.fstat(fd.getFileDescriptor());
+                    assertTrue(android.system.OsConstants.S_ISREG(stat.st_mode));
+                    assertEquals(original.st_dev,stat.st_dev);assertEquals(original.st_ino,stat.st_ino);
+                }
+            }
+            for(Uri[] pair:new Uri[][]{{local,provider},{provider,local},{provider,other},{other,provider}}){
+                // First prove the guard itself, before invoking the real copy.
+                try{MediaSaver.requireDistinct(ctx,pair[0],pair[1]);fail("Aliased backing file must be rejected");}
+                catch(MediaSaver.SameSourceException good){}
+                try{MediaSaver.copy(ctx,pair[0],pair[1]);fail("Aliased copy must never open output");}
+                catch(MediaSaver.SameSourceException good){}
+                assertArrayEquals(expected,java.nio.file.Files.readAllBytes(source.toPath()));
+            }
+        }finally{source.delete();}
+    }
+
+    @Test public void distinctRegularProviderFilesStillCopyExactly()throws Exception{
+        Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File folder=new File(ctx.getFilesDir(),"telegram_imports");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        File source=File.createTempFile("ta-provider-source-",".bin",folder);
+        File destination=File.createTempFile("ta-provider-target-",".bin",folder);
+        byte[] expected=new byte[384*1024+29];new java.util.Random(340).nextBytes(expected);
+        try{
+            java.nio.file.Files.write(source.toPath(),expected);
+            try(java.io.RandomAccessFile old=new java.io.RandomAccessFile(destination,"rw")){old.setLength(1024*1024);}
+            Uri from=androidx.core.content.FileProvider.getUriForFile(ctx,ctx.getPackageName()+".files",source);
+            Uri to=androidx.core.content.FileProvider.getUriForFile(ctx,ctx.getPackageName()+".files",destination);
+            assertNotEquals(from,to);
+            MediaSaver.requireDistinct(ctx,from,to);
+            assertEquals(expected.length,MediaSaver.copy(ctx,from,to));
+            assertArrayEquals(expected,java.nio.file.Files.readAllBytes(source.toPath()));
+            assertArrayEquals(expected,java.nio.file.Files.readAllBytes(destination.toPath()));
+        }finally{source.delete();destination.delete();}
+    }
 }
