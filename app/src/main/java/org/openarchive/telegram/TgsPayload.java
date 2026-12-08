@@ -48,7 +48,71 @@ final class TgsPayload {
             }
             checkInterrupted();
             // ByteArrayOutputStream.toString(Charset) is absent on older Android.
-            return new String(result.toByteArray(),StandardCharsets.UTF_8);
+            String json=new String(result.toByteArray(),StandardCharsets.UTF_8);
+            new JsonGuard(json).validate();
+            return json;
+        }
+    }
+    // Reject excessive nesting and non-standard JSON before Android JSONObject or
+    // Lottie can recursively parse attacker-controlled shapes. No AST allocation.
+    static final int MAX_JSON_DEPTH=64;
+    private static final class JsonGuard {
+        private final String s;
+        private int p;
+        JsonGuard(String s){this.s=s;}
+        private IOException invalid(){return new IOException("Некорректный JSON TGS");}
+        private char peek(){return p<s.length()?s.charAt(p):'\0';}
+        private char next()throws IOException{
+            if(p>=s.length())throw invalid();
+            if((p&4095)==0)checkInterrupted();
+            return s.charAt(p++);
+        }
+        private boolean take(char c)throws IOException{if(p<s.length()&&peek()==c){next();return true;}return false;}
+        private void expect(char c)throws IOException{if(!take(c))throw invalid();}
+        private void space()throws IOException{while(p<s.length()&&(peek()==' '||peek()=='\t'||peek()=='\r'||peek()=='\n'))next();}
+        void validate()throws IOException{
+            checkInterrupted();space();
+            if(peek()!='{')throw invalid();
+            value(0);space();if(p!=s.length())throw invalid();checkInterrupted();
+        }
+        private void value(int depth)throws IOException{
+            space();char c=peek();
+            if(c=='{'||c=='['){
+                if(depth>=MAX_JSON_DEPTH)throw new IOException("Слишком глубокий JSON TGS");
+                boolean object=c=='{';char close=object?'}':']';next();space();
+                if(take(close))return;
+                do{
+                    space();if(object){string();space();expect(':');}
+                    value(depth+1);space();
+                    if(take(close))return;
+                    expect(',');
+                }while(true);
+            }
+            if(c=='"'){string();return;}
+            if(c=='t'){literal("true");return;}
+            if(c=='f'){literal("false");return;}
+            if(c=='n'){literal("null");return;}
+            number();
+        }
+        private void literal(String word)throws IOException{for(int i=0;i<word.length();i++)expect(word.charAt(i));}
+        private void string()throws IOException{
+            expect('"');
+            while(true){
+                char c=next();if(c=='"')return;if(c<32)throw invalid();
+                if(c!='\\')continue;
+                c=next();
+                if(c=='u'){
+                    for(int i=0;i<4;i++){char h=next();if(!digit(h)&&!(h>='a'&&h<='f')&&!(h>='A'&&h<='F'))throw invalid();}
+                }else if(c!='"'&&c!='\\'&&c!='/'&&c!='b'&&c!='f'&&c!='n'&&c!='r'&&c!='t')throw invalid();
+            }
+        }
+        private static boolean digit(char c){return c>='0'&&c<='9';}
+        private void digits()throws IOException{if(!digit(peek()))throw invalid();while(digit(peek()))next();}
+        private void number()throws IOException{
+            take('-');
+            if(!take('0'))digits();
+            if(take('.'))digits();
+            if(take('e')||take('E')){if(!take('+'))take('-');digits();}
         }
     }
 }
