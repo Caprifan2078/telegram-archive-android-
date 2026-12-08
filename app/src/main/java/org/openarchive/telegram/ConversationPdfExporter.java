@@ -216,7 +216,9 @@ final class ConversationPdfExporter {
             return;
         }
         boolean round="round".equals(kind);
-        float maxW=round?158:sticker?180:WIDTH-2*MARGIN-24,maxH=round?158:sticker?180:420;
+        boolean compact=round||sticker;
+        // Sticker and round previews are small inline media, not full-width photographs.
+        float maxW=round?132:sticker?120:WIDTH-2*MARGIN-24,maxH=round?132:sticker?120:420;
         float factor=Math.min(maxW/bitmap.getWidth(),maxH/bitmap.getHeight());
         float bw=bitmap.getWidth()*factor,bh=bitmap.getHeight()*factor;
         if(round){bw=bh=Math.min(bw,bh);}
@@ -228,8 +230,12 @@ final class ConversationPdfExporter {
         ensure((int)Math.ceil(bh)+10+Math.min(captionHeight,BOTTOM-TOP-(int)Math.ceil(bh)-10));
         paragraph(caption,10,true,BLUE,true);
         ensure((int)Math.ceil(bh)+10);
-        background((int)Math.ceil(bh)+10,bubbleColor);
-        Canvas c=page.getCanvas();float left=MARGIN+12+(WIDTH-2*MARGIN-24-bw)/2,top=y+5;
+        Canvas c=page.getCanvas();
+        float left=compact?MARGIN+12:MARGIN+12+(WIDTH-2*MARGIN-24-bw)/2,top=y+5;
+        if(compact){
+            graphics.setColor(bubbleColor);
+            c.drawRoundRect(MARGIN,y,left+bw+12,y+(int)Math.ceil(bh)+10,8,8,graphics);
+        }else background((int)Math.ceil(bh)+10,bubbleColor);
         RectF dest=new RectF(left,top,left+bw,top+bh);
         c.save();
         Path mask=new Path();if(round)mask.addOval(dest,Path.Direction.CW);else mask.addRoundRect(dest,6,6,Path.Direction.CW);
