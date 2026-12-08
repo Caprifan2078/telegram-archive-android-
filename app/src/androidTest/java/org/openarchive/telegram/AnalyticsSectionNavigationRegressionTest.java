@@ -154,7 +154,7 @@ public final class AnalyticsSectionNavigationRegressionTest {
                     "Активность за 24 часа · максимум 9 сообщений в час",true);
                 assertTrue("Actual 24-hour overview must be present",fullDay instanceof HourlyActivityChart);
                 assertTrue("Full-day plot must fit the screen",fullDay.getWidth()>0&&fullDay.getWidth()<=a.getResources().getDisplayMetrics().widthPixels);
-                assertNotNull("Peak visible without horizontal scrolling",has(a,"Пик: 10:00–10:59 · 9 сообщений"));
+                assertNotNull("Peak visible without horizontal scrolling",has(a,"Пик: 10:00–11:59 · по 9 сообщений в час"));
                 View toggle=find(a.getWindow().getDecorView(),"Развернуть точные значения по часам",true);
                 assertNotNull("Exact hour disclosure is required",toggle);
                 assertNull("Do not build the detailed scroll chart before it is opened",

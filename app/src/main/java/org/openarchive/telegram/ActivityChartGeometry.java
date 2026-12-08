@@ -21,4 +21,27 @@ final class ActivityChartGeometry {
     static int inset(int cellWidth,int desired){
         return Math.min(Math.max(0,desired),Math.max(0,(cellWidth-1)/2));
     }
+
+    /** Tied maxima are a property of the data, not a unique peak. */
+    static String peakLabel(long[] values){
+        if(values.length!=HOURS)throw new IllegalArgumentException("Expected 24 hours");
+        long max=maximum(values);if(max==0)return "";
+        int first=-1,ties=0;
+        for(int i=0;i<HOURS;i++)if(values[i]==max){if(first<0)first=i;ties++;}
+        int last=first;
+        while(last+1<HOURS&&values[last+1]==max)last++;
+        String count=max+" "+messageWord(max);
+        if(ties==1)return "Пик: "+range(first,last)+" · "+count;
+        if(ties==HOURS)return "Пик: все 24 часа · по "+count+" в час";
+        int other=ties-(last-first+1);
+        return "Пик: "+range(first,last)+(other>0?" и ещё "+other+" ч":"")+" · по "+count+" в час";
+    }
+    private static String range(int first,int last){
+        return String.format(java.util.Locale.ROOT,"%02d:00–%02d:59",first,last);
+    }
+    private static String messageWord(long count){
+        long tens=count%100,ones=count%10;
+        if(tens>=11&&tens<=14)return "сообщений";
+        return ones==1?"сообщение":ones>=2&&ones<=4?"сообщения":"сообщений";
+    }
 }
