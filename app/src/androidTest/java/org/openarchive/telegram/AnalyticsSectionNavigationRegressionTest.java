@@ -150,6 +150,22 @@ public final class AnalyticsSectionNavigationRegressionTest {
             instrument.runOnMainSync(()->{
                 assertNotNull(has(a,"Тепловая карта · день недели × час"));
                 assertNull(has(a,"Вся история переписки · по годам"));
+                View fullDay=find(a.getWindow().getDecorView(),
+                    "Активность за 24 часа · максимум 9 сообщений в час",true);
+                assertTrue("Actual 24-hour overview must be present",fullDay instanceof HourlyActivityChart);
+                assertTrue("Full-day plot must fit the screen",fullDay.getWidth()>0&&fullDay.getWidth()<=a.getResources().getDisplayMetrics().widthPixels);
+                assertNotNull("Peak visible without horizontal scrolling",has(a,"Пик: 10:00–10:59 · 9 сообщений"));
+                View toggle=find(a.getWindow().getDecorView(),"Развернуть точные значения по часам",true);
+                assertNotNull("Exact hour disclosure is required",toggle);
+                assertNull("Do not build the detailed scroll chart before it is opened",
+                    find(a.getWindow().getDecorView(),"23:00–23:59: 0 сообщений",true));
+                assertTrue(toggle.performClick());
+                View zero=find(a.getWindow().getDecorView(),"23:00–23:59: 0 сообщений",true);
+                View busy=find(a.getWindow().getDecorView(),"10:00–10:59: 9 сообщений",true);
+                assertNotNull("Last hour remains reachable",zero);assertNotNull("Actual SQL count preserved",busy);
+                assertTrue(zero.performClick());assertNotNull(has(a,"23:00–23:59 · 0 сообщений"));
+                assertTrue(busy.performClick());assertNotNull(has(a,"10:00–10:59 · 9 сообщений"));
+                assertTrue(toggle.performClick());assertFalse("Collapsed detail must be hidden",busy.isShown());
             });
             navigate(a,"Участники","people");
             instrument.runOnMainSync(()->{
