@@ -4966,16 +4966,7 @@ public class MainActivity extends Activity {
             }
         }
         LinearLayout hours=analyticsCard("Когда пишут · 00:00–24:00");
-        
-        ArrayList<String> hLabels=new ArrayList<>(),hFull=new ArrayList<>();
-        for(int i=0;i<24;i++){hLabels.add(i%3==0?String.format(Locale.ROOT,"%02d",i):"·");
-            hFull.add(String.format(Locale.ROOT,"%02d:00–%02d:59",i,i));}
-        analyticsBarChart(hours,hLabels,hFull,activity.hours,21,110);
-        
-        int busiest=activity.busiestHour();
-        if(busiest>=0)analyticsText(hours,"Пик: "+String.format(Locale.ROOT,"%02d:00–%02d:59",busiest,busiest)+
-            " · "+activity.hours[busiest]+" сообщений",ACCENT,13);
-        if(activity.validHour==0)analyticsText(hours,"Нет сообщений с распознанным часом.",SUB,12);
+        renderHourlyActivity(hours,activity.hours);
         LinearLayout heat=analyticsCard("Тепловая карта · день недели × час");
         analyticsText(heat,AnalyticsDisplayCopy.HEATMAP_DESCRIPTION,SUB,12);
         analyticsHeatmap(heat,activity);
@@ -5004,6 +4995,49 @@ public class MainActivity extends Activity {
             emojis.addView(e);e.setOnClickListener(v->{q=emoji.value;deep=true;searchOffset=0;screen="search";showPage();});
         }
         analyticsText(facts,"Сессия — условный отрезок общения после паузы ≥6 часов, а не доказательство ответа конкретному человеку. Ночные часы и дни недели не переводятся между часовыми поясами.",SUB,11);
+    }
+    /** A compact all-day overview; preserve the exact, interactive hourly graph on demand. */
+    private void renderHourlyActivity(LinearLayout parent,long[] values){
+        final long[] counts=values.clone();
+        final long max=ActivityChartGeometry.maximum(counts);
+        if(max==0){
+            analyticsText(parent,"Нет сообщений с распознанным часом.",SUB,12);
+            return;
+        }
+        int peak=0;for(int i=1;i<counts.length;i++)if(counts[i]>counts[peak])peak=i;
+        analyticsText(parent,"Пик: "+String.format(Locale.ROOT,"%02d:00–%02d:59",peak,peak)+
+            " · "+counts[peak]+" сообщений",ACCENT,13);
+        analyticsText(parent,"Сообщения за каждый час · шкала 0–"+max,SUB,12);
+        HourlyActivityChart overview=new HourlyActivityChart(this,counts,ACCENT,ViewerUi.mix(PANEL,SUB,35));
+        parent.addView(overview,p(-1,104));
+        LinearLayout labels=row();labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        parent.addView(labels,p(-1,-2));
+        for(int hour=0;hour<24;hour+=4){
+            TextView tick=text(String.format(Locale.ROOT,"%02d",hour),11,SUB);
+            tick.setSingleLine(true);tick.setPadding(0,px(4),0,px(5));
+            labels.addView(tick,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        TextView disclosure=secondaryDisclosure("Точные значения по часам  ▾");
+        disclosure.setMinHeight(px(48));
+        parent.addView(disclosure,p(-1,-2));
+        LinearLayout details=column();details.setVisibility(View.GONE);
+        parent.addView(details,p(-1,-2));
+        disclosure.setContentDescription("Развернуть точные значения по часам");
+        disclosure.setOnClickListener(v->{
+            boolean expand=details.getVisibility()!=View.VISIBLE;
+            if(expand&&details.getChildCount()==0){
+                analyticsText(details,"Листай столбцы вправо. Нажми на час для точного значения.",SUB,12);
+                ArrayList<String> shortLabels=new ArrayList<>(),fullLabels=new ArrayList<>();
+                for(int i=0;i<24;i++){
+                    shortLabels.add(String.format(Locale.ROOT,"%02d",i));
+                    fullLabels.add(String.format(Locale.ROOT,"%02d:00–%02d:59",i,i));
+                }
+                analyticsBarChart(details,shortLabels,fullLabels,counts,21,110);
+            }
+            details.setVisibility(expand?View.VISIBLE:View.GONE);
+            disclosure.setText(expand?"Свернуть точные значения  ▴":"Точные значения по часам  ▾");
+            disclosure.setContentDescription(expand?"Свернуть точные значения по часам":"Развернуть точные значения по часам");
+        });
     }
     /** Exact values remain visible at narrow widths and with large system fonts. */
     private void analyticsBarChart(LinearLayout parent,List<String> labels,List<String> details,long[] values,int widthDp,int heightDp){
@@ -5036,10 +5070,15 @@ public class MainActivity extends Activity {
             LinearLayout cell=column();cell.setGravity(Gravity.CENTER_HORIZONTAL);cell.setPadding(px(3),px(3),px(3),px(3));
             columns.addView(cell,p(cellWidth,-2));
             TextView countText=text(analyticsShortCount(count),11,FG);countText.setGravity(Gravity.CENTER);cell.addView(countText,p(-1,22));
-            FrameLayout track=new FrameLayout(this);track.setBackground(shape(ViewerUi.mix(PANEL,CHIP,60),6));cell.addView(track,p(24,104));
-            View fill=new View(this);fill.setBackground(shape(ACCENT,6));
-            int height=count==0?0:Math.max(2,(int)Math.round(104d*count/Math.max(1,max)));
-            track.addView(fill,new FrameLayout.LayoutParams(-1,px(height),Gravity.BOTTOM));
+            FrameLayout track=new FrameLayout(this);cell.addView(track,p(24,104));
+            int height=ActivityChartGeometry.height(count,max,px(103),px(2));
+            if(height>0){
+                View fill=new View(this);fill.setBackground(shape(ACCENT,4));
+                FrameLayout.LayoutParams bar=new FrameLayout.LayoutParams(-1,height,Gravity.BOTTOM);
+                bar.bottomMargin=px(1);track.addView(fill,bar);
+            }
+            View baseline=new View(this);baseline.setBackgroundColor(ViewerUi.mix(PANEL,SUB,35));
+            track.addView(baseline,new FrameLayout.LayoutParams(-1,px(1),Gravity.BOTTOM));
             TextView label=text(labels.get(i),11,SUB);label.setGravity(Gravity.CENTER);label.setMaxLines(2);cell.addView(label,p(-1,34));
             cell.setContentDescription(detail+": "+count+" сообщений");cell.setFocusable(true);
             cell.setOnClickListener(v->{selectedDetail.setText(detail+" · "+count+" сообщений");selectedDetail.announceForAccessibility(selectedDetail.getText());});
