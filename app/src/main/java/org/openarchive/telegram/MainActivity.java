@@ -8244,19 +8244,26 @@ public class MainActivity extends Activity {
         final DocumentFolder source=folder;
         final String archive=activeKey;
         final int token=loadToken;
+        final String key=MediaPreviewWork.cacheKey(archive,source.uriFor(source.rootId()).toString(),path,"tgs",0);
         final TextView state=text("◌",24,ACCENT);
         state.setGravity(Gravity.CENTER);
         state.setContentDescription("Загружается анимированный стикер");
         target.addView(state,new FrameLayout.LayoutParams(-1,-1));
-        final LottieComposition cached=tgsCompositions.get(archive+":"+path);
+        final LottieComposition cached=tgsCompositions.get(key);
         if(cached!=null){setTgsPreview(target,state,cached);return;}
-        mediaWorker.execute(()->{
-            LottieComposition composition=null;
-            try{
+        final java.lang.ref.WeakReference<FrameLayout> destination=new java.lang.ref.WeakReference<>(target);
+        final java.lang.ref.WeakReference<TextView> placeholder=new java.lang.ref.WeakReference<>(state);
+        // Static stickers are disposable previews, unlike explicitly opened animations.
+        submitPreview(token,()->{
+            if(token!=loadToken||destination.get()==null||placeholder.get()==null)return;
+            LottieComposition composition=tgsCompositions.get(key);
+            if(composition==null)try{
                 Uri uri=source.resolve(path);
+                if(token!=loadToken)return;
                 if(uri==null)throw new IOException("TGS не найден");
                 try(InputStream raw=getContentResolver().openInputStream(uri)){
                     String json=TgsPayload.decode(raw);
+                    if(token!=loadToken)return;
                     JSONObject payload=new JSONObject(json);
                     TgsPrecompSafety.requireAcyclic(payload);
                     if(!payload.has("layers")||!payload.has("fr")||payload.optDouble("fr")<=0)
@@ -8268,14 +8275,16 @@ public class MainActivity extends Activity {
             }catch(Exception ignored){}
             final LottieComposition ready=composition;
             runOnUiThread(()->{
-                if(isFinishing()||token!=loadToken||!archive.equals(activeKey)||target.getParent()==null)return;
+                if(isFinishing()||isDestroyed()||token!=loadToken||source!=folder||!archive.equals(activeKey))return;
+                FrameLayout box=destination.get();TextView loading=placeholder.get();
+                if(box==null||loading==null||box.getParent()==null||loading.getParent()!=box)return;
                 if(ready!=null){
-                    tgsCompositions.put(archive+":"+path,ready);
-                    setTgsPreview(target,state,ready);
+                    tgsCompositions.put(key,ready);
+                    setTgsPreview(box,loading,ready);
                 }else{
-                    state.setText("⚠");
-                    state.setTextSize(16);
-                    state.setContentDescription("Не удалось показать стикер. Нажмите, чтобы открыть отдельно");
+                    loading.setText("⚠");
+                    loading.setTextSize(16);
+                    loading.setContentDescription("Не удалось показать стикер. Нажмите, чтобы открыть отдельно");
                 }
             });
         });
