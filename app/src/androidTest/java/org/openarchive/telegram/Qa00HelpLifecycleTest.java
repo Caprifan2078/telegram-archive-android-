@@ -28,18 +28,55 @@ public class Qa00HelpLifecycleTest {
         assertNotNull("Missing control "+text,v);v.click();device.waitForIdle();
     }
     private void shown(String text){assertNotNull("Missing "+text,device.wait(Until.findObject(By.textContains(text)),15000));}
-    private void scrollDrawerToHelp(){
-        for(int i=0;i<10;i++){
-            UiObject2 item=device.findObject(By.textContains("Помощь и инструкция"));
-            UiObject2 section=device.findObject(By.textContains("Помощь и диагностика"));
-            if(item==null&&section!=null&&!section.getVisibleBounds().isEmpty()){section.click();device.waitForIdle();continue;}
-            if(item!=null&&!item.getVisibleBounds().isEmpty()){item.click();device.waitForIdle();return;}
-            UiObject2 scroll=device.findObject(By.clazz("android.widget.ScrollView"));
-            assertNotNull("Drawer scroll area missing",scroll);Rect b;
-            try{b=scroll.getVisibleBounds();}catch(androidx.test.uiautomator.StaleObjectException stale){device.waitForIdle();continue;}
-            device.swipe(b.centerX(),b.top+b.height()*3/4,b.centerX(),b.top+b.height()/4,25);device.waitForIdle();
+    private void scrollDrawerToHelp()throws Exception{
+        // Wait for the actual new window, not simply the previous action-sheet
+        // click's accessibility idle. A moving or partially visible target can
+        // otherwise send the tap into the drawer scrim.
+        try{
+            assertNotNull("Tools drawer did not open",
+                device.wait(Until.findObject(By.desc("Меню инструментов")),15000));
+            long deadline=android.os.SystemClock.uptimeMillis()+20000;
+            boolean requestedExpansion=false;
+            int scrolls=0;
+            while(android.os.SystemClock.uptimeMillis()<deadline){
+                try{
+                    UiObject2 scroll=device.findObject(By.desc("Меню инструментов"));
+                    if(scroll==null){android.os.SystemClock.sleep(100);continue;}
+                    Rect area=scroll.getVisibleBounds();
+                    if(area.width()<80||area.height()<100){android.os.SystemClock.sleep(100);continue;}
+                    UiObject2 item=device.findObject(By.descStartsWith("Помощь и инструкция."));
+                    if(item!=null&&fullyInside(item.getVisibleBounds(),area)){
+                        item.click();device.waitForIdle();
+                        return;
+                    }
+                    UiObject2 closed=device.findObject(By.desc("Развернуть Помощь и диагностика"));
+                    if(!requestedExpansion&&closed!=null&&fullyInside(closed.getVisibleBounds(),area)){
+                        closed.click();requestedExpansion=true;
+                        assertNotNull("Help group did not expand",
+                            device.wait(Until.findObject(By.desc("Свернуть Помощь и диагностика")),5000));
+                        device.waitForIdle();continue;
+                    }
+                    if(scrolls>=10)break;
+                    // Scroll only inside the drawer itself, never the scrim.
+                    device.swipe(area.centerX(),area.bottom-area.height()/4,
+                        area.centerX(),area.top+area.height()/4,25);
+                    scrolls++;device.waitForIdle();
+                }catch(androidx.test.uiautomator.StaleObjectException stale){
+                    android.os.SystemClock.sleep(100);
+                }
+            }
+            fail("Help entry unavailable in drawer");
+        }catch(AssertionError failure){
+            // Preserve real synthetic UI evidence, never bypass a failed action.
+            try{
+                device.executeShellCommand("screencap -p /sdcard/Download/qa338-help-failure.png");
+                device.executeShellCommand("uiautomator dump /sdcard/Download/qa338-help-failure.xml");
+            }catch(java.io.IOException diagnostic){failure.addSuppressed(diagnostic);}
+            throw failure;
         }
-        fail("Help entry unavailable in drawer");
+    }
+    private static boolean fullyInside(Rect target,Rect container){
+        return target.width()>=40&&target.height()>=32&&container.contains(target);
     }
     @Test public void recreationKeepsHelpChapterAndReturnToOriginalChat()throws Exception{
         Context ctx=InstrumentationRegistry.getInstrumentation().getTargetContext();
