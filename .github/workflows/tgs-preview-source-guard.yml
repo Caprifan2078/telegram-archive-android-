@@ -37,6 +37,11 @@ jobs:
           cache-read-only: false
       - name: Android SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Host TGS streaming and resource-limit regressions
+        run: |
+          javac --release 17 -encoding UTF-8 -d /tmp/tgs-stream app/src/main/java/org/openarchive/telegram/TgsPayload.java qa/host_tests/TgsHostCheck.java qa/host_tests/TgsStreamHostCheck.java
+          java -cp /tmp/tgs-stream org.openarchive.telegram.TgsHostCheck
+          java -cp /tmp/tgs-stream org.openarchive.telegram.TgsStreamHostCheck
       - name: Compile app and instrumentation
         run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
       - name: Enable KVM
