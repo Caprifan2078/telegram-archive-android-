@@ -120,10 +120,8 @@ public class MainActivity extends Activity {
     private char[] pendingCapsulePassword;
     private String pendingCapsuleKey;
     private AlertDialog archivePasswordDialog;
-    private DocumentFolder pendingMediaSaveRoot;
-    private String pendingMediaSavePath;
-    private MediaSavePolicy.Spec pendingMediaSaveSpec;
-    private String pendingMessageText;
+    private PendingPickerExport.Media pendingMediaExport;
+    private PendingPickerExport.Text pendingTextExport;
     private static final int SAVE_CONVERSATION_PDF_REQUEST=118,SPEECH_TRANSCRIPT_REQUEST=120;
     private java.lang.ref.WeakReference<InlineTranscriptView> speechReturnView;
     private boolean speechActivityPending;
@@ -310,6 +308,10 @@ public class MainActivity extends Activity {
             if(restoredAvatarUsers!=null)pendingAvatarUsers=restoredAvatarUsers;
             if(!isPersonalImageRequest(pendingImageRequest)||pendingImageChatKey.isEmpty())clearPersonalImageRequest();
             pendingPdfKey=state.getString("ta_pending_pdf_key");pendingPdfName=state.getString("ta_pending_pdf_name");pendingPdfMedia=state.getBoolean("ta_pending_pdf_media",true);
+            pendingMediaExport=PendingPickerExport.Media.restore(state.getString("ta_pending_media_archive"),
+                state.getString("ta_pending_media_path"),state.getString("ta_pending_media_root_hash"));
+            pendingTextExport=PendingPickerExport.Text.restore(state.getString("ta_pending_text_archive"),
+                state.getLong("ta_pending_text_id",-1),state.getString("ta_pending_text_hash"));
             home=state.getBoolean("ta_home",true);screen=state.getString("ta_screen","chat");
             savedFavoritesOnly=state.getBoolean("ta_saved_favorites",false);noteDraft=state.getString("ta_note_draft","");
             savedNotesOffset=Math.max(0,state.getInt("ta_saved_notes_offset",0));
@@ -380,6 +382,17 @@ public class MainActivity extends Activity {
         state.putInt("ta_pending_image_request",pendingImageRequest);
         state.putStringArrayList("ta_pending_avatar_users",new ArrayList<>(pendingAvatarUsers));
         state.putString("ta_pending_pdf_key",pendingPdfKey);state.putString("ta_pending_pdf_name",pendingPdfName);state.putBoolean("ta_pending_pdf_media",pendingPdfMedia);
+        // Bounded references only: no message body or media bytes in saved state.
+        if(pendingMediaExport!=null){
+            state.putString("ta_pending_media_archive",pendingMediaExport.archive);
+            state.putString("ta_pending_media_path",pendingMediaExport.path);
+            state.putString("ta_pending_media_root_hash",pendingMediaExport.rootDigest);
+        }
+        if(pendingTextExport!=null){
+            state.putString("ta_pending_text_archive",pendingTextExport.archive);
+            state.putLong("ta_pending_text_id",pendingTextExport.messageId);
+            state.putString("ta_pending_text_hash",pendingTextExport.digest);
+        }
         if("help".equals(screen)){
             state.putBoolean("ta_help_return_home",helpReturnHome);state.putString("ta_help_return_screen",helpReturnScreen);
             state.putInt("ta_help_category",helpCategory);state.putInt("ta_help_shelf",helpShelf);state.putInt("ta_help_chapter",helpChapter);
@@ -3816,50 +3829,58 @@ public class MainActivity extends Activity {
             pendingBatchFiles=null;pendingBatchSource=null;
             if(result==RESULT_OK&&data!=null&&data.getData()!=null&&prepared!=null&&source!=null){
                 startBatchExport(prepared,source,downloads,data.getData());
-            }
+            }else if(result==RESULT_OK)toast("Выбор файлов утрачен. Повтори пакетное сохранение.");
             return;
         }
         if(request==SAVE_MEDIA_REQUEST){
-            DocumentFolder sourceFolder=pendingMediaSaveRoot;
-            String sourcePath=pendingMediaSavePath;
-            pendingMediaSaveRoot=null;pendingMediaSavePath=null;pendingMediaSaveSpec=null;
-            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&sourceFolder!=null&&sourcePath!=null){
-                Uri destination=data.getData();
-                status.setText("Сохраняю файл в выбранную папку…");
-                worker.execute(()->{
-                    try{
-                        Uri source=sourceFolder.resolve(sourcePath);
-                        if(source==null)throw new IOException("Исходное медиа не найдено");
-                        long bytes=MediaSaver.copy(this,source,destination);
-                        if(bytes==0)throw new IOException("Исходный файл пуст");
-                        runOnUiThread(()->toast("Сохранено · "+(bytes/1024)+" КБ"));
-                    }catch(Exception error){
-                        // ACTION_CREATE_DOCUMENT may return a pre-existing document.
-                        // Never delete a picker-owned destination on copy failure.
-                        runOnUiThread(()->toast("Не удалось сохранить: "+error.getMessage()+". Проверь выбранный файл."));
-                    }
-                });
+            PendingPickerExport.Media pending=pendingMediaExport;pendingMediaExport=null;
+            if(result!=RESULT_OK||data==null||data.getData()==null)return;
+            String sourceTree=pending==null?null:treeForArchive(pending.archive);
+            if(pending==null||!canOpenQuoteArchive(pending.archive)||!pending.matchesRoot(sourceTree)){
+                toast("Источник сохранения изменился или недоступен. Повтори экспорт.");return;
             }
+            Uri destination=data.getData();
+            status.setText("Сохраняю файл в выбранную папку…");
+            worker.execute(()->{
+                try{
+                    DocumentFolder sourceFolder=sourceTree.startsWith("local:")?
+                        new DocumentFolder(getContentResolver(),new java.io.File(sourceTree.substring(6))):
+                        new DocumentFolder(getContentResolver(),Uri.parse(sourceTree));
+                    Uri source=sourceFolder.resolve(pending.path);
+                    if(source==null)throw new IOException("Исходное медиа не найдено");
+                    long bytes=MediaSaver.copy(this,source,destination);
+                    if(bytes==0)throw new IOException("Исходный файл пуст");
+                    runOnUiThread(()->toast("Сохранено · "+(bytes/1024)+" КБ"));
+                }catch(Exception error){
+                    // ACTION_CREATE_DOCUMENT may return a pre-existing document.
+                    // Never delete a picker-owned destination on copy failure.
+                    runOnUiThread(()->toast("Не удалось сохранить: "+error.getMessage()+". Проверь выбранный файл."));
+                }
+            });
             return;
         }
         if(request==SAVE_TEXT_REQUEST){
-            String textToWrite=pendingMessageText;pendingMessageText=null;
-            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&textToWrite!=null){
-                Uri destination=data.getData();
-                worker.execute(()->{
-                    try{
-                        try(OutputStream output=getContentResolver().openOutputStream(destination,"wt")){
-                            if(output==null)throw new IOException("Нет доступа к документу");
-                            output.write(textToWrite.getBytes(StandardCharsets.UTF_8));
-                            output.flush();
-                        }
-                        runOnUiThread(()->toast("Сообщение сохранено в TXT"));
-                    }catch(Exception error){
-                        // This document belongs to the picker, not necessarily this export.
-                        runOnUiThread(()->toast("Не удалось сохранить: "+error.getMessage()+". Проверь выбранный файл."));
-                    }
-                });
+            PendingPickerExport.Text pending=pendingTextExport;pendingTextExport=null;
+            if(result!=RESULT_OK||data==null||data.getData()==null)return;
+            if(pending==null||!canOpenQuoteArchive(pending.archive)){
+                toast("Исходная переписка недоступна. Повтори экспорт.");return;
             }
+            Uri destination=data.getData();
+            worker.execute(()->{
+                try{
+                    // Verify the exact selected message before opening a potentially
+                    // existing destination, including after process recreation.
+                    byte[] verified=pending.verifiedBytes(MessageDb.readPickerExportBody(this,pending.archive,pending.messageId));
+                    try(OutputStream output=getContentResolver().openOutputStream(destination,"wt")){
+                        if(output==null)throw new IOException("Нет доступа к документу");
+                        output.write(verified);
+                        output.flush();
+                    }
+                    runOnUiThread(()->toast("Сообщение сохранено в TXT"));
+                }catch(Exception error){
+                    runOnUiThread(()->toast("Не удалось сохранить: "+error.getMessage()+". Проверь выбранный файл."));
+                }
+            });
             return;
         }
         if(request==CAPSULE_EXPORT_REQUEST){
@@ -7004,11 +7025,14 @@ public class MainActivity extends Activity {
     }
     private void saveMessageText(MessageDb.Item m){
         if(m.body==null||m.body.isEmpty()){toast("У сообщения нет текста. Для медиа выбери «Сохранить вложение»");return;}
-        pendingMessageText=m.body;
+        pendingTextExport=PendingPickerExport.Text.create(activeKey,m.id,m.body);
+        if(pendingTextExport==null||!canOpenQuoteArchive(activeKey)){
+            pendingTextExport=null;toast("Исходная переписка недоступна");return;
+        }
         Intent picker=new Intent(Intent.ACTION_CREATE_DOCUMENT);
         picker.setType("text/plain");picker.addCategory(Intent.CATEGORY_OPENABLE);
         picker.putExtra(Intent.EXTRA_TITLE,"TelegramArchive_message_"+m.id+".txt");
-        try{startActivityForResult(picker,SAVE_TEXT_REQUEST);}catch(Exception e){pendingMessageText=null;toast("Не удалось открыть выбор папки");}
+        try{startActivityForResult(picker,SAVE_TEXT_REQUEST);}catch(Exception e){pendingTextExport=null;toast("Не удалось открыть выбор папки");}
     }
     private void toggleStar(long id){
         final String archive=activeKey;
@@ -8052,17 +8076,25 @@ public class MainActivity extends Activity {
     }
     private void saveAttachment(MessageDb.Attachment a,boolean downloads){
         MediaSavePolicy.Spec spec=MediaSavePolicy.plan(a.path,a.kind,downloads);
+        final DocumentFolder sourceFolder=folder;
+        final String sourceArchive=activeKey;
         Runnable save=()->{
-            DocumentFolder sourceFolder=folder;
             if(sourceFolder==null){toast("Не выбрана папка с медиа");return;}
+            if(!sourceArchive.equals(activeKey)||sourceFolder!=folder){
+                toast("Переписка изменилась. Повтори сохранение.");return;
+            }
             if(android.os.Build.VERSION.SDK_INT<29){
                 // Android 8–9: the system document picker provides scoped write permission.
-                pendingMediaSaveRoot=sourceFolder;pendingMediaSavePath=a.path;pendingMediaSaveSpec=spec;
+                pendingMediaExport=PendingPickerExport.Media.create(sourceArchive,a.path,sourceFolder.sourceToken());
+                if(pendingMediaExport==null||!canOpenQuoteArchive(sourceArchive)||
+                        !pendingMediaExport.matchesRoot(treeForArchive(sourceArchive))){
+                    pendingMediaExport=null;toast("Исходная папка недоступна");return;
+                }
                 Intent picker=new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 picker.addCategory(Intent.CATEGORY_OPENABLE);picker.setType(spec.mime);
                 picker.putExtra(Intent.EXTRA_TITLE,spec.filename);
                 try{startActivityForResult(picker,SAVE_MEDIA_REQUEST);}catch(Exception e){
-                    pendingMediaSaveRoot=null;pendingMediaSavePath=null;pendingMediaSaveSpec=null;
+                    pendingMediaExport=null;
                     toast("Не удалось выбрать папку");
                 }
                 return;
