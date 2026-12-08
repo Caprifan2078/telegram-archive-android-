@@ -103,7 +103,7 @@ adb shell dumpsys activity activities > app/build/ui-audit/activities-before.txt
 bash .github/scripts/emulator-preflight.sh app/build/ui-audit
 adb logcat -c
 result=0
-gradle --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true "-Pandroid.testInstrumentationRunnerArguments.class=$selector" || result=$?
+bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 connectedProtectedArchiveQaAndroidTest -PqaProtectedArchiveInstrumentation=true "-Pandroid.testInstrumentationRunnerArguments.class=$selector" || result=$?
 mkdir -p app/build/ui-audit
 adb logcat -d -t 5000 > app/build/ui-audit/logcat.txt || true
 # Preserve benchmark output even when general logcat rolls past the last test.
@@ -165,6 +165,12 @@ fi
 grep -E 'AnalystPerf:|TG_ARCHIVE_BENCH' app/build/ui-audit/logcat.txt | tail -n 40 || true
 if [[ "$result" != 0 ]]; then
   grep -E 'PatternSyntaxException|ExceptionInInitializerError|Caused by:|AssertionError' app/build/ui-audit/logcat.txt | tail -n 60 || true
+fi
+# Capture the real help-navigation failure before the emulator is destroyed.
+if [[ "$result" != 0 && ",$selector," == *,org.openarchive.telegram.Qa00HelpLifecycleTest,* ]]; then
+  for name in qa338-help-failure.png qa338-help-failure.xml; do
+    adb pull "/sdcard/Download/$name" "app/build/ui-audit/$name" || true
+  done
 fi
 # Preserve partial test evidence even if Gradle or a screenshot gate failed.
 report_status=0
