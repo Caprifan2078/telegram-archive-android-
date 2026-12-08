@@ -30,7 +30,18 @@ class MessageDb extends SQLiteOpenHelper {
     static final class Attachment {
         long id,messageId; String path,kind,author,date,body;
     }
-    MessageDb(Context ctx,String key){super(ctx,"default".equals(key)?"telegram_archive.db":"telegram_"+key+".db",null,16);}
+    private static String archiveDatabaseName(String key){return "default".equals(key)?"telegram_archive.db":"telegram_"+key+".db";}
+    MessageDb(Context ctx,String key){super(ctx,archiveDatabaseName(key),null,16);}
+    /** Read the original message without creating a missing archive or changing its schema. */
+    static String readPickerExportBody(Context context,String key,long id)throws java.io.IOException{
+        if(!PendingPickerExport.validArchive(key)||id<=0)throw new java.io.IOException("Неверный источник экспорта");
+        java.io.File file=context.getDatabasePath(archiveDatabaseName(key));
+        if(!file.isFile())throw new java.io.IOException("Исходная переписка не найдена");
+        try(SQLiteDatabase source=SQLiteDatabase.openDatabase(file.getPath(),null,SQLiteDatabase.OPEN_READONLY);
+            Cursor cursor=source.rawQuery("SELECT body FROM messages WHERE id=? LIMIT 1",new String[]{Long.toString(id)})){
+            return cursor.moveToFirst()?cursor.getString(0):null;
+        }
+    }
     @Override public void onConfigure(SQLiteDatabase d){super.onConfigure(d);d.enableWriteAheadLogging();}
     @Override public void onCreate(SQLiteDatabase d){
         d.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY,author TEXT,date_text TEXT,body TEXT,media TEXT,media_type TEXT,body_fold TEXT,author_fold TEXT)");
