@@ -48,8 +48,15 @@ jobs:
           java -cp /tmp/tgs-expansion org.openarchive.telegram.TgsExpansionHostCheck
       - name: Generate independent colored video fixtures
         run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=magenta:s=128x128:r=15:d=1 -c:v libvpx-vp9 -pix_fmt yuv420p -an app/src/androidTest/assets/qa-pdf-sticker.webm
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=cyan:s=128x128:r=15:d=1 -c:v libx264 -pix_fmt yuv420p -an app/src/androidTest/assets/qa-pdf-round.mp4
+          sha256sum app/src/androidTest/assets/qa-pdf-sticker.webm app/src/androidTest/assets/qa-pdf-round.mp4
       - name: Compile app and instrumentation
         run: bash .github/scripts/gradle-ci-retry.sh --no-daemon --max-workers=2 assembleProtectedArchiveQa assembleProtectedArchiveQaAndroidTest testProtectedArchiveQaUnitTest -PqaProtectedArchiveInstrumentation=true
       - name: Enable KVM

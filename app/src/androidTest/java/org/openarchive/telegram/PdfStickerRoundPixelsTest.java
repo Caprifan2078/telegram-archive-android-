@@ -65,6 +65,8 @@ public final class PdfStickerRoundPixelsTest {
                 report=ConversationPdfExporter.write(db,key,out,ctx,new DocumentFolder(ctx.getContentResolver(),folder),true);
             }
             assertEquals("Four actual previews",4,report.previews);assertEquals(1,report.missing);
+            assertEquals(Integer.valueOf(1),report.missingReasons.get(ConversationPdfExporter.MissingReason.FILE_MISSING));
+            assertFalse(report.reducedResolution);
             assertTrue("Static WebP pixels",count(pdf,Color.GREEN)>100);
             assertTrue("TGS pixels",count(pdf,Color.RED)>100);
             assertTrue("WebM pixels",count(pdf,Color.MAGENTA)>100);
