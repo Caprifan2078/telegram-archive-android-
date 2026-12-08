@@ -103,4 +103,23 @@ public class TgsRenderingIntegrationTest {
         TgsPrecompSafety.requireAcyclic(new JSONObject(decodeFixture(json)));
     }
 
+
+    @Test public void rejectsDeepJsonBeforeAndroidParser()throws Exception{
+        StringBuilder json=new StringBuilder("{\"layers\":[],\"nested\":");
+        for(int i=0;i<10000;i++)json.append('[');
+        json.append('0');
+        for(int i=0;i<10000;i++)json.append(']');
+        json.append('}');
+        try{decodeFixture(json.toString());fail("Deep JSON reached Android parser");}
+        catch(java.io.IOException expected){assertTrue(expected.getMessage().contains("глубокий"));}
+    }
+    @Test public void rejectsLenientJsonSyntaxBeforeAndroidParser()throws Exception{
+        for(String json:new String[]{"{'layers':[]}","{/*ignore*/\"layers\":[]}","{\"layers\":[],}"}){
+            try{decodeFixture(json);fail("Non-standard JSON accepted");}
+            catch(java.io.IOException expected){assertNotNull(expected.getMessage());}
+        }
+        String valid="{\"layers\":[],\"label\":\"[{}]\\\\\\\" Привет\"}";
+        assertEquals(valid,decodeFixture(valid));
+        assertEquals("[{}]\\\" Привет",new JSONObject(valid).getString("label"));
+    }
 }

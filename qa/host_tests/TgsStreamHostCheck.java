@@ -50,8 +50,9 @@ public final class TgsStreamHostCheck {
             try{TgsPayload.decode(new ByteArrayInputStream(Arrays.copyOf(data,n)));throw new AssertionError("truncated gzip accepted "+n);}
             catch(IOException expected){require(true,"truncated");}
         }
-        require("x".repeat(TgsPayload.MAX_JSON).equals(TgsPayload.decode(new ByteArrayInputStream(gzip("x".repeat(TgsPayload.MAX_JSON))))),"exact inflated limit");
-        try{TgsPayload.decode(new ByteArrayInputStream(gzip("x".repeat(TgsPayload.MAX_JSON+1))));throw new AssertionError("inflation limit ignored");}catch(IOException expected){require(true,"inflation");}
+        String exact="{\"a\":\""+"x".repeat(TgsPayload.MAX_JSON-8)+"\"}";
+        require(exact.length()==TgsPayload.MAX_JSON&&exact.equals(TgsPayload.decode(new ByteArrayInputStream(gzip(exact)))),"exact inflated limit");
+        try{TgsPayload.decode(new ByteArrayInputStream(gzip(exact.replace("\"}","x\"}"))));throw new AssertionError("inflation limit ignored");}catch(IOException expected){require(true,"inflation");}
         System.out.printf("PASS %d checks; 5000 valid fragmented gzip decodes, %d zero-progress sites, %d interruption sites, %d truncated lengths%n",checks,baseline.bulkCalls,baseline.calls,data.length);
     }
 }
