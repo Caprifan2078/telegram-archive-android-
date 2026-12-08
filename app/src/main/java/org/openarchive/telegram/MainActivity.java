@@ -3833,9 +3833,9 @@ public class MainActivity extends Activity {
                         if(bytes==0)throw new IOException("Исходный файл пуст");
                         runOnUiThread(()->toast("Сохранено · "+(bytes/1024)+" КБ"));
                     }catch(Exception error){
-                        if(!(error instanceof MediaSaver.SameSourceException))
-                            MediaSaver.discardIncompleteDocument(this,destination);
-                        runOnUiThread(()->toast("Не удалось сохранить: "+error.getMessage()));
+                        // ACTION_CREATE_DOCUMENT may return a pre-existing document.
+                        // Never delete a picker-owned destination on copy failure.
+                        runOnUiThread(()->toast("Не удалось сохранить: "+error.getMessage()+". Проверь выбранный файл."));
                     }
                 });
             }
@@ -3846,13 +3846,16 @@ public class MainActivity extends Activity {
             if(result==RESULT_OK&&data!=null&&data.getData()!=null&&textToWrite!=null){
                 Uri destination=data.getData();
                 worker.execute(()->{
-                    try(OutputStream output=getContentResolver().openOutputStream(destination,"w")){
-                        if(output==null)throw new IOException("Нет доступа к документу");
-                        output.write(textToWrite.getBytes(StandardCharsets.UTF_8));
-                        output.flush();runOnUiThread(()->toast("Сообщение сохранено в TXT"));
+                    try{
+                        try(OutputStream output=getContentResolver().openOutputStream(destination,"wt")){
+                            if(output==null)throw new IOException("Нет доступа к документу");
+                            output.write(textToWrite.getBytes(StandardCharsets.UTF_8));
+                            output.flush();
+                        }
+                        runOnUiThread(()->toast("Сообщение сохранено в TXT"));
                     }catch(Exception error){
-                        MediaSaver.discardIncompleteDocument(this,destination);
-                        runOnUiThread(()->toast("Не удалось сохранить: "+error.getMessage()));
+                        // This document belongs to the picker, not necessarily this export.
+                        runOnUiThread(()->toast("Не удалось сохранить: "+error.getMessage()+". Проверь выбранный файл."));
                     }
                 });
             }
