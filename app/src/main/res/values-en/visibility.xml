@@ -1,0 +1,25 @@
+<resources>
+    <string name="vis_title">List visibility</string>
+    <string name="vis_menu">Manage archives</string>
+    <string name="vis_list">List visibility</string>
+    <string name="vis_hide_action">Hide chat</string>
+    <string name="vis_hide_title">Hide this chat from the list?</string>
+    <string name="vis_hide_note">The chat will disappear from the list and search. To restore it, open Manage archives and verify your identity on this device. Hiding does not encrypt data. Full backups still include the chat.</string>
+    <string name="vis_hide">Hide</string>
+    <string name="vis_verify">Verify your identity</string>
+    <string name="vis_lock_required">First set a PIN, pattern or password in Android screen lock settings. Then return and try again. The list is unchanged.</string>
+    <string name="vis_unavailable">Device verification is unavailable. The list is unchanged. Try again later.</string>
+    <string name="vis_updated">List updated</string>
+    <string name="vis_restore">Restore to the main list</string>
+    <string name="vis_empty">There are no entries to restore</string>
+    <string name="vis_rename">Rename</string>
+    <string name="vis_avatar">Change photo</string>
+    <string name="vis_pin">Pin chat</string>
+    <string name="vis_unpin">Unpin chat</string>
+    <string name="vis_trash">Move to trash</string>
+    <string name="vis_group">Add to or open a group</string>
+    <string name="vis_close">Close</string>
+    <string name="vis_empty_heading">No chats to show</string>
+    <string name="vis_empty_tip">Read exported Telegram chats offline.</string>
+    <string name="vis_empty_label">Chats</string>
+</resources>
