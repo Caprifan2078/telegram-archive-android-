@@ -107,6 +107,10 @@ public class MainActivity extends Activity {
     // Read-only combined timeline state. Original chats retain their own databases and notes.
     private String multiTimelineGroupId="";
     private int multiTimelinePerSource=GroupTimeline.PAGE_SIZE,multiTimelinePage=0;
+    private java.util.Set<String> timelineSeen;
+    private static String timelineId(SharedMemories.Entry row) {
+        return row.archiveKey+":"+row.messageId;
+    }
 
     private ConversationPeriods.Boundary pendingPeriodStart;
     private String pendingPeriodArchive="";
@@ -313,6 +317,14 @@ public class MainActivity extends Activity {
             pendingTextExport=PendingPickerExport.Text.restore(state.getString("ta_pending_text_archive"),
                 state.getLong("ta_pending_text_id",-1),state.getString("ta_pending_text_hash"));
             home=state.getBoolean("ta_home",true);screen=state.getString("ta_screen","chat");
+            multiTimelineGroupId=state.getString("ta_mt_group","");
+            int mtQuota=state.getInt("ta_mt_limit",GroupTimeline.PAGE_SIZE);
+            multiTimelinePerSource=Math.max(GroupTimeline.PAGE_SIZE,
+                Math.min(GroupTimeline.MAX_PER_SOURCE,mtQuota));
+            multiTimelinePage=Math.max(0,state.getInt("ta_mt_page",0));
+            if("multi_timeline".equals(screen)&&!multiTimelineGroupId.matches("[a-f0-9]{32}")){
+                home=true;screen="chat";
+            }
             savedFavoritesOnly=state.getBoolean("ta_saved_favorites",false);noteDraft=state.getString("ta_note_draft","");
             savedNotesOffset=Math.max(0,state.getInt("ta_saved_notes_offset",0));
             if("help".equals(screen)){
@@ -409,6 +421,7 @@ public class MainActivity extends Activity {
         }
         if(!home&&"chat".equals(screen))saveReadingProgress();
         state.putBoolean("ta_home",home);state.putString("ta_screen",screen);
+        state.putString("ta_mt_group",multiTimelineGroupId);state.putInt("ta_mt_limit",multiTimelinePerSource);state.putInt("ta_mt_page",multiTimelinePage);
         state.putBoolean("ta_saved_favorites",savedFavoritesOnly);
         state.putInt("ta_saved_notes_offset",savedNotesOffset);
         state.putString("ta_note_draft",noteInput!=null?noteInput.getText().toString():noteDraft);
@@ -2007,6 +2020,7 @@ public class MainActivity extends Activity {
         JSONArray groups=multiConversationGroups();if(groups==null)return;
         if(MultiConversationRegistry.find(groups,id)==null){toast("Группа не найдена");return;}
         closeFloatingRound();stopPlayback();
+        timelineSeen=null;
         multiTimelineGroupId=id;multiTimelinePerSource=GroupTimeline.PAGE_SIZE;
         multiTimelinePage=0;home=false;screen="multi_timeline";returnScreen="";
         showPage();
@@ -2086,6 +2100,7 @@ public class MainActivity extends Activity {
                     return;
                 list.removeAllViews();status.setVisibility(View.GONE);
                 if(problem!=null){
+                    timelineSeen=null;
                     TextView error=text("Не удалось прочитать ленту: "+problem,14,0xffffae9e);
                     error.setPadding(px(13),px(15),px(13),px(13));
                     list.addView(error,p(-1,-2));return;
@@ -2098,6 +2113,15 @@ public class MainActivity extends Activity {
                 int total=data.items.size();
                 int pages=Math.max(1,(total+GroupTimeline.PAGE_SIZE-1)/GroupTimeline.PAGE_SIZE);
                 int safePage=Math.min(Math.max(0,pageIndex),pages-1);
+                if(timelineSeen!=null){
+                    for(int i=0;i<total;i++){
+                        if(!timelineSeen.contains(timelineId(data.items.get(i)))){
+                            safePage=i/GroupTimeline.PAGE_SIZE;
+                            break;
+                        }
+                    }
+                    timelineSeen=null;
+                }
                 multiTimelinePage=safePage;
                 int start=safePage*GroupTimeline.PAGE_SIZE;
                 int stop=Math.min(total,start+GroupTimeline.PAGE_SIZE);
@@ -2160,11 +2184,10 @@ public class MainActivity extends Activity {
                     olderLp.setMargins(px(3),px(5),px(3),px(10));
                     list.addView(older,olderLp);
                     older.setOnClickListener(v->{
+                        timelineSeen=new java.util.HashSet<>();
+                        for(SharedMemories.Entry row:data.items)timelineSeen.add(timelineId(row));
                         multiTimelinePerSource=Math.min(GroupTimeline.MAX_PER_SOURCE,
                             multiTimelinePerSource+GroupTimeline.PAGE_SIZE);
-                        // If newly fetched rows extend the preview, land on the next older
-                        // page rather than silently redisplaying the current page.
-                        multiTimelinePage=pages;
                         showPage();
                     });
                 }else if(data.hasMore){
