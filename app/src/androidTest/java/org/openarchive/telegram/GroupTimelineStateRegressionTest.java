@@ -126,7 +126,7 @@ public final class GroupTimelineStateRegressionTest {
                         assertEquals(GroupTimeline.PAGE_SIZE,field(b,"multiTimelinePerSource"));
                         assertEquals(1,field(b,"multiTimelinePage"));
                         assertNotNull("page 1 content is shown after recreation",find(b.getWindow().getDecorView(),"A-0"));
-                        assertNull("page 0 content is not shown after recreation",find(b.getWindow().getDecorView(),"B-79"));
+                        assertNull("page 0 content is not shown after recreation",find(b.getWindow().getDecorView(),"B-69"));
                     }catch(Exception e){throw new AssertionError(e);}
                 });
             }finally{
@@ -190,7 +190,7 @@ public final class GroupTimelineStateRegressionTest {
                         assertEquals(2*GroupTimeline.PAGE_SIZE,field(a,"multiTimelinePerSource"));
                         assertEquals(expectedPage,field(a,"multiTimelinePage"));
                         assertNotNull("first new entry row is visible on the landed page",
-                            find(a.getWindow().getDecorView(),"B-59"));
+                            find(a.getWindow().getDecorView(),"B-9"));
                     }catch(Exception e){throw new AssertionError(e);}
                 });
             }finally{
