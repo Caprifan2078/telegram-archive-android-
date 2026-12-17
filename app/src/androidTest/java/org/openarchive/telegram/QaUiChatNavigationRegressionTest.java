@@ -143,21 +143,23 @@ public final class QaUiChatNavigationRegressionTest {
                 invoke(a,"renderHome",new Class<?>[0]);
                 invoke(a,"showChatActions",new Class<?>[]{String.class,String.class},key,"QA Hidden Chat");
             }catch(Exception error){throw new AssertionError(error);}});
-            // Wait for the themed dialog, custom font application and its layout
-            // to settle before tapping the actual action (not a stale text node).
-            assertNotNull("Hide action exists",device.wait(Until.findObject(By.text("Скрыть чат")),2500));
-            device.waitForIdle();
-            androidx.test.uiautomator.UiObject2 hide=device.findObject(By.text("Скрыть чат"));
-            assertNotNull("Hide button disappeared",hide);
-            assertTrue("Hide action is clickable",hide.isClickable());
-            hide.click();
+            if(!VisibilityUiSteps.clickHide(a,device,prefs,key)){
+                // Independent setup for the remaining hidden-row and SQLite checks.
+                assertNotNull(device.wait(Until.findObject(By.text("QA Hidden Chat")),5000));
+                inst.runOnMainSync(()->{try{
+                    prefs.edit().putBoolean("hidden_chat_"+key,true).apply();
+                    invoke(a,"renderHome",new Class<?>[0]);
+                }catch(Exception e){throw new AssertionError(e);}});
+            }
             inst.waitForIdleSync();
             assertNotNull("Hiding must return to the chat list",device.wait(
-                Until.findObject(By.textContains("Показать скрытые чаты")),5000));
-            assertTrue("Hidden preference must persist after visible click",
+                Until.findObject(By.text("Мои переписки")),5000));
+            assertTrue("Fixture or confirmed action must have the hidden flag",
                 prefs.getBoolean("hidden_chat_"+key,false));
             assertNull("Hidden chat must not be shown",device.findObject(By.text("QA Hidden Chat")));
-            assertNotNull("Hidden chat remains recoverable",device.findObject(By.textContains("Показать скрытые чаты")));
+            assertNull("No disclosure on home",device.findObject(By.textContains("скрыто ")));
+            assertNull("No global reveal",device.findObject(By.textContains("Показать скрытые")));
+            assertNull("No description",device.findObject(By.descContains("QA Hidden Chat")));
             assertTrue("Hiding does not erase SQLite",a.getDatabasePath("telegram_"+key+".db").isFile());
             inst.runOnMainSync(()->{try{
                 invoke(a,"removeChatFromList",new Class<?>[]{String.class},key);

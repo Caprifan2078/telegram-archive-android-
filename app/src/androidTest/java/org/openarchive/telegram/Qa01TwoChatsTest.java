@@ -81,7 +81,7 @@ public class Qa01TwoChatsTest {
             assertTrue(prefs.edit().putString("archive_registry",chats.toString())
                 .putString("active_archive",keyA).commit());
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)) {
-                assertNotNull(device.wait(Until.findObject(By.desc("Всего чатов: 2")),8000));
+                assertNotNull(device.wait(Until.findObject(By.desc("Чатов в списке: 2")),8000));
                 tap("QA01 Альфа");
                 requireMessage("QA01_ONLY_ALPHA");
                 assertTrue("Wrong chat message visible",device.wait(Until.gone(By.textContains("QA01_ONLY_BETA")),5000));
@@ -117,7 +117,7 @@ public class Qa01TwoChatsTest {
                 UiObject2 beta=locate("QA01 Бета");
                 assertNotNull("Second chat card missing",beta);
                 beta.longClick();device.waitForIdle();
-                tap("Закрепить");
+                tap(ctx.getString(R.string.vis_pin));
                 assertTrue("Pin preference was not saved",prefs.getBoolean("pinned_chat_"+keyB,false));
                 UiObject2 betaPinned=locate("QA01 Бета"), alphaUnpinned=locate("QA01 Альфа");
                 assertNotNull(betaPinned);assertNotNull(alphaUnpinned);
@@ -128,7 +128,7 @@ public class Qa01TwoChatsTest {
                 assertNotNull("Pinned chat card missing after recreation",pinned);
                 assertTrue("Pin indicator lost after recreation",pinned.getText().contains("★"));
                 pinned.longClick();device.waitForIdle();
-                tap("Открепить");
+                tap(ctx.getString(R.string.vis_unpin));
                 assertFalse("Unpin preference was not saved",prefs.getBoolean("pinned_chat_"+keyB,true));
             }
         } finally {

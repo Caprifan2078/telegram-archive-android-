@@ -107,6 +107,10 @@ public class MainActivity extends Activity {
     // Read-only combined timeline state. Original chats retain their own databases and notes.
     private String multiTimelineGroupId="";
     private int multiTimelinePerSource=GroupTimeline.PAGE_SIZE,multiTimelinePage=0;
+    private java.util.Set<String> timelineSeen;
+    private static String timelineId(SharedMemories.Entry row) {
+        return row.archiveKey+":"+row.messageId;
+    }
 
     private ConversationPeriods.Boundary pendingPeriodStart;
     private String pendingPeriodArchive="";
@@ -313,6 +317,14 @@ public class MainActivity extends Activity {
             pendingTextExport=PendingPickerExport.Text.restore(state.getString("ta_pending_text_archive"),
                 state.getLong("ta_pending_text_id",-1),state.getString("ta_pending_text_hash"));
             home=state.getBoolean("ta_home",true);screen=state.getString("ta_screen","chat");
+            multiTimelineGroupId=state.getString("ta_mt_group","");
+            int mtQuota=state.getInt("ta_mt_limit",GroupTimeline.PAGE_SIZE);
+            multiTimelinePerSource=Math.max(GroupTimeline.PAGE_SIZE,
+                Math.min(GroupTimeline.MAX_PER_SOURCE,mtQuota));
+            multiTimelinePage=Math.max(0,state.getInt("ta_mt_page",0));
+            if("multi_timeline".equals(screen)&&!multiTimelineGroupId.matches("[a-f0-9]{32}")){
+                home=true;screen="chat";
+            }
             savedFavoritesOnly=state.getBoolean("ta_saved_favorites",false);noteDraft=state.getString("ta_note_draft","");
             savedNotesOffset=Math.max(0,state.getInt("ta_saved_notes_offset",0));
             if("help".equals(screen)){
@@ -363,6 +375,16 @@ public class MainActivity extends Activity {
             dualMonth=Math.max(0,Math.min(12,state.getInt("ta_dual_month",0)));
         }
         loadArchiveRegistry();
+        // A restored task is not permission to open a previously selected private chat.
+        if (isChatHidden(activeKey) || isChatHidden(dualSecondKey)) {
+            // Notes and Favorites are global, not the previously selected archive.
+            // Their rows are already filtered by publicKeys()/canOpenQuoteArchive().
+            boolean personalWorkspace = state != null && !home && "saved".equals(screen);
+            home = !personalWorkspace; screen = personalWorkspace ? "saved" : "chat";
+            returnScreen = ""; pendingRestoreId = -1;
+            dualSecondKey = ""; dualSecondName = ""; q = ""; byAuthor = ""; state = null;
+        }
+        getPreferences(MODE_PRIVATE).edit().remove("show_hidden_chats").apply();
         savedStore=new SavedStore(this);
         db=new MessageDb(this,activeKey);
         mine=getPreferences(MODE_PRIVATE).getString("mine","");
@@ -399,6 +421,7 @@ public class MainActivity extends Activity {
         }
         if(!home&&"chat".equals(screen))saveReadingProgress();
         state.putBoolean("ta_home",home);state.putString("ta_screen",screen);
+        state.putString("ta_mt_group",multiTimelineGroupId);state.putInt("ta_mt_limit",multiTimelinePerSource);state.putInt("ta_mt_page",multiTimelinePage);
         state.putBoolean("ta_saved_favorites",savedFavoritesOnly);
         state.putInt("ta_saved_notes_offset",savedNotesOffset);
         state.putString("ta_note_draft",noteInput!=null?noteInput.getText().toString():noteDraft);
@@ -509,7 +532,7 @@ public class MainActivity extends Activity {
             ArrayList<String> chatNames=new ArrayList<>(),chatKeys=new ArrayList<>();
             for(int n=0;n<archives.length();n++){
                 JSONObject chat=archives.optJSONObject(n);
-                if(chat!=null){chatNames.add(chat.optString("name","Чат"));chatKeys.add(chat.optString("key"));}
+                if(chat!=null&&isPublicEntry(chat)){chatNames.add(chat.optString("name","Чат"));chatKeys.add(chat.optString("key"));}
             }
             if(chatKeys.isEmpty()){toast("Сначала добавь переписку");return;}
             new FontDialog.Builder(this).setTitle("Для какого чата установить фон?")
@@ -571,7 +594,7 @@ public class MainActivity extends Activity {
             ArrayList<String> names=new ArrayList<>();ArrayList<String> keys=new ArrayList<>();
             for(int n=0;n<archives.length();n++){
                 JSONObject chat=archives.optJSONObject(n);
-                if(chat!=null){names.add(chat.optString("name","Чат"));keys.add(chat.optString("key"));}
+                if(chat!=null&&isPublicEntry(chat)){names.add(chat.optString("name","Чат"));keys.add(chat.optString("key"));}
             }
             if(keys.isEmpty()){toast("Сначала добавь переписку");return;}
             new FontDialog.Builder(this).setTitle("Аватар чата / группы")
@@ -949,7 +972,7 @@ public class MainActivity extends Activity {
             "По отдельной галочке «Опечатки» попробует плахо → плохо через локальный словарь слов чата. " +
             "Не исправляет все ошибки в любом слове. Все результаты — настоящие сообщения с переходом к оригиналу.",12,SUB);
         controls.addView(explanation);
-        new FontDialog.Builder(this).setTitle("Умный поиск по всем чатам")
+        new FontDialog.Builder(this).setTitle("Поиск по перепискам")
             .setMessage("Текст, автор, год и медиа. Работает офлайн и не объединяет переписки.")
             .setView(controls).setNegativeButton("Отмена",null)
             .setPositiveButton("Найти",(d,w)->{
@@ -972,6 +995,7 @@ public class MainActivity extends Activity {
             catch(IllegalArgumentException bad){toast(bad.getMessage());return;}
         }else plan=null;
         final ArrayList<String> keys=new ArrayList<>(),names=new ArrayList<>();
+        final int requestEpoch = loadToken;
         for(int i=0;i<archives.length()&&keys.size()<25;i++){
             JSONObject item=archives.optJSONObject(i);
             if(item!=null&&canOpenQuoteArchive(item.optString("key"))){
@@ -1054,7 +1078,8 @@ public class MainActivity extends Activity {
             });
             if(result.size()>80)result.subList(80,result.size()).clear();
             runOnUiThread(()->{
-                if(isFinishing())return;
+                if(isFinishing() || isDestroyed() || requestEpoch != loadToken)return;
+                for (String id : keys) if (!canOpenQuoteArchive(id)) return;
                 status.setText("Поиск завершён · показано "+result.size()+" результатов (список ограничен)");
                 if(result.isEmpty()){toast("Совпадений не найдено"+(misses>0?" · недоступно чатов: "+misses:"")+
                     (fuzzyUnavailable?" · поиск опечаток не поддержан":""));return;}
@@ -1114,6 +1139,7 @@ public class MainActivity extends Activity {
         sideMenuItem(items,dialog,pane,"Личные заметки","Заметки, цитаты и избранное",()->{
             savedFavoritesOnly=false;home=false;screen="saved";renderSaved();});
         sideMenuItem(items,dialog,pane,"Корзина","Вернуть убранные переписки",this::showChatTrash);
+        sideMenuItem(items,dialog,pane,getString(R.string.vis_menu),getString(R.string.vis_list),this::confirmVisibility);
         View divider=new View(this);divider.setBackgroundColor(ViewerUi.mix(PANEL,SUB,24));
         LinearLayout.LayoutParams dividerMargin=p(-1,1);
         dividerMargin.setMargins(px(8),px(10),px(8),px(7));items.addView(divider,dividerMargin);
@@ -1126,7 +1152,7 @@ public class MainActivity extends Activity {
             sideMenuItem(group,dialog,pane,"⇩  Восстановить архив","Импорт резервной копии",this::restorePicker);
         });
         sideMenuSection(items,"Поиск и файлы",false,group->{
-            sideMenuItem(group,dialog,pane,"Умный поиск по всем чатам","Слова, авторы, год и вложения; офлайн",this::discoverySmartSearch);
+            sideMenuItem(group,dialog,pane,"Поиск по перепискам","Слова, авторы, год и вложения; офлайн",this::discoverySmartSearch);
             sideMenuItem(group,dialog,pane,"Просмотреть отдельный файл","Текст Office, документы и архивы",this::chooseReadOnlyPreview);
         });
         sideMenuSection(items,"Оформление и персонализация",false,group->{
@@ -1557,8 +1583,7 @@ public class MainActivity extends Activity {
         if(mediaFastLabel!=null)mediaFastLabel.setVisibility(View.GONE);
     }
     private void renderHome(){
-        if(home&&playingAttachment!=null&&isChatHidden(roundPlaybackArchive)&&
-            !getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false)){
+        if (home && playingAttachment != null && isChatHidden(roundPlaybackArchive)) {
             closeFloatingRound();stopPlayback();
         }
         if(home&&floatingPanel==null)floatInlineRoundIfReady();
@@ -1591,25 +1616,15 @@ public class MainActivity extends Activity {
         // Flat, compact list heading: the app bar already says "Мои переписки".
         LinearLayout homeHeading=row();homeHeading.setPadding(px(10),px(9),px(10),px(7));
         list.addView(homeHeading,p(-1,-2));
-        int hiddenChats=0;
-        for(int i=0;i<archives.length();i++){
-            JSONObject entry=archives.optJSONObject(i);
-            if(entry!=null&&isChatHidden(entry.optString("key")))hiddenChats++;
-        }
+        final int visibleCount = publicKeys().size();
         TextView heading=text("Чаты",17,FG);
         heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
         homeHeading.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        TextView countLabel=text(String.valueOf(archives.length())+(hiddenChats>0?" · скрыто "+hiddenChats:""),12,SUB);
-        countLabel.setContentDescription("Всего чатов: "+archives.length());homeHeading.addView(countLabel);
+        TextView countLabel=text(String.valueOf(visibleCount),12,SUB);
+        countLabel.setContentDescription("Чатов в списке: "+visibleCount);homeHeading.addView(countLabel);
         // One primary import action stays on the home screen. The protected
         // library is a navigation destination, not a second import button.
-        int protectedCount=0;
-        try{
-            protectedCount=new JSONArray(getSharedPreferences("protected_archive_pins",MODE_PRIVATE)
-                .getString("items","[]")).length();
-        }catch(org.json.JSONException ignored){}
-        TextView protectedArchives=text("Защищённые переписки"+
-            (protectedCount>0?" · "+protectedCount:"")+"   ›",14,ACCENT);
+        TextView protectedArchives=text("Защищённые переписки   ›",14,ACCENT);
         protectedArchives.setGravity(Gravity.CENTER_VERTICAL);
         protectedArchives.setPadding(px(12),0,px(12),0);
         protectedArchives.setMinHeight(px(48));
@@ -1626,16 +1641,6 @@ public class MainActivity extends Activity {
             recycle.setOnClickListener(v->showChatTrash());
         }
         // No duplicate chapter heading between the app header and chat list.
-        // Hidden chats stay indexed and backed up, but disappear from ordinary navigation.
-        final boolean showHidden=getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false);
-        if(hiddenChats>0){
-            Button toggleHidden=btn(showHidden?"Свернуть скрытые чаты":"Показать скрытые чаты ("+hiddenChats+")");
-            list.addView(toggleHidden,p(-1,45));
-            toggleHidden.setOnClickListener(v->{
-                getPreferences(MODE_PRIVATE).edit().putBoolean("show_hidden_chats",!showHidden).apply();
-                renderHome();
-            });
-        }
         // User-declared contact groups are a navigation layer only. Message databases,
         // quote anchors, notes and source media remain in their original chats.
         JSONArray multiGroups;
@@ -1645,6 +1650,7 @@ public class MainActivity extends Activity {
             TextView error=text("Мультипереписки недоступны: настройки повреждены. Данные не изменены.",12,0xffffbe8f);
             error.setPadding(px(9),px(9),px(9),px(9));list.addView(error,p(-1,-2));
         }
+        multiGroups=publicGroups(multiGroups);
         // The title bar already says "Мои переписки". Do not repeat a second
         // "Чаты" heading above grouped people when all chats belong to a group.
         if(multiGroups.length()>0)homeHeading.setVisibility(View.GONE);
@@ -1663,8 +1669,7 @@ public class MainActivity extends Activity {
                 int connected=0;
                 if(members!=null)for(int j=0;j<members.length();j++){
                     JSONObject member=members.optJSONObject(j);
-                    if(member!=null&&canOpenQuoteArchive(member.optString("key"))&&
-                        (!isChatHidden(member.optString("key"))||showHidden))connected++;
+                    if(member!=null&&canOpenQuoteArchive(member.optString("key"))) connected++;
                 }
                 // Do not reveal an entirely hidden person's name on the home screen.
                 if(connected==0&&members!=null&&members.length()>0)continue;
@@ -1695,13 +1700,13 @@ public class MainActivity extends Activity {
             // One secondary action row instead of two giant stacked buttons.
             LinearLayout groupControls=row();
             groupControls.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams controlsLp=p(-1,46);
+            LinearLayout.LayoutParams controlsLp=p(-1,50);
             controlsLp.setMargins(px(2),px(5),px(2),px(9));
             list.addView(groupControls,controlsLp);
-            Button toggleIndividual=btn(showGroupedChats?"Скрыть чаты":"Показать чаты");
-            toggleIndividual.setContentDescription(showGroupedChats?
-                "Скрыть отдельные чаты мультипереписок":"Показать отдельные чаты из групп");
-            LinearLayout.LayoutParams toggleLp=new LinearLayout.LayoutParams(0,px(44),1);
+            Button toggleIndividual=btn(showGroupedChats?"Только группы":"Группы и чаты");
+            toggleIndividual.setContentDescription(showGroupedChats ?
+                "Оставить группы без отдельных строк" : "Развернуть переписки в группах");
+            LinearLayout.LayoutParams toggleLp=new LinearLayout.LayoutParams(0,px(48),1);
             toggleLp.rightMargin=px(4);groupControls.addView(toggleIndividual,toggleLp);
             toggleIndividual.setOnClickListener(v->{
                 getPreferences(MODE_PRIVATE).edit()
@@ -1710,9 +1715,9 @@ public class MainActivity extends Activity {
             });
             Button createGroup=btn("＋ Группа");
             createGroup.setContentDescription("Создать мультипереписку");
-            groupControls.addView(createGroup,new LinearLayout.LayoutParams(0,px(44),1));
+            groupControls.addView(createGroup,new LinearLayout.LayoutParams(0,px(48),1));
             createGroup.setOnClickListener(v->createMultiConversationDialog());
-        }else if(archives.length()>0){
+        }else if(visibleCount>0){
             Button createGroup=btn("＋ Создать мультипереписку");
             LinearLayout.LayoutParams createSize=p(-1,44);
             createSize.setMargins(px(2),px(7),px(2),px(9));
@@ -1722,7 +1727,7 @@ public class MainActivity extends Activity {
         ArrayList<JSONObject> orderedChats=new ArrayList<>();
         for(int i=0;i<archives.length();i++){
             JSONObject c=archives.optJSONObject(i);
-            if(c!=null&&(!isChatHidden(c.optString("key"))||showHidden)
+            if(isPublicEntry(c)
                 &&(showGroupedChats||!MultiConversationRegistry.memberOfAny(visibleGroups,c.optString("key"))))
                 orderedChats.add(c);
         }
@@ -1752,20 +1757,20 @@ public class MainActivity extends Activity {
             nameLabel.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
             nameLabel.setSingleLine(true);nameLabel.setEllipsize(TextUtils.TruncateAt.END);
             info.addView(nameLabel);
-            TextView preview=text(isChatHidden(key)?"Скрытый чат":"Последнее сообщение загружается…",12,SUB);
+            TextView preview=text("Последнее сообщение загружается…",12,SUB);
             preview.setSingleLine(true);preview.setEllipsize(TextUtils.TruncateAt.END);preview.setPadding(0,px(4),0,0);
             info.addView(preview);
             if(!isChatHidden(key))loadHomePreview(key,preview,homeToken);
             Button actions=btn("⋯");actions.setContentDescription("Управление чатом "+name);
-            item.addView(actions,p(39,42));
+            item.addView(actions,p(48,48));
             actions.setOnClickListener(v->showChatActions(key,name));
             item.setOnClickListener(v->{item.animate().cancel();item.setAlpha(1f);activateArchive(key);});
             item.setOnLongClickListener(v->{showChatActions(key,name);return true;});
         }
-        if(archives.length()==0){
-            emptyWorkspace(list,"Переписок пока нет","Добавь экспорт Telegram, чтобы читать сообщения и медиа без интернета.","Переписки");
+        if(visibleCount==0){
+            emptyWorkspace(list,getString(R.string.vis_empty_heading),getString(R.string.vis_empty_tip),getString(R.string.vis_empty_label));
         }
-        if(archives.length()>=2&&multiGroups.length()==0){
+        if(visibleCount>=2&&multiGroups.length()==0){
             Button compare=btn("Сравнить две переписки");
             compare.setContentDescription("Сравнить статистику и общую историю двух переписок");
             LinearLayout.LayoutParams outer=p(-1,48);outer.topMargin=px(10);list.addView(compare,outer);
@@ -1784,7 +1789,7 @@ public class MainActivity extends Activity {
             Bitmap portrait=PersonalImages.circularCached(this,filename,size);
             if(portrait==null||token!=loadToken||Thread.currentThread().isInterrupted())return;
             runOnUiThread(()->{
-                if(isDestroyed()||isFinishing()||!home||token!=loadToken||target.getParent()==null||
+                if(!canOpenQuoteArchive(key)||isDestroyed()||isFinishing()||!home||token!=loadToken||target.getParent()==null||
                     !filename.equals(getPreferences(MODE_PRIVATE).getString(prefKey,"")))return;
                 target.setText("");
                 target.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(),portrait));
@@ -1818,13 +1823,127 @@ public class MainActivity extends Activity {
             final String preview=textValue;
             if(loadToken!=requestToken||Thread.currentThread().isInterrupted())return;
             runOnUiThread(()->{
-                if(isFinishing()||isDestroyed()||!home||loadToken!=requestToken||target.getParent()==null)return;
+                if(!canOpenQuoteArchive(key)||isFinishing()||isDestroyed()||!home||loadToken!=requestToken||target.getParent()==null)return;
                 target.setText(preview);
             });
         });
     }
     private boolean isChatHidden(String key){
         return getPreferences(MODE_PRIVATE).getBoolean("hidden_chat_"+key,false);
+    }
+    private boolean isPublicEntry(JSONObject entry) {
+        if(entry == null) return false;
+        String key = entry.optString("key","");
+        return key.matches("[a-zA-Z0-9_-]{1,80}") && !isChatHidden(key);
+    }
+    private java.util.Set<String> publicKeys() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for(int i=0;i<archives.length();i++) {
+            JSONObject chat=archives.optJSONObject(i);
+            if(isPublicEntry(chat))out.add(chat.optString("key"));
+        }
+        return out;
+    }
+    private JSONArray publicMembers(JSONArray members) {
+        JSONArray out = new JSONArray();
+        for(int i=0;members!=null && i<members.length();i++){
+            JSONObject row=members.optJSONObject(i);
+            if(row!=null && canOpenQuoteArchive(row.optString("key")))out.put(row);
+        }
+        return out;
+    }
+    // Never mutate persisted group membership while projecting the UI.
+    private JSONArray publicGroups(JSONArray groups) {
+        JSONArray out = new JSONArray();
+        for(int i=0;i<groups.length();i++){
+            JSONObject group=groups.optJSONObject(i);
+            if(group==null) continue;
+            JSONArray members=group.optJSONArray("members");
+            if(members==null || members.length()==0 || publicMembers(members).length()>0)
+                out.put(group);
+        }
+        return out;
+    }
+    private static final int CONFIRM_VISIBILITY = 28919;
+    private boolean pendingVisibility;
+    private AlertDialog visibilityDialog;
+    private boolean visibilityReady(){
+        return !isFinishing() && !isDestroyed() && !importing && !restoringBackup
+            && !pendingVisibility && visibilityDialog==null;
+    }
+    private void showVisibilityDialog(AlertDialog d){
+        if(!visibilityReady() || d.getWindow()==null)return;
+        d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        d.setOnDismissListener(ignored->{if(visibilityDialog==d)visibilityDialog=null;});
+        visibilityDialog=d;
+        d.show();
+    }
+    private void visibilityNotice(int message){
+        AlertDialog d=new FontDialog.Builder(this).setTitle(R.string.vis_title)
+            .setMessage(message).setPositiveButton(android.R.string.ok,null).create();
+        showVisibilityDialog(d);
+    }
+    // Probe on an explicit action only. A non-null Intent is NOT authentication.
+    @SuppressWarnings("deprecation")
+    private Intent visibilityChallenge(){
+        try{
+            android.app.KeyguardManager km=getSystemService(android.app.KeyguardManager.class);
+            if(km!=null){
+                if(!km.isDeviceSecure()){
+                    visibilityNotice(R.string.vis_lock_required);
+                    return null;
+                }
+                Intent challenge=km.createConfirmDeviceCredentialIntent(
+                    getString(R.string.vis_title),getString(R.string.vis_verify));
+                if(challenge!=null)return challenge;
+            }
+        }catch(RuntimeException unavailable){
+            // Do not change any flags or expose private labels on platform failures.
+        }
+        visibilityNotice(R.string.vis_unavailable);
+        return null;
+    }
+    private void requestHideChat(String key){
+        if(!visibilityReady() || !canOpenQuoteArchive(key) || visibilityChallenge()==null)return;
+        AlertDialog d=new FontDialog.Builder(this).setTitle(R.string.vis_hide_title)
+            .setMessage(R.string.vis_hide_note)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.vis_hide,(dialog,which)->{
+                if(dialog!=visibilityDialog)return;
+                visibilityDialog=null;
+                if(!visibilityReady() || !canOpenQuoteArchive(key) || visibilityChallenge()==null)return;
+                getPreferences(MODE_PRIVATE).edit().putBoolean("hidden_chat_"+key,true).apply();
+                if(key.equals(activeKey)){closeFloatingRound();stopPlayback();}
+                home=true;screen="chat";renderHome();
+                toast(getString(R.string.vis_updated));
+            }).create();
+        showVisibilityDialog(d);
+    }
+    private void confirmVisibility(){
+        if(!visibilityReady())return;
+        Intent intent=visibilityChallenge();
+        if(intent==null)return;
+        pendingVisibility=true;
+        try{ startActivityForResult(intent,CONFIRM_VISIBILITY); }
+        catch(RuntimeException denied){ pendingVisibility=false; visibilityNotice(R.string.vis_unavailable); }
+    }
+    private void showVisibilityPicker(){
+        ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();
+        for(int i=0;i<archives.length();i++){
+            JSONObject row=archives.optJSONObject(i);
+            if(row!=null && isChatHidden(row.optString("key"))){
+                ids.add(row.optString("key")); labels.add(row.optString("name","Переписка"));
+            }
+        }
+        if(ids.isEmpty()){toast(getString(R.string.vis_empty));return;}
+        AlertDialog d=new FontDialog.Builder(this).setTitle(R.string.vis_restore)
+            .setItems(labels.toArray(new String[0]),(dialog,index)->{
+                String id=ids.get(index);
+                if(dialog!=visibilityDialog || importing || restoringBackup || !isChatHidden(id) || !registeredChatKeys().contains(id))return;
+                getPreferences(MODE_PRIVATE).edit().remove("hidden_chat_"+id).apply();
+                home=true; screen="chat"; renderHome();
+            }).setNegativeButton(android.R.string.cancel,null).create();
+        showVisibilityDialog(d);
     }
     private java.util.Set<String> registeredChatKeys(){
         java.util.Set<String> keys=new java.util.HashSet<>();
@@ -1843,7 +1962,7 @@ public class MainActivity extends Activity {
         return "Переписка недоступна · проверь корзину";
     }
     private JSONArray multiConversationGroups(){
-        try{return MultiConversationRegistry.read(getPreferences(MODE_PRIVATE));}
+        try{return publicGroups(MultiConversationRegistry.read(getPreferences(MODE_PRIVATE)));}
         catch(IllegalStateException damaged){
             new FontDialog.Builder(this).setTitle("Нельзя прочитать группы")
                 .setMessage("Список повреждён. Исходные переписки не изменены. "+
@@ -1877,11 +1996,10 @@ public class MainActivity extends Activity {
         JSONArray members=group.optJSONArray("members");
         ArrayList<String> labels=new ArrayList<>();
         ArrayList<String> keys=new ArrayList<>();
-        boolean reveal=getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false);
         if(members!=null)for(int i=0;i<members.length();i++){
             JSONObject entry=members.optJSONObject(i);if(entry==null)continue;
             String key=entry.optString("key");
-            if(!canOpenQuoteArchive(key)||isChatHidden(key)&&!reveal)continue;
+            if(!canOpenQuoteArchive(key))continue;
             keys.add(key);
             labels.add(entry.optString("label","Источник")+" · "+archiveLabelForGroup(key));
         }
@@ -1902,6 +2020,7 @@ public class MainActivity extends Activity {
         JSONArray groups=multiConversationGroups();if(groups==null)return;
         if(MultiConversationRegistry.find(groups,id)==null){toast("Группа не найдена");return;}
         closeFloatingRound();stopPlayback();
+        timelineSeen=null;
         multiTimelineGroupId=id;multiTimelinePerSource=GroupTimeline.PAGE_SIZE;
         multiTimelinePage=0;home=false;screen="multi_timeline";returnScreen="";
         showPage();
@@ -1916,9 +2035,7 @@ public class MainActivity extends Activity {
             JSONObject m=members.optJSONObject(i);
             if(m!=null&&item.archiveKey.equals(m.optString("key")))allowed=true;
         }
-        boolean reveal=getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false);
-        if(!allowed||!canOpenQuoteArchive(item.archiveKey)||
-            (isChatHidden(item.archiveKey)&&!reveal)){
+        if(!allowed||!canOpenQuoteArchive(item.archiveKey)){
             toast("Источник недоступен или скрыт");return;
         }
         activateArchive(item.archiveKey,item.messageId);
@@ -1956,19 +2073,17 @@ public class MainActivity extends Activity {
         TextView loading=text("Собираю сообщения из исходных чатов…",14,SUB);
         loading.setPadding(px(12),px(16),px(12),px(12));list.addView(loading);
         final ArrayList<GroupTimeline.Source> sources=new ArrayList<>();
-        final boolean reveal=getPreferences(MODE_PRIVATE)
-            .getBoolean("show_hidden_chats",false);
         JSONArray members=group.optJSONArray("members");
         if(members!=null)for(int i=0;i<members.length();i++){
             JSONObject m=members.optJSONObject(i);if(m==null)continue;
             String key=m.optString("key");
-            if(!canOpenQuoteArchive(key)||(isChatHidden(key)&&!reveal))continue;
+            if(!canOpenQuoteArchive(key))continue;
             try{sources.add(new GroupTimeline.Source(key,m.optString("label","Источник")));}
             catch(IllegalArgumentException ignored){}
         }
         if(sources.isEmpty()){
             list.removeAllViews();list.addView(text(
-                "Нет доступных переписок. Добавь источник или покажи скрытые чаты.",14,SUB));
+                "Нет доступных переписок. Добавь источник.",14,SUB));
             return;
         }
         status.setVisibility(View.VISIBLE);
@@ -1985,6 +2100,7 @@ public class MainActivity extends Activity {
                     return;
                 list.removeAllViews();status.setVisibility(View.GONE);
                 if(problem!=null){
+                    timelineSeen=null;
                     TextView error=text("Не удалось прочитать ленту: "+problem,14,0xffffae9e);
                     error.setPadding(px(13),px(15),px(13),px(13));
                     list.addView(error,p(-1,-2));return;
@@ -1997,6 +2113,15 @@ public class MainActivity extends Activity {
                 int total=data.items.size();
                 int pages=Math.max(1,(total+GroupTimeline.PAGE_SIZE-1)/GroupTimeline.PAGE_SIZE);
                 int safePage=Math.min(Math.max(0,pageIndex),pages-1);
+                if(timelineSeen!=null){
+                    for(int i=0;i<total;i++){
+                        if(!timelineSeen.contains(timelineId(data.items.get(i)))){
+                            safePage=i/GroupTimeline.PAGE_SIZE;
+                            break;
+                        }
+                    }
+                    timelineSeen=null;
+                }
                 multiTimelinePage=safePage;
                 int start=safePage*GroupTimeline.PAGE_SIZE;
                 int stop=Math.min(total,start+GroupTimeline.PAGE_SIZE);
@@ -2059,11 +2184,10 @@ public class MainActivity extends Activity {
                     olderLp.setMargins(px(3),px(5),px(3),px(10));
                     list.addView(older,olderLp);
                     older.setOnClickListener(v->{
+                        timelineSeen=new java.util.HashSet<>();
+                        for(SharedMemories.Entry row:data.items)timelineSeen.add(timelineId(row));
                         multiTimelinePerSource=Math.min(GroupTimeline.MAX_PER_SOURCE,
                             multiTimelinePerSource+GroupTimeline.PAGE_SIZE);
-                        // If newly fetched rows extend the preview, land on the next older
-                        // page rather than silently redisplaying the current page.
-                        multiTimelinePage=pages;
                         showPage();
                     });
                 }else if(data.hasMore){
@@ -2086,12 +2210,11 @@ public class MainActivity extends Activity {
         JSONArray groups=multiConversationGroups();if(groups==null)return;
         if(MultiConversationRegistry.find(groups,groupId)==null){toast("Группа не найдена");return;}
         ArrayList<JSONObject> candidates=new ArrayList<>();
-        boolean reveal=getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false);
         for(int i=0;i<archives.length();i++){
             JSONObject chat=archives.optJSONObject(i);if(chat==null)continue;
             String key=chat.optString("key");
             if(!MultiConversationRegistry.memberOfAny(groups,key)
-                    &&(!isChatHidden(key)||reveal))candidates.add(chat);
+                    &&isPublicEntry(chat))candidates.add(chat);
         }
         if(candidates.isEmpty()){
             new FontDialog.Builder(this).setTitle("Нет свободных переписок")
@@ -2189,7 +2312,7 @@ public class MainActivity extends Activity {
     private void removeChatFromMultiConversation(String id){
         JSONArray groups=multiConversationGroups();if(groups==null)return;
         JSONObject group=MultiConversationRegistry.find(groups,id);if(group==null)return;
-        JSONArray members=group.optJSONArray("members");
+        JSONArray members=publicMembers(group.optJSONArray("members"));
         if(members==null||members.length()==0){toast("Группа пока пустая");return;}
         String[] labels=new String[members.length()];
         for(int i=0;i<members.length();i++){
@@ -2214,29 +2337,25 @@ public class MainActivity extends Activity {
      * The card itself opens the chat, so this menu never duplicates "Open chat". */
     private void showChatActions(String key,String name){
         if(importing||restoringBackup){toast("Дождись завершения операции");return;}
+        if(!canOpenQuoteArchive(key))return;
         String[] options={
-            "Переименовать",
-            "Изменить аватар",
-            isChatPinned(key)?"Открепить":"Закрепить",
-            isChatHidden(key)?"Показать чат":"Скрыть чат",
-            "Убрать в корзину",
-            "Мультипереписка · добавить или открыть"
+            getString(R.string.vis_rename),
+            getString(R.string.vis_avatar),
+            isChatPinned(key)?getString(R.string.vis_unpin):getString(R.string.vis_pin),
+            getString(R.string.vis_hide_action),
+            getString(R.string.vis_trash),
+            getString(R.string.vis_group)
         };
         new FontDialog.Builder(this).setTitle(name)
             .setItems(options,(dialog,choice)->{
                 if(choice==0)renameChat(key,name);
                 else if(choice==1){pickPersonalImage(62,key,java.util.Collections.emptyList());}
                 else if(choice==2)toggleChatPin(key);
-                else if(choice==3){
-                    boolean hidden=!isChatHidden(key);
-                    getPreferences(MODE_PRIVATE).edit().putBoolean("hidden_chat_"+key,hidden).apply();
-                    if(hidden)getPreferences(MODE_PRIVATE).edit().putBoolean("show_hidden_chats",false).apply();
-                    home=true;screen="chat";renderHome();
-                    toast(hidden?"Чат скрыт. Вернуть можно через «Показать скрытые»":"Чат снова виден");
-                }else if(choice==4)confirmRemoveChatFromList(key,name);
+                else if(choice==3)requestHideChat(key);
+                else if(choice==4)confirmRemoveChatFromList(key,name);
                 else if(choice==5)chooseMultiConversationForChat(key);
             })
-            .setNegativeButton("Закрыть",null).show();
+            .setNegativeButton(getString(R.string.vis_close),null).show();
     }
     private void renameChat(String key,String name){
         EditText input=new EditText(this);input.setSingleLine(true);input.setText(name);
@@ -2290,7 +2409,8 @@ public class MainActivity extends Activity {
             JSONObject chat=removed.optJSONObject(i);
             if(chat==null)continue;
             final String key=chat.optString("key","");
-            Button restore=btn(chat.optString("name","Переписка")+" · восстановить");
+            String caption=isChatHidden(key)?"Запись":chat.optString("name","Переписка");
+            Button restore=btn(caption+" · восстановить");
             restore.setSingleLine(false);restore.setMaxLines(4);restore.setMinHeight(px(48));
             LinearLayout.LayoutParams size=p(-1,-2);size.bottomMargin=px(6);
             panel.addView(restore,size);
@@ -2381,9 +2501,9 @@ public class MainActivity extends Activity {
         boolean written=getPreferences(MODE_PRIVATE).edit()
             .putString("archive_registry",restored.toString())
             .putString("archive_trash",remainingTrash.toString())
-            .putBoolean("hidden_chat_"+key,false).commit();
+            .commit();
         if(!written){toast("Не удалось восстановить запись");return;}
-        archives=restored;home=true;renderHome();toast("Чат возвращен в список");
+        archives=restored;home=true;renderHome();toast("Запись восстановлена");
     }
     private boolean isChatPinned(String key){return getPreferences(MODE_PRIVATE).getBoolean("pinned_chat_"+key,false);}
     private void toggleChatPin(String key){
@@ -2394,6 +2514,7 @@ public class MainActivity extends Activity {
     /** Find a quote in a registered archive only; never open an arbitrary database name from a restored note. */
     private boolean canOpenQuoteArchive(String key){
         if(key==null||!key.matches("[a-zA-Z0-9_-]{1,80}"))return false;
+        if(isChatHidden(key))return false;
         for(int i=0;i<archives.length();i++){
             JSONObject entry=archives.optJSONObject(i);
             if(entry!=null&&key.equals(entry.optString("key")))return true;
@@ -2540,12 +2661,14 @@ public class MainActivity extends Activity {
         final int savedToken=loadToken;
         if(!savedFavoritesOnly){
         final int requestedOffset=savedNotesOffset;
+        final java.util.Set<String> allowedNotes = publicKeys();
         worker.execute(()->{
-            final int count=savedStore.count();
-            final int offset=Math.min(requestedOffset,count==0?0:((count-1)/SAVED_NOTE_PAGE)*SAVED_NOTE_PAGE);
-            final List<SavedStore.Note> notes=savedStore.page(offset,SAVED_NOTE_PAGE);
+            SavedStore.VisibleNotes result=savedStore.visibleNotes(allowedNotes,requestedOffset,SAVED_NOTE_PAGE);
+            final int count=result.count, offset=result.offset;
+            final List<SavedStore.Note> notes=result.rows;
             runOnUiThread(()->{
             if(savedToken!=loadToken||!screen.equals("saved")||savedFavoritesOnly||isDestroyed()||isFinishing())return;
+            if(!allowedNotes.equals(publicKeys()))return;
             savedNotesOffset=offset;
             if(!notes.isEmpty())list.removeView(emptyState);
             if(count>0)addSavedNotesPager(offset,count);
@@ -2580,12 +2703,12 @@ public class MainActivity extends Activity {
         for(int i=0;i<archives.length();i++){
             JSONObject item=archives.optJSONObject(i);if(item==null)continue;
             String key=item.optString("key"),label=item.optString("name","Чат");
-            if(isChatHidden(key)&&!getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false))continue;
+            if(!canOpenQuoteArchive(key))continue;
             worker.execute(()->{
                 MessageDb other=new MessageDb(this,key);
                 List<MessageDb.Item> favorites;
                 try{favorites=other.page(0,50,"",false,"",false,true);}finally{other.close();}
-                runOnUiThread(()->{if(!screen.equals("saved")||savedToken!=loadToken)return;
+                runOnUiThread(()->{if(!canOpenQuoteArchive(key)||!screen.equals("saved")||savedToken!=loadToken)return;
                     if(!favorites.isEmpty())list.removeView(emptyState);
                     for(MessageDb.Item m:favorites){
                         TextView t=text("★ "+label+" · "+day(m.date)+"\n"+clip(m.body,180),14,FG);
@@ -2930,6 +3053,7 @@ public class MainActivity extends Activity {
     }
     private void activateArchive(String key,long exactMessageId){activateArchive(key,exactMessageId,"multi_timeline");}
     private void activateArchive(String key,long exactMessageId,String returnDestination){
+        if(!canOpenQuoteArchive(key)){toast("Переписка недоступна");return;}
         saveReadingProgress();
         if(importing){toast("Импорт ещё идёт");return;}
         JSONObject choice=null;for(int i=0;i<archives.length();i++){JSONObject o=archives.optJSONObject(i);if(o!=null&&key.equals(o.optString("key")))choice=o;}
@@ -2958,10 +3082,9 @@ public class MainActivity extends Activity {
     }
     private void chatPicker(){
         ArrayList<JSONObject> choices=new ArrayList<>();
-        boolean reveal=getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false);
         for(int i=0;i<archives.length();i++){
             JSONObject chat=archives.optJSONObject(i);
-            if(chat!=null&&(!isChatHidden(chat.optString("key"))||reveal))choices.add(chat);
+            if(isPublicEntry(chat))choices.add(chat);
         }
         String[] labels=new String[choices.size()+1];
         for(int i=0;i<choices.size();i++)labels[i]=choices.get(i).optString("name","Чат");
@@ -3735,6 +3858,12 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==CONFIRM_VISIBILITY){
+            boolean expected=pendingVisibility;pendingVisibility=false;
+            if(expected && result==RESULT_OK && !isDestroyed() && !isFinishing()
+               && !importing && !restoringBackup)showVisibilityPicker();
+            return;
+        }
         if(request==119||request==SPEECH_TRANSCRIPT_REQUEST){
             if(request==SPEECH_TRANSCRIPT_REQUEST){
                 speechActivityPending=false;
@@ -3755,7 +3884,7 @@ public class MainActivity extends Activity {
         }
         if(request==SAVE_CONVERSATION_PDF_REQUEST){
             final String key=pendingPdfKey,name=pendingPdfName;pendingPdfKey=null;pendingPdfName=null;
-            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&key!=null){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&canOpenQuoteArchive(key)){
                 final Uri destination=data.getData();final boolean includeMedia=pendingPdfMedia;final String tree=treeForArchive(key);
                 final PdfExportControl control=new PdfExportControl();
                 if(pdfExporting||!PdfExportLease.acquire(control)){toast("Экспорт уже выполняется");return;}
@@ -3939,7 +4068,7 @@ public class MainActivity extends Activity {
         catch(Exception e){status.setText("Нет доступа к папке: "+e.getMessage());return;}
         EditText chatName=new EditText(this);chatName.setSingleLine(true);chatName.setHint("Например, переписка с Ваней");
         new FontDialog.Builder(this).setTitle("Название чата").setView(chatName).setPositiveButton("Добавить",(dd,ww)->{
-        String name=chatName.getText().toString().trim();if(name.isEmpty())name="Чат "+(archives.length()+1);
+        String name=chatName.getText().toString().trim();if(name.isEmpty())name="Чат "+(publicKeys().size()+1);
         registerArchive(name,uri.toString());
         new FontDialog.Builder(this).setTitle("Импортировать экспорт Telegram?")
                 .setMessage("Будут проиндексированы все messages*.html. Фото, видео и голосовые останутся в этой папке. Текущие сообщения заменятся только после успешного импорта. Избранное по возможности сохранится.")
@@ -4248,8 +4377,7 @@ public class MainActivity extends Activity {
             list.setPadding(px(3),px(6),px(3),px(14)); // do not inherit long-chat scrubber gutter
         // Floating video is chat-only; never leave a detached grey surface over other pages.
         if((!"chat".equals(screen)||!roundSourceAllowed())&&floatingPanel!=null)closeFloatingRound();
-        if(home&&"chat".equals(screen)&&isChatHidden(roundPlaybackArchive)&&
-            !getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false)){
+        if(home&&"chat".equals(screen)&&isChatHidden(roundPlaybackArchive)){
             closeFloatingRound();stopPlayback();
         }
         if(home&&"chat".equals(screen)&&floatingPanel==null)floatInlineRoundIfReady();
@@ -6280,7 +6408,7 @@ public class MainActivity extends Activity {
     }
     /** Two separate per-chat SQLite databases; opt-in counts only, no participant mixing. */
     private void chooseFirstDualChat(String mode){
-        if(archives.length()<2){toast("Для сравнения нужны две переписки");return;}
+        if(publicKeys().size()<2){toast("Для сравнения нужны две переписки");return;}
         ArrayList<String> keys=new ArrayList<>(),names=new ArrayList<>();
         for(int i=0;i<archives.length();i++){
             JSONObject c=archives.optJSONObject(i);
@@ -8567,8 +8695,7 @@ public class MainActivity extends Activity {
         playingPath="";roundPlaybackArchive="";
     }
     private boolean roundArchiveAllowed(String archive){
-        return archive!=null&&!archive.isEmpty()&&canOpenQuoteArchive(archive)
-            &&(!isChatHidden(archive)||getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false));
+        return canOpenQuoteArchive(archive);
     }
     private boolean roundSourceAllowed(){
         return playingAttachment!=null&&"round".equals(playingAttachment.kind)&&roundArchiveAllowed(roundPlaybackArchive);
@@ -9917,6 +10044,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause(){
+        if(visibilityDialog!=null){visibilityDialog.dismiss();visibilityDialog=null;}
         handler.removeCallbacks(deferredReadingSave);
         handler.removeCallbacks(deferredFloatingCheck);
         saveReadingProgress();
