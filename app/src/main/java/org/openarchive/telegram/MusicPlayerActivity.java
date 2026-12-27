@@ -254,12 +254,12 @@ public final class MusicPlayerActivity extends Activity {
                 if(metadataArtist!=null&&!metadataArtist.trim().isEmpty())artist.setText(metadataArtist.trim());
                 if(bitmap!=null){art.setImageBitmap(bitmap);setCoverVisible(true);}
                 if(resolved==null){failTrack("Файл отсутствует в папке экспорта.");return;}
-                startMedia(resolved,request);
+                startMedia(resolved,request,startAt,autoPlay);
             });
         });
     }
     private void setCoverVisible(boolean on){View placeholder=(View)art.getTag();if(placeholder!=null)placeholder.setVisibility(on?View.GONE:View.VISIBLE);}
-    private void startMedia(Uri uri,int request){
+    private void startMedia(Uri uri,int request,long startAt,boolean autoPlay){
         try{
             MediaPlayer mp=new MediaPlayer();player=mp;
             mp.setAudioStreamType(AudioManager.STREAM_MUSIC);
