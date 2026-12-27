@@ -306,6 +306,7 @@ public class MainActivity extends Activity {
         }
         loadAppearance();
         if(state!=null){
+            pendingVisibility=state.getBoolean("ta_pending_visibility",false);
             pendingImageChatKey=state.getString("ta_pending_image_chat","");
             pendingImageRequest=state.getInt("ta_pending_image_request",-1);
             ArrayList<String> restoredAvatarUsers=state.getStringArrayList("ta_pending_avatar_users");
@@ -400,6 +401,7 @@ public class MainActivity extends Activity {
         showPage();
     }
     @Override protected void onSaveInstanceState(Bundle state){
+        state.putBoolean("ta_pending_visibility",pendingVisibility);
         state.putString("ta_pending_image_chat",pendingImageChatKey);
         state.putInt("ta_pending_image_request",pendingImageRequest);
         state.putStringArrayList("ta_pending_avatar_users",new ArrayList<>(pendingAvatarUsers));
@@ -445,8 +447,8 @@ public class MainActivity extends Activity {
             state.putInt("ta_search_scroll",pendingSearchScroll);
         state.putLong("ta_highlight_id",highlightId);
         // Rotation during loading must retain the requested anchor, not an unmeasured row.
-        state.putLong("ta_visible_id",pendingRestoreId>0?pendingRestoreId:lastVisibleMessage);
-        state.putInt("ta_visible_top",pendingRestoreId>0?pendingRestoreTop:lastVisibleTop);
+        state.putLong("ta_visible_id",pendingRestoreId>0?pendingRestoreId:(highlightId>0?highlightId:lastVisibleMessage));
+        state.putInt("ta_visible_top",pendingRestoreId>0?pendingRestoreTop:(highlightId>0?0:lastVisibleTop));
         state.putLong("ta_pending_chat_id",pendingRestoreId);state.putInt("ta_pending_chat_top",pendingRestoreTop);
         state.putString("ta_analytics_section",analyticsSection);
         state.putBoolean("ta_analytics_year_expanded",analyticsYearExpanded);
@@ -605,7 +607,7 @@ public class MainActivity extends Activity {
         }
         final MessageDb source=db;final String archive=activeKey;final int token=loadToken;
         if(source==null)return;
-        worker.execute(()->{
+        onWorker(()->{
             List<String> authors=source.participants();
             runOnUiThread(()->{
                 if(!sameScreenRequest(source,archive,token))return;
@@ -635,7 +637,7 @@ public class MainActivity extends Activity {
         clearPersonalImageRequest();
         if(targetChat.isEmpty()||!canOpenQuoteArchive(targetChat)||importing||restoringBackup){toast("Назначение изображения недоступно. Выбери его заново.");return;}
         if(request==61&&chosen.isEmpty()){toast("Участники не выбраны");return;}
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 String filename=PersonalImages.save(this,uri,UUID.randomUUID().toString().replace("-",""));
                 SharedPreferences.Editor editor=getPreferences(MODE_PRIVATE).edit();
@@ -775,7 +777,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;final String chatKey=activeKey;
         if(source==null||password==null){if(password!=null)java.util.Arrays.fill(password,(char)0);return;}
         status.setText("Создаю зашифрованную текстовую капсулу…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 int count=FavoritesCapsule.save(this,file,source.getReadableDatabase(),password);
                 runOnUiThread(()->{
@@ -792,7 +794,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;final int token=loadToken;
         if(source==null){toast("Переписка не открыта");return;}
         status.setText("Ищу воспоминания…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 List<OnThisDay.Entry> found=source.onThisDay(month,day,60);
                 runOnUiThread(()->{
@@ -829,7 +831,7 @@ public class MainActivity extends Activity {
         final DocumentFolder rootFolder=folder;
         if(source==null){toast("Переписка не открыта");return;}
         status.setText("Проверяю пути медиатеки (до 2000 файлов)…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 ChatMediaHealth.Report r=source.mediaHealth(rootFolder,ChatMediaHealth.DEFAULT_SCAN_LIMIT);
                 runOnUiThread(()->{
@@ -861,7 +863,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;final int token=loadToken;
         if(source==null){toast("Сначала открой переписку");return;}
         status.setText("Ищу паузы в истории переписки…");
-        worker.execute(()->{
+        onWorker(()->{
             final ConversationGapNavigator scan=new ConversationGapNavigator();
             String error=null;
             try(android.database.Cursor c=source.getReadableDatabase().rawQuery(
@@ -922,7 +924,7 @@ public class MainActivity extends Activity {
         if(home){toast("Открой переписку");return;}
         discoveryYearPicker("Избранное за год",year->{
             final String key=activeKey,name=activeName;final MessageDb source=db;final int token=loadToken;
-            worker.execute(()->{
+            onWorker(()->{
                 ArrayList<DiscoveryRules.Hit> hits=new ArrayList<>();
                 String yyyy=String.format(Locale.ROOT,"%04d",year);
                 try(android.database.Cursor c=source.getReadableDatabase().rawQuery(
@@ -1003,7 +1005,7 @@ public class MainActivity extends Activity {
             }
         }
         status.setText("Ищу в "+keys.size()+" локальных чатах…");
-        worker.execute(()->{
+        onWorker(()->{
             ArrayList<DiscoveryRules.Hit> result=new ArrayList<>();
             ArrayList<DiscoveryRules.Hit> earliestCandidates=new ArrayList<>();
             int unavailable=0;
@@ -1374,7 +1376,7 @@ public class MainActivity extends Activity {
     }
     private void handleFontImport(Uri uri){
         toast("Проверяю шрифт…");
-        worker.execute(()->{
+        onWorker(()->{
             String error=null;
             try{FontManager.importFile(this,uri);}catch(Exception e){error=e.getMessage();}
             final String failure=error;
@@ -1844,6 +1846,18 @@ public class MainActivity extends Activity {
         }
         return out;
     }
+    // Notes quoted from a chat moved to the recoverable trash stay visible; only hidden chats are filtered.
+    private java.util.Set<String> noteAllowedKeys() {
+        java.util.Set<String> out = publicKeys();
+        JSONArray trash = chatTrash();
+        for(int i=0; trash!=null && i<trash.length(); i++) {
+            JSONObject entry = trash.optJSONObject(i);
+            if(entry == null) continue;
+            String key = entry.optString("key","");
+            if(key.matches("[a-zA-Z0-9_-]{1,80}") && !isChatHidden(key)) out.add(key);
+        }
+        return out;
+    }
     private JSONArray publicMembers(JSONArray members) {
         JSONArray out = new JSONArray();
         for(int i=0;members!=null && i<members.length();i++){
@@ -2088,7 +2102,7 @@ public class MainActivity extends Activity {
         }
         status.setVisibility(View.VISIBLE);
         status.setText("Читаю только локальные базы · без изменения источников");
-        worker.execute(()->{
+        onWorker(()->{
             GroupTimeline.Result report=null;String failure=null;
             try{report=GroupTimeline.read(this,sources,quota);}
             catch(Exception error){failure=error.getMessage();}
@@ -2539,7 +2553,7 @@ public class MainActivity extends Activity {
         }
         final int token=loadToken;
         status.setText("Проверяю источник цитаты…");
-        worker.execute(()->{
+        onWorker(()->{
             QuoteSourceMap.Context result=null;String failure=null;
             try{
                 String filename="default".equals(archiveKey)?"telegram_archive.db":"telegram_"+archiveKey+".db";
@@ -2640,7 +2654,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams sendSize=p(46,50);sendSize.leftMargin=px(4);
         compose.addView(send,sendSize);
         send.setOnClickListener(v->{String value=input.getText().toString().trim();if(value.isEmpty())return;
-            send.setEnabled(false);worker.execute(()->{try{savedStore.add(value,null,null,null);runOnUiThread(()->{
+            send.setEnabled(false);onWorker(()->{try{savedStore.add(value,null,null,null);runOnUiThread(()->{
                 if(input.getText().toString().trim().equals(value))input.setText("");
                 if(noteDraft.trim().equals(value))noteDraft="";send.setEnabled(true);
                 if("saved".equals(screen)&&!savedFavoritesOnly&&!isFinishing()){savedNotesOffset=0;renderSaved();}
@@ -2661,14 +2675,14 @@ public class MainActivity extends Activity {
         final int savedToken=loadToken;
         if(!savedFavoritesOnly){
         final int requestedOffset=savedNotesOffset;
-        final java.util.Set<String> allowedNotes = publicKeys();
-        worker.execute(()->{
+        final java.util.Set<String> allowedNotes = noteAllowedKeys();
+        onWorker(()->{
             SavedStore.VisibleNotes result=savedStore.visibleNotes(allowedNotes,requestedOffset,SAVED_NOTE_PAGE);
             final int count=result.count, offset=result.offset;
             final List<SavedStore.Note> notes=result.rows;
             runOnUiThread(()->{
             if(savedToken!=loadToken||!screen.equals("saved")||savedFavoritesOnly||isDestroyed()||isFinishing())return;
-            if(!allowedNotes.equals(publicKeys()))return;
+            if(!allowedNotes.equals(noteAllowedKeys())){renderSaved();return;}
             savedNotesOffset=offset;
             if(!notes.isEmpty())list.removeView(emptyState);
             if(count>0)addSavedNotesPager(offset,count);
@@ -2684,7 +2698,7 @@ public class MainActivity extends Activity {
                     context.setPadding(px(15),px(5),px(12),px(12));list.addView(context);
                     context.setOnClickListener(v->showQuoteSourceMap(n.originArchive,n.originMessageId));
                 }
-                text.setOnLongClickListener(v->{new FontDialog.Builder(this).setTitle("Заметка").setItems(new String[]{"Удалить заметку"},(d,w)->worker.execute(()->{savedStore.delete(n.id);runOnUiThread(()->{if("saved".equals(screen)&&!isFinishing())renderSaved();});})).show();return true;});
+                text.setOnLongClickListener(v->{new FontDialog.Builder(this).setTitle("Заметка").setItems(new String[]{"Удалить заметку"},(d,w)->onWorker(()->{savedStore.delete(n.id);runOnUiThread(()->{if("saved".equals(screen)&&!isFinishing())renderSaved();});})).show();return true;});
                 if(n.fileId!=null)text.setOnClickListener(v->{try{
                     Uri file=n.fileId.startsWith(PortableNoteFiles.PREFIX)
                         ?PortableNoteFiles.openUri(this,n.fileId):Uri.parse(n.fileId);
@@ -2704,7 +2718,7 @@ public class MainActivity extends Activity {
             JSONObject item=archives.optJSONObject(i);if(item==null)continue;
             String key=item.optString("key"),label=item.optString("name","Чат");
             if(!canOpenQuoteArchive(key))continue;
-            worker.execute(()->{
+            onWorker(()->{
                 MessageDb other=new MessageDb(this,key);
                 List<MessageDb.Item> favorites;
                 try{favorites=other.page(0,50,"",false,"",false,true);}finally{other.close();}
@@ -2730,7 +2744,7 @@ public class MainActivity extends Activity {
         final long afterId=lastLoadedMessageId;
         final MessageDb sourceDb=db;
         final String term=q,who=byAuthor;final boolean mode=deep,withMedia=onlyMedia;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 if(token!=loadToken)return;
                 List<MessageDb.Item> part=afterId>0?sourceDb.pageAfter(afterId,PAGE,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false):sourceDb.page(offset,PAGE,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false);
@@ -2764,7 +2778,7 @@ public class MainActivity extends Activity {
         final int offset=chatOffset-n,token=loadToken;
         final MessageDb source=db;final String archive=activeKey;
         loadingMore=true;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 if(token!=loadToken)return;
                 List<MessageDb.Item> earlier=source.page(offset,n,"",false,"",false,false);
@@ -3066,7 +3080,7 @@ public class MainActivity extends Activity {
         lastVisibleMessage=-1;lastVisibleTop=0;
         saveRegistry();
         final MessageDb previous=db;db=new MessageDb(this,activeKey);
-        if(previous!=null)worker.execute(previous::close);
+        if(previous!=null)onWorker(previous::close);
         String path=choice.optString("tree","");folder=path.isEmpty()?null:path.startsWith("local:")?new DocumentFolder(getContentResolver(),new java.io.File(path.substring(6))):new DocumentFolder(getContentResolver(),Uri.parse(path));
         chatOffset=searchOffset=mediaOffset=favOffset=0;autoLoaded=PAGE;home=false;screen="chat";returnScreen="";searchReturnsToAnalytics=false;chatOffset=getPreferences(MODE_PRIVATE).getInt("read_offset_"+activeKey,0);
         pendingRestoreId=getPreferences(MODE_PRIVATE).getLong("read_id_"+activeKey,-1);
@@ -3184,7 +3198,7 @@ public class MainActivity extends Activity {
         if(!screen.equals("chat")||home)return;
         final String key=activeKey;final MessageDb source=db;final int token=loadToken;
         if(source==null)return;
-        worker.execute(()->{
+        onWorker(()->{
             if(token!=loadToken)return;
             List<MessageDb.Item> pins=source.pinned();
             runOnUiThread(()->{
@@ -3231,7 +3245,7 @@ public class MainActivity extends Activity {
     private void unpinConfirmed(long id){
         final MessageDb source=db;final String key=activeKey;
         if(source==null||home)return;
-        worker.execute(()->{
+        onWorker(()->{
             if(source.isPinned(id))source.togglePinned(id);
             runOnUiThread(()->{if(isDestroyed()||home||source!=db||!key.equals(activeKey))return;if(pinnedFocus==id)pinnedFocus=-1;toast("Сообщение откреплено");renderPinnedBar();});
         });
@@ -3246,7 +3260,7 @@ public class MainActivity extends Activity {
     private void showPinList(){
         final MessageDb source=db;final String key=activeKey;final int token=loadToken;
         if(source==null||home)return;
-        worker.execute(()->{
+        onWorker(()->{
             List<MessageDb.Item> pins=source.pinned();
             runOnUiThread(()->{
                 if(!sameScreenRequest(source,key,token))return;
@@ -3742,7 +3756,7 @@ public class MainActivity extends Activity {
             if(!sameScreenRequest(source,key,token))return;
             final String requested=String.format(Locale.ROOT,"%04d-%02d-%02d",y,m+1,d);
             status.setText("Ищу переписку по дате "+requested+"…");
-            worker.execute(()->{
+            onWorker(()->{
                 MessageDb.DateMatch found;
                 try{found=source.nearestDate(y,m+1,d);}catch(Exception error){runOnUiThread(()->{if(sameScreenRequest(source,key,token))toast("Не удалось найти дату");});return;}
                 runOnUiThread(()->{
@@ -3970,7 +3984,7 @@ public class MainActivity extends Activity {
             }
             Uri destination=data.getData();
             status.setText("Сохраняю файл в выбранную папку…");
-            worker.execute(()->{
+            onWorker(()->{
                 try{
                     DocumentFolder sourceFolder=sourceTree.startsWith("local:")?
                         new DocumentFolder(getContentResolver(),new java.io.File(sourceTree.substring(6))):
@@ -3995,7 +4009,7 @@ public class MainActivity extends Activity {
                 toast("Исходная переписка недоступна. Повтори экспорт.");return;
             }
             Uri destination=data.getData();
-            worker.execute(()->{
+            onWorker(()->{
                 try{
                     // Verify the exact selected message before opening a potentially
                     // existing destination, including after process recreation.
@@ -4044,7 +4058,7 @@ public class MainActivity extends Activity {
             Uri uri=data.getData();
             try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
             String label=uri.getLastPathSegment();String mime=getContentResolver().getType(uri);
-            worker.execute(()->{savedStore.add("",label,uri.toString(),mime);runOnUiThread(()->{if("saved".equals(screen)&&!isFinishing()){savedNotesOffset=0;renderSaved();}});});return;
+            onWorker(()->{savedStore.add("",label,uri.toString(),mime);runOnUiThread(()->{if("saved".equals(screen)&&!isFinishing()){savedNotesOffset=0;renderSaved();}});});return;
         }
         if(request==64&&result==RESULT_OK&&data!=null&&data.getData()!=null){
             Uri selected=data.getData();
@@ -4342,7 +4356,7 @@ public class MainActivity extends Activity {
         if(folder==null||importing||restoringBackup||db==null)return;closeFloatingRound();stopPlayback();importing=true;folderButton.setEnabled(false);
         beginImportProgress("Индексирую локальную переписку…");
         list.removeAllViews();DocumentFolder current=folder;final MessageDb source=db;
-        worker.execute(()->{
+        onWorker(()->{
             String failure=null;
             try{TelegramImporter.importFiles(getContentResolver(),current,source,this::postImportProgress);info="Импорт завершён";}
             catch(Exception|OutOfMemoryError e){failure=e instanceof OutOfMemoryError?"Не хватает памяти для индексации":e.getMessage();if(failure==null||failure.trim().isEmpty())failure="Не удалось импортировать архив. Проверь файлы и повтори попытку.";info="Ошибка импорта: "+failure;}
@@ -4438,7 +4452,7 @@ public class MainActivity extends Activity {
         status.setText("Загружаю…");
         final android.os.CancellationSignal analyticsRead="analytics".equals(tab)?new android.os.CancellationSignal():null;
         if(analyticsRead!=null)activeAnalyticsRead=analyticsRead;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 if(token!=loadToken)return;
                 if("analytics".equals(tab)){
@@ -4766,7 +4780,7 @@ public class MainActivity extends Activity {
             android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
             if(ime!=null)ime.hideSoftInputFromWindow(question.getWindowToken(),0);
             ask.setEnabled(false);result.removeAllViews();analyticsText(result,"Читаю локальную переписку…",SUB,13);
-            worker.execute(()->{
+            onWorker(()->{
                 try{
                     ChatQuestionAnalyst.Answer answer=source.askChat(query,cancelled);
                     runOnUiThread(()->{
@@ -5016,7 +5030,7 @@ public class MainActivity extends Activity {
     private void exportWrappedTo(Uri destination){
         final WrappedSummary snapshot=wrappedForExport;
         if(snapshot==null)return;
-        worker.execute(()->{
+        onWorker(()->{
             try(java.io.OutputStream stream=getContentResolver().openOutputStream(destination,"w")){
                 if(stream==null)throw new IOException("Не удалось открыть файл");
                 WrappedPoster.write(snapshot,stream);
@@ -5343,7 +5357,7 @@ public class MainActivity extends Activity {
         if(!"analytics".equals(screen)||db==null)return;
         final MessageDb source=db;final String key=activeKey;final int token=loadToken;
         status.setText("Ищу первое сообщение за "+day+"…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 MessageDb.DateMatch match=source.nearestDate(day.getYear(),day.getMonthValue(),day.getDayOfMonth());
                 List<MessageDb.Item> items=match.position<0||!day.toString().equals(match.day)
@@ -5841,7 +5855,7 @@ public class MainActivity extends Activity {
         actions.add(source.isFavorite(m.id)?"Убрать из избранного":"★ Добавить в избранное");handlers.add(()->toggleStar(m.id));
         boolean pinned=source.isPinned(m.id);
         actions.add(pinned?"Открепить":"📌 Закрепить сообщение");
-        handlers.add(()->worker.execute(()->{
+        handlers.add(()->onWorker(()->{
             boolean pin=source.togglePinned(m.id);
             runOnUiThread(()->{if(sameScreenRequest(source,key,token)){toast(pin?"Закреплено":"Откреплено");renderPinnedBar();}});
         }));
@@ -5880,7 +5894,7 @@ public class MainActivity extends Activity {
     }
     private void setReaderMessageCollapsed(MessageDb source,String archive,int token,long id,boolean collapsed){
         if(!sameScreenRequest(source,archive,token)||!"chat".equals(screen)||importing)return;
-        worker.execute(()->{
+        onWorker(()->{
             boolean saved=false;
             try{saved=source.setMessageCollapsed(id,collapsed);}catch(RuntimeException ignored){}
             final boolean success=saved;
@@ -5917,7 +5931,7 @@ public class MainActivity extends Activity {
             .setSingleChoiceItems(choices,selected,(dialog,mark)->{
                 dialog.dismiss();
                 if(source!=db||!archive.equals(activeKey)||home||importing)return;
-                worker.execute(()->{
+                onWorker(()->{
                     boolean saved=false;
                     try{saved=source.setMessageMark(message.id,mark);}catch(RuntimeException ignored){}
                     final boolean success=saved;
@@ -5982,7 +5996,7 @@ public class MainActivity extends Activity {
             try{ConversationPeriods.validate(label,comment,start,end);}catch(IllegalArgumentException e){name.setError(e.getMessage());return;}
             if(!sameScreenRequest(source,archive,token)){dialog.dismiss();toast("Переписка изменилась");return;}
             Button save=dialog.getButton(AlertDialog.BUTTON_POSITIVE);save.setEnabled(false);
-            worker.execute(()->{try{source.addPeriod(label,comment,start,end);
+            onWorker(()->{try{source.addPeriod(label,comment,start,end);
                 runOnUiThread(()->{if(isDestroyed()||isFinishing())return;dialog.dismiss();if(!sameScreenRequest(source,archive,token))return;
                     pendingPeriodStart=null;pendingPeriodArchive="";chronologySection="stages";screen="chronology";showPage();});
             }catch(Exception e){runOnUiThread(()->{if(dialog.isShowing()){save.setEnabled(true);name.setError("Не удалось сохранить этап");}});}});
@@ -6032,7 +6046,7 @@ public class MainActivity extends Activity {
             if(label.isEmpty()){name.setError("Введи название события");return;}
             if(!sameScreenRequest(source,key,token)){eventDialog.dismiss();toast("Переписка изменилась");return;}
             Button save=eventDialog.getButton(AlertDialog.BUTTON_POSITIVE);save.setEnabled(false);
-            worker.execute(()->{
+            onWorker(()->{
                 try{
                     if(!source.hasMessage(m.id))throw new IOException("Исходное сообщение не найдено");
                     source.addRelationshipEvent(label,note,m.id,0);
@@ -6066,7 +6080,7 @@ public class MainActivity extends Activity {
             if(label.isEmpty()){name.setError("Введи название");return;}
             if(!sameScreenRequest(source,key,token)){dialog.dismiss();return;}
             Button save=dialog.getButton(-1);save.setEnabled(false);
-            worker.execute(()->{try{
+            onWorker(()->{try{
                 source.updateRelationshipEvent(event.id,label,body);
                 runOnUiThread(()->{if(isFinishing()||isDestroyed())return;dialog.dismiss();
                     if(sameScreenRequest(source,key,token)){if("relationships".equals(screen))renderRelationshipsPage();else if("chronology".equals(screen))renderChronologyPage();}});
@@ -6079,7 +6093,7 @@ public class MainActivity extends Activity {
             .setMessage("Удалится только ссылка из отметки. Исходный файл останется.")
             .setNegativeButton("Отмена",null).setPositiveButton("Открепить",(d,w)->{
                 if(!sameScreenRequest(source,key,token))return;
-                worker.execute(()->{try{source.unlinkRelationshipMedia(eventId,attachment.id);
+                onWorker(()->{try{source.unlinkRelationshipMedia(eventId,attachment.id);
                     runOnUiThread(()->{if(sameScreenRequest(source,key,token)&&"relationships".equals(screen))renderRelationshipsPage();});
                 }catch(Exception error){runOnUiThread(()->{if(sameScreenRequest(source,key,token))toast("Не удалось открепить");});}});
             }).show();
@@ -6101,7 +6115,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;final String archive=activeKey,term=needle;
         final int token=loadToken;
         status.setVisibility(View.VISIBLE);status.setText("Ищу личные события…");
-        worker.execute(()->{
+        onWorker(()->{
             HistoryEventSearch.Result result=null;String failure=null;
             try{result=HistoryEventSearch.find(source,term);}
             catch(Exception ex){failure=ex.getMessage();}
@@ -6160,7 +6174,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams overviewBounds=p(-1,44);
         overviewBounds.setMargins(px(6),px(1),px(6),px(5));list.addView(overviewStats,overviewBounds);
         overviewStats.setContentDescription("Сводка личной хронологии: количество событий, этапов и календарных периодов");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 int events=overviewDb.relationshipEventCount();
                 int stages=overviewDb.periods().size();
@@ -6234,7 +6248,7 @@ public class MainActivity extends Activity {
             return;
         }
         final MessageDb source=db;final String key=activeKey;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 final int totalEvents=source.relationshipEventCount();
                 final int lastPage=Math.max(0,(totalEvents-1)/20);
@@ -6325,7 +6339,7 @@ public class MainActivity extends Activity {
                             if(action==0){editRelationshipEvent(event);return;}
                             new FontDialog.Builder(this).setTitle("Удалить событие?")
                             .setMessage("Удалится только описание и список ссылок. Все исходные файлы и сообщения останутся.")
-                            .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,which)->worker.execute(()->{
+                            .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,which)->onWorker(()->{
                                 source.removeRelationshipEvent(event.id);
                                 runOnUiThread(()->{if(key.equals(activeKey)&&screen.equals("relationships"))renderRelationshipsPage();});
                             })).show();}).setNegativeButton("Закрыть",null).show());
@@ -6347,7 +6361,7 @@ public class MainActivity extends Activity {
     }
     private void loadHistoryAttachmentPage(LinearLayout target,long eventId,int linkedCount,MessageDb source,String key,int token,int offset){
         TextView loading=text("Загружаю вложения…",12,SUB);target.addView(loading);
-        worker.execute(()->{try{
+        onWorker(()->{try{
             List<MessageDb.Attachment> items=source.relationshipMediaPage(eventId,offset,26);
             runOnUiThread(()->{
                 if(!sameScreenRequest(source,key,token)||!target.isAttachedToWindow())return;
@@ -6375,7 +6389,7 @@ public class MainActivity extends Activity {
     private void chooseRelationshipAttachment(long eventId,int offset){
         final MessageDb source=db;final String key=activeKey;final int token=loadToken;
         if(source==null||home)return;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 List<MessageDb.Attachment> files=source.mediaPage("all",offset,25);
                 runOnUiThread(()->{
@@ -6391,7 +6405,7 @@ public class MainActivity extends Activity {
                         .setItems(titles,(dialog,index)->{
                             if(!sameScreenRequest(source,key,token))return;
                             MessageDb.Attachment selected=files.get(index);
-                            worker.execute(()->{
+                            onWorker(()->{
                                 try{source.linkRelationshipMedia(eventId,selected.id);
                                     runOnUiThread(()->{if(!sameScreenRequest(source,key,token))return;
                                         if(screen.equals("relationships"))renderRelationshipsPage();
@@ -6522,7 +6536,7 @@ public class MainActivity extends Activity {
         }
         TextView progress=text("Сверяю локальные базы в режиме чтения…",13,SUB);list.addView(progress,p(-1,-2));
         final String firstName=activeName,secondName=dualSecondName;
-        worker.execute(()->{
+        onWorker(()->{
             DualChatRepository.Snapshot a=null,b=null;
             List<SharedMemories.Entry> memoriesA=null,memoriesB=null;
             String failure=null;
@@ -6669,7 +6683,7 @@ public class MainActivity extends Activity {
             try{PhraseEcho.requirePhrase(query);}catch(IllegalArgumentException e){phrase.setError(e.getMessage());return;}
             final int token=advanceLoadToken();final MessageDb source=db;final String key=activeKey;
             search.setEnabled(false);output.removeAllViews();analyticsText(output,"Поиск выполняется локально…",SUB,13);
-            worker.execute(()->{
+            onWorker(()->{
                 try{PhraseEcho.Report report=source.echoPhrase(query);
                     runOnUiThread(()->{
                         if(isFinishing()||token!=loadToken||!key.equals(activeKey)||db!=source)return;
@@ -6693,7 +6707,7 @@ public class MainActivity extends Activity {
     private void openHelpChapter(int chapter){showHelp();int[] path=HelpCatalog.findChapter(chapter);if(path!=null){helpCategory=path[0];helpShelf=-1;helpChapter=chapter;renderHelpPage();}}
     private void editLocalProfile(){
         final MessageDb source=db;final String key=activeKey;
-        worker.execute(()->{String[] profile=source.localProfile();runOnUiThread(()->{
+        onWorker(()->{String[] profile=source.localProfile();runOnUiThread(()->{
             if(!key.equals(activeKey)||isFinishing())return;
             LinearLayout form=column();form.setPadding(px(18),px(8),px(18),px(8));
             String[] labels={"Отображаемое имя","@username (локальная подпись)","Личная заметка"};EditText[] fields=new EditText[3];
@@ -6701,7 +6715,7 @@ public class MainActivity extends Activity {
             new FontDialog.Builder(this).setTitle("Локальный профиль").setMessage("Только для этого архива. Не меняет Telegram или сообщения. Входит в полную резервную копию.")
                 .setView(form).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(dialog,which)->{
                     String name=fields[0].getText().toString(),username=fields[1].getText().toString(),note=fields[2].getText().toString();
-                    worker.execute(()->{try{source.saveLocalProfile(name,username,note);runOnUiThread(()->toast("Профиль сохранён локально"));}catch(Exception error){runOnUiThread(()->toast("Не сохранено: "+error.getMessage()));}});
+                    onWorker(()->{try{source.saveLocalProfile(name,username,note);runOnUiThread(()->toast("Профиль сохранён локально"));}catch(Exception error){runOnUiThread(()->toast("Не сохранено: "+error.getMessage()));}});
                 }).show();
         });});
     }
@@ -6720,13 +6734,13 @@ public class MainActivity extends Activity {
         dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v->{
             try{CalendarPeriod period=new CalendarPeriod(old==null?0:old.id,name.getText().toString(),note.getText().toString(),dates[0],dates[1]);
                 dialog.getButton(-1).setEnabled(false);
-                worker.execute(()->{try{source.saveCalendarPeriod(period);runOnUiThread(()->{dialog.dismiss();if(key.equals(activeKey)&&"chronology".equals(screen))renderChronologyPage();});}
+                onWorker(()->{try{source.saveCalendarPeriod(period);runOnUiThread(()->{dialog.dismiss();if(key.equals(activeKey)&&"chronology".equals(screen))renderChronologyPage();});}
                     catch(Exception error){runOnUiThread(()->{dialog.getButton(-1).setEnabled(true);toast("Не сохранено: "+error.getMessage());});}});
             }catch(Exception invalid){toast(invalid.getMessage());}
         }));dialog.show();
     }
     private void renderCalendarPeriods(LinearLayout container,MessageDb source,String key,int token){
-        worker.execute(()->{try{List<CalendarPeriod> periods=source.calendarPeriods();runOnUiThread(()->{
+        onWorker(()->{try{List<CalendarPeriod> periods=source.calendarPeriods();runOnUiThread(()->{
             if(token!=loadToken||!key.equals(activeKey)||isFinishing())return;
             if(periods.isEmpty())emptyWorkspace(container,"Календарных периодов нет","Отметь важные даты, даже если они находятся за пределами переписки.","Календарь");
             for(CalendarPeriod period:periods){
@@ -6746,7 +6760,7 @@ public class MainActivity extends Activity {
                 Button remove=btn("Удалить");remove.setContentDescription("Удалить период "+period.name);
                 actions.addView(remove,new LinearLayout.LayoutParams(0,px(44),1));
                 remove.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Удалить период?")
-                    .setMessage("Удалится только личная отметка. Переписка останется.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->worker.execute(()->{source.deleteCalendarPeriod(period.id);runOnUiThread(()->{if(key.equals(activeKey)&&"chronology".equals(screen)&&"calendar".equals(chronologySection))renderChronologyPage();});})).show());
+                    .setMessage("Удалится только личная отметка. Переписка останется.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->onWorker(()->{source.deleteCalendarPeriod(period.id);runOnUiThread(()->{if(key.equals(activeKey)&&"chronology".equals(screen)&&"calendar".equals(chronologySection))renderChronologyPage();});})).show());
             }
         });}catch(Exception error){runOnUiThread(()->{if(token==loadToken)analyticsText(container,"Не удалось прочитать периоды",SUB,14);});}});
     }
@@ -6811,7 +6825,7 @@ public class MainActivity extends Activity {
             });
         }
         final MessageDb source=db;final String archive=activeKey;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 List<ConversationPeriods.Chapter> chapters=source.periods();
                 LinkedHashMap<Long,ConversationPeriods.Stats> stats=new LinkedHashMap<>();
@@ -6892,7 +6906,7 @@ public class MainActivity extends Activity {
                                         .setTitle("Удалить «"+chapter.name+"»?")
                                         .setMessage("Удалится только твоя отметка. Переписка и медиа останутся.")
                                         .setNegativeButton("Отмена",null)
-                                        .setPositiveButton("Удалить",(d,which)->worker.execute(()->{
+                                        .setPositiveButton("Удалить",(d,which)->onWorker(()->{
                                             source.removePeriod(chapter.id);
                                             runOnUiThread(()->{if(archive.equals(activeKey)&&"chronology".equals(screen))renderChronologyPage();});
                                         })).show());
@@ -6931,7 +6945,7 @@ public class MainActivity extends Activity {
             shape(Color.TRANSPARENT,11),null));
         list.addView(back,p(-1,39));back.setOnClickListener(v->backWithinHistory());
         final MessageDb source=db;final String archive=activeKey;
-        worker.execute(()->{try{List<MessageDb.MediaMonth> months=source.mediaMonths();
+        onWorker(()->{try{List<MessageDb.MediaMonth> months=source.mediaMonths();
             runOnUiThread(()->{
                 if(isFinishing()||token!=loadToken||!archive.equals(activeKey))return;
                 if(months.isEmpty())analyticsText(list,"Медиа с распознаваемыми датами пока нет.",SUB,14);
@@ -6955,7 +6969,7 @@ public class MainActivity extends Activity {
                         if(previews.getChildCount()>0){previews.setVisibility(View.VISIBLE);title.setText(monthLabel+"  ▴");return;}
                         if(!title.isEnabled())return;
                         title.setEnabled(false);title.setText(monthLabel+"  ·  Загружаю…");
-                        worker.execute(()->{try{List<MessageDb.Attachment> attachments=source.mediaForMonth(month.month,18);
+                        onWorker(()->{try{List<MessageDb.Attachment> attachments=source.mediaForMonth(month.month,18);
                             runOnUiThread(()->{
                                 if(token!=loadToken||!archive.equals(activeKey))return;
                                 title.setEnabled(true);title.setText(monthLabel+"  ▴");
@@ -7107,7 +7121,7 @@ public class MainActivity extends Activity {
                 if(!canOpenQuoteArchive(archive)){toast("Исходная переписка больше недоступна");return;}
                 final String formatted=QuoteFormatter.format(selected,m.author,m.date,quoteArchiveName);
                 saveQuote.setEnabled(false);copyQuote.setEnabled(false);
-                worker.execute(()->{
+                onWorker(()->{
                     try{
                         savedStore.addQuote(formatted,archive,m.id);
                         runOnUiThread(()->{
@@ -7134,7 +7148,7 @@ public class MainActivity extends Activity {
     private void chooseMessageAttachment(long messageId){
         final MessageDb source=db;final String key=activeKey;final int token=loadToken;
         if(source==null||home)return;
-        worker.execute(()->{
+        onWorker(()->{
             MessageDb.Item selected=new MessageDb.Item();selected.id=messageId;
             Map<Long,List<MessageDb.Attachment>> result=source.attachmentsForMessages(java.util.Collections.singletonList(selected));
             List<MessageDb.Attachment> media=result.get(messageId);
@@ -7164,7 +7178,7 @@ public class MainActivity extends Activity {
         final String archive=activeKey;
         final MessageDb source=db;
         if(source==null||home)return;
-        worker.execute(()->{
+        onWorker(()->{
             boolean on=source.toggleFavorite(id);
             runOnUiThread(()->{
                 if(!archive.equals(activeKey)||source!=db||isFinishing()||isDestroyed()||home)return;
@@ -7267,7 +7281,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;final int expectedTotal=mediaTotal;
         status.setVisibility(View.VISIBLE);
         status.setText("Открываю файл "+(target+1)+" из "+expectedTotal+"…");
-        worker.execute(()->{
+        onWorker(()->{
             if(token!=loadToken)return;
             List<MessageDb.Attachment> page;
             String failure=null;
@@ -7313,7 +7327,7 @@ public class MainActivity extends Activity {
         final int amount=mediaWindowStart-start;
         final String archive=activeKey,kind=mediaKind;
         final MessageDb source=db;final int token=loadToken;
-        worker.execute(()->{
+        onWorker(()->{
             if(token!=loadToken)return;
             List<MessageDb.Attachment> earlier;
             try{earlier=source.mediaPage(kind,start,amount);}
@@ -7358,7 +7372,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;
         final String archive=activeKey,filter=mediaKind;
         final int token=loadToken,from=mediaLoaded;
-        worker.execute(()->{
+        onWorker(()->{
             if(token!=loadToken)return;
             List<MessageDb.Attachment> next;
             try{next=source.mediaPage(filter,from,MediaGalleryState.PAGE_SIZE);}
@@ -7931,7 +7945,7 @@ public class MainActivity extends Activity {
         AlertDialog dialog=new FontDialog.Builder(this).setTitle("Пакетное сохранение")
            .setView(progress).setNegativeButton("Отменить после текущего файла",(d,w)->batchCancelled.set(true)).create();
         dialog.setOnCancelListener(d->batchCancelled.set(true));dialog.show();
-        worker.execute(()->{
+        onWorker(()->{
             MediaBatchExporter.Report report=MediaBatchExporter.export(this,rootFolder,inputs,downloads,tree,batchCancelled,
                 (done,total,failed)->runOnUiThread(()->{if(!isFinishing())progress.setText("Обработано "+done+" из "+total+" · ошибок "+failed);}));
             runOnUiThread(()->{
@@ -7954,7 +7968,7 @@ public class MainActivity extends Activity {
     private void addMediaToCollection(List<MessageDb.Attachment> items){
         final String archive=activeKey;
         final MessageDb sourceDb=db;
-        worker.execute(()->{
+        onWorker(()->{
             List<MessageDb.MediaCollection> names=sourceDb.collections();
             runOnUiThread(()->{
                 if(!archive.equals(activeKey)||isFinishing())return;
@@ -7967,7 +7981,7 @@ public class MainActivity extends Activity {
                         new FontDialog.Builder(this).setTitle("Название коллекции").setView(input)
                         .setPositiveButton("Создать",(d,w)->{
                             final String chosenName=input.getText().toString();
-                            worker.execute(()->{
+                            onWorker(()->{
                             try{
                                 if(!archive.equals(activeKey))return;
                                 long id=sourceDb.createCollection(chosenName);
@@ -7978,7 +7992,7 @@ public class MainActivity extends Activity {
                         }).setNegativeButton("Отмена",null).show();
                     }else{
                         long id=names.get(which-1).id;
-                        worker.execute(()->{
+                        onWorker(()->{
                             int ok=0;
                             if(!archive.equals(activeKey))return;
                             for(MessageDb.Attachment a:items)try{sourceDb.addToCollection(id,a);ok++;}catch(Exception ignored){}
@@ -7992,7 +8006,7 @@ public class MainActivity extends Activity {
     }
     private void showCollectionPicker(){
         final String archive=activeKey;
-        worker.execute(()->{
+        onWorker(()->{
             List<MessageDb.MediaCollection> names=db.collections();
             runOnUiThread(()->{
                 if(!archive.equals(activeKey)||isFinishing())return;
@@ -8021,7 +8035,7 @@ public class MainActivity extends Activity {
         final MessageDb currentDb=db;
         new FontDialog.Builder(this).setTitle("Удалить «"+collection.name+"»?")
             .setMessage("Это удалит только коллекцию и её список. Исходные файлы и сообщения не удаляются.")
-            .setPositiveButton("Удалить коллекцию",(dialog,button)->worker.execute(()->{
+            .setPositiveButton("Удалить коллекцию",(dialog,button)->onWorker(()->{
                 try{if(!currentKey.equals(activeKey))return;
                     int removed=currentDb.deleteCollection(collection.id);
                     runOnUiThread(()->{if(currentKey.equals(activeKey))toast(removed>0?"Коллекция удалена":"Коллекция уже отсутствует");});
@@ -8031,7 +8045,7 @@ public class MainActivity extends Activity {
     }
     private void showCollectionMedia(MessageDb.MediaCollection collection){
         final String archive=activeKey;
-        worker.execute(()->{
+        onWorker(()->{
             List<MessageDb.Attachment> media=db.collectionMedia(collection.id,200);
             runOnUiThread(()->{
                 if(!archive.equals(activeKey)||isFinishing())return;
@@ -8061,7 +8075,7 @@ public class MainActivity extends Activity {
               AlertDialog running=new FontDialog.Builder(this).setTitle("Поиск совпадений")
                   .setView(progress).setNegativeButton("Остановить",(x,y)->cancelled.set(true)).create();
               running.setOnCancelListener(x->cancelled.set(true));running.show();
-              worker.execute(()->{
+              onWorker(()->{
               List<MessageDb.Attachment> files=db.distinctMediaForInspection(200);
               ContentDuplicateIndex.Index hashes=new ContentDuplicateIndex.Index();
               int missing=0,oversized=0,scanned=0;
@@ -8227,7 +8241,7 @@ public class MainActivity extends Activity {
             }
             resolveMedia(a.path,uri->{
                 status.setText("Сохраняю медиа на устройство…");
-                worker.execute(()->{
+                onWorker(()->{
                     try{
                         MediaSaver.Result result=MediaSaver.saveToLibrary(this,uri,spec);
                         runOnUiThread(()->toast("Сохранено · "+(result.bytes/1024)+" КБ · "+saveLocation(spec)));
@@ -8329,7 +8343,7 @@ public class MainActivity extends Activity {
         final int resultScroll="search".equals(source)&&"search".equals(screen)?scroll.getScrollY():-1;
         final int analysisScroll="analytics".equals(source)&&"analytics".equals(screen)?scroll.getScrollY():-1;
         if(requestedDb==null)return;
-        worker.execute(()->{
+        onWorker(()->{
             if(!requestedArchive.equals(activeKey)||db!=requestedDb)return;
             int at=requestedDb.hasMessage(id)?requestedDb.positionFor(id):-1;
             // A search/reply/media jump must not rotate the pinned-message
@@ -9129,7 +9143,7 @@ public class MainActivity extends Activity {
         final String previewSource=mediaFolder.uriFor(mediaFolder.rootId()).toString();
         scheduledPrefetch=()->{
             if(token!=loadToken||!"media".equals(screen))return;
-            worker.execute(()->{
+            onWorker(()->{
                 try{
                     if(token!=loadToken)return;
                     List<MessageDb.Attachment> next=source.mediaPage(kind,nextOffset,Math.max(8,MediaPrefetchPolicy.MAX_NEXT_PAGE_PREVIEWS));
@@ -9382,7 +9396,7 @@ public class MainActivity extends Activity {
                     if(entranceDuration>0)picture.animate().alpha(1f).translationX(0).setDuration(entranceDuration).setInterpolator(new DecelerateInterpolator()).start();
                 });
             });
-            worker.execute(()->{
+            onWorker(()->{
                 ArrayList<MessageDb.Attachment> older=new ArrayList<>(),newer=new ArrayList<>();
                 MessageDb.Attachment cursor=item;
                 for(int i=0;i<5;i++){cursor=db.adjacentMedia("image",cursor.messageId,cursor.id,false);if(cursor==null)break;older.add(0,cursor);}
@@ -9451,7 +9465,7 @@ public class MainActivity extends Activity {
                         final int request=++swipeGeneration[0];
                         final int sourceGeneration=generation[0];
                         final MessageDb.Attachment old=current[0];
-                        worker.execute(()->{
+                        onWorker(()->{
                             MessageDb.Attachment next=db.adjacentMedia("image",old.messageId,old.id,dx<0);
                             runOnUiThread(()->{
                                 if(request!=swipeGeneration[0]||sourceGeneration!=generation[0]||!dialog.isShowing()||isFinishing()||isDestroyed()||next==null)return;
@@ -9472,7 +9486,7 @@ public class MainActivity extends Activity {
         dialog.setContentView(frame);dialog.show();show[0].accept(initial);
     }
     private void groupedParticipantColors(){
-        worker.execute(()->{
+        onWorker(()->{
             List<String> authors=db.participants();
             runOnUiThread(()->{
                 if(authors.isEmpty()){toast("Сначала импортируй сообщения");return;}
@@ -9497,7 +9511,7 @@ public class MainActivity extends Activity {
         });
     }
     private void participantSettings(){
-       worker.execute(()->{List<String> authors=db.participants();runOnUiThread(()->{
+       onWorker(()->{List<String> authors=db.participants();runOnUiThread(()->{
           if(authors.isEmpty()){toast("Сначала импортируй сообщения");return;}
           new FontDialog.Builder(this).setTitle("Цвета участников").setItems(authors.toArray(new String[0]),(dlg,which)->pickAuthorColor(authors.get(which))).show();
        });});
@@ -9612,7 +9626,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;
         final String requestedArchive=activeKey;
         final int requestedPlayback=playbackGeneration;
-        worker.execute(()->{
+        onWorker(()->{
             // Skip queued work once closing or switching invalidated this request.
             if(requestedPlayback!=playbackGeneration)return;
             MessageDb.Attachment found=source.adjacentMedia(current.kind,current.messageId,current.id,forward);
@@ -9724,7 +9738,7 @@ public class MainActivity extends Activity {
     private void runDryRestore(Uri uri,char[] pass){
         if(importing||restoringBackup||freshImport!=null){if(pass!=null)java.util.Arrays.fill(pass,(char)0);toast("Сначала заверши импорт архивов");return;}
         restoringBackup=true;status.setText("Проверяю временные базы, чаты не изменяются…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 BackupVerifier.DryRun report=BackupVerifier.simulate(this,uri,pass,msg->runOnUiThread(()->status.setText(msg)));
                 runOnUiThread(()->{
@@ -9755,7 +9769,7 @@ public class MainActivity extends Activity {
     private void runBackupVerify(Uri uri,char[] password){
         if(importing||restoringBackup||freshImport!=null){if(password!=null)java.util.Arrays.fill(password,(char)0);toast("Сначала заверши импорт архивов");return;}restoringBackup=true;
         status.setText("Проверяю резервную копию, чаты не изменяются…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 BackupVerifier.Result result=BackupVerifier.verify(this,uri,password,msg->runOnUiThread(()->status.setText(msg)));
                 runOnUiThread(()->{restoringBackup=false;
@@ -9811,7 +9825,7 @@ public class MainActivity extends Activity {
         final String exportName=selectedBackupName;
         backupPassword=null;restoringBackup=true;
         status.setText(restore?"Проверяю архив перед восстановлением…":"Создаю и проверяю резервную копию…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 SharedPreferences prefs=getPreferences(MODE_PRIVATE);
                 if(restore){
@@ -10071,6 +10085,12 @@ public class MainActivity extends Activity {
         }
         suspendedRoundArchive="";
     }
+    // After onDestroy the executor is shut down; late UI callbacks must never crash with
+    // RejectedExecutionException (rotation recreates the Activity while old callbacks run).
+    private void onWorker(Runnable task){
+        if(task==null||worker==null||worker.isShutdown())return;
+        try{worker.execute(task);}catch(java.util.concurrent.RejectedExecutionException ignored){}
+    }
     @Override protected void onDestroy(){
         resetFloatingChatDate();cancelChatJumpMotion();clearNearbyFocus();
         freshImportDestroyed=true;freshImportQueue.clear();
@@ -10086,5 +10106,6 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(deferredFloatingCheck);
         pendingThumbnails.clear();
         if(pdfProgressDialog!=null){pdfProgressDialog.dismiss();pdfProgressDialog=null;}pdfWorker.shutdown();
-        stopPlayback();final MessageDb closing=db;if(closing!=null)worker.execute(closing::close);worker.shutdown();mediaWorker.shutdown();super.onDestroy();}
+        stopPlayback();final MessageDb closing=db;if(closing!=null)onWorker(closing::close);final SavedStore closingSaved=savedStore;
+        if(closingSaved!=null)onWorker(closingSaved::close);worker.shutdown();mediaWorker.shutdown();super.onDestroy();}
 }
