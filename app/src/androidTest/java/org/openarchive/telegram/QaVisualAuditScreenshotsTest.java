@@ -231,7 +231,7 @@ public final class QaVisualAuditScreenshotsTest {
                 try{method(a,"showChatActions",new Class<?>[]{String.class,String.class},key,"Семья и друзья");}
                 catch(Exception e){throw new AssertionError(e);}
             });
-            awaitText("Переименовать");shot(a,"04-chat-actions");
+            awaitText(a.getString(R.string.vis_rename));shot(a,"04-chat-actions");
             device.pressBack();inst.waitForIdleSync();
             inst.runOnMainSync(()->{
                 try{put(a,"home",false);put(a,"screen","chat");method(a,"showPage",new Class<?>[0]);}

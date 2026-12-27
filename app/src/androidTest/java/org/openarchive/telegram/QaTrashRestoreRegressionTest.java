@@ -90,13 +90,13 @@ public final class QaTrashRestoreRegressionTest {
             });
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
-            UiObject2 restore=device.wait(Until.findObject(By.text("Сохранить этот чат · восстановить")),5000);
+            UiObject2 restore=device.wait(Until.findObject(By.text("Запись · восстановить")),5000);
             assertNotNull("Recycle bin must show an accessible restore action",restore);
             restore.click();
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             assertTrue("Recovered chat is registered",prefs.getString("archive_registry","[]").contains(key));
             assertEquals("[]",prefs.getString("archive_trash","missing"));
-            assertFalse("Restored chat is visible",prefs.getBoolean("hidden_chat_"+key,true));
+            assertTrue("Restored chat remains private",prefs.getBoolean("hidden_chat_"+key,false));
             assertTrue("Pin preference restored",prefs.getBoolean("pinned_chat_"+key,false));
             try(MessageDb reopened=new MessageDb(a,key)){
                 assertEquals(1,reopened.totalMessages());

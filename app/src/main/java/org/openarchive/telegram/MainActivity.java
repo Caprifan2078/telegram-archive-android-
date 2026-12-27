@@ -107,6 +107,10 @@ public class MainActivity extends Activity {
     // Read-only combined timeline state. Original chats retain their own databases and notes.
     private String multiTimelineGroupId="";
     private int multiTimelinePerSource=GroupTimeline.PAGE_SIZE,multiTimelinePage=0;
+    private java.util.Set<String> timelineSeen;
+    private static String timelineId(SharedMemories.Entry row) {
+        return row.archiveKey+":"+row.messageId;
+    }
 
     private ConversationPeriods.Boundary pendingPeriodStart;
     private String pendingPeriodArchive="";
@@ -302,6 +306,7 @@ public class MainActivity extends Activity {
         }
         loadAppearance();
         if(state!=null){
+            pendingVisibility=state.getBoolean("ta_pending_visibility",false);
             pendingImageChatKey=state.getString("ta_pending_image_chat","");
             pendingImageRequest=state.getInt("ta_pending_image_request",-1);
             ArrayList<String> restoredAvatarUsers=state.getStringArrayList("ta_pending_avatar_users");
@@ -313,6 +318,14 @@ public class MainActivity extends Activity {
             pendingTextExport=PendingPickerExport.Text.restore(state.getString("ta_pending_text_archive"),
                 state.getLong("ta_pending_text_id",-1),state.getString("ta_pending_text_hash"));
             home=state.getBoolean("ta_home",true);screen=state.getString("ta_screen","chat");
+            multiTimelineGroupId=state.getString("ta_mt_group","");
+            int mtQuota=state.getInt("ta_mt_limit",GroupTimeline.PAGE_SIZE);
+            multiTimelinePerSource=Math.max(GroupTimeline.PAGE_SIZE,
+                Math.min(GroupTimeline.MAX_PER_SOURCE,mtQuota));
+            multiTimelinePage=Math.max(0,state.getInt("ta_mt_page",0));
+            if("multi_timeline".equals(screen)&&!multiTimelineGroupId.matches("[a-f0-9]{32}")){
+                home=true;screen="chat";
+            }
             savedFavoritesOnly=state.getBoolean("ta_saved_favorites",false);noteDraft=state.getString("ta_note_draft","");
             savedNotesOffset=Math.max(0,state.getInt("ta_saved_notes_offset",0));
             if("help".equals(screen)){
@@ -363,6 +376,16 @@ public class MainActivity extends Activity {
             dualMonth=Math.max(0,Math.min(12,state.getInt("ta_dual_month",0)));
         }
         loadArchiveRegistry();
+        // A restored task is not permission to open a previously selected private chat.
+        if (isChatHidden(activeKey) || isChatHidden(dualSecondKey)) {
+            // Notes and Favorites are global, not the previously selected archive.
+            // Their rows are already filtered by publicKeys()/canOpenQuoteArchive().
+            boolean personalWorkspace = state != null && !home && "saved".equals(screen);
+            home = !personalWorkspace; screen = personalWorkspace ? "saved" : "chat";
+            returnScreen = ""; pendingRestoreId = -1;
+            dualSecondKey = ""; dualSecondName = ""; q = ""; byAuthor = ""; state = null;
+        }
+        getPreferences(MODE_PRIVATE).edit().remove("show_hidden_chats").apply();
         savedStore=new SavedStore(this);
         db=new MessageDb(this,activeKey);
         mine=getPreferences(MODE_PRIVATE).getString("mine","");
@@ -378,6 +401,7 @@ public class MainActivity extends Activity {
         showPage();
     }
     @Override protected void onSaveInstanceState(Bundle state){
+        state.putBoolean("ta_pending_visibility",pendingVisibility);
         state.putString("ta_pending_image_chat",pendingImageChatKey);
         state.putInt("ta_pending_image_request",pendingImageRequest);
         state.putStringArrayList("ta_pending_avatar_users",new ArrayList<>(pendingAvatarUsers));
@@ -399,6 +423,7 @@ public class MainActivity extends Activity {
         }
         if(!home&&"chat".equals(screen))saveReadingProgress();
         state.putBoolean("ta_home",home);state.putString("ta_screen",screen);
+        state.putString("ta_mt_group",multiTimelineGroupId);state.putInt("ta_mt_limit",multiTimelinePerSource);state.putInt("ta_mt_page",multiTimelinePage);
         state.putBoolean("ta_saved_favorites",savedFavoritesOnly);
         state.putInt("ta_saved_notes_offset",savedNotesOffset);
         state.putString("ta_note_draft",noteInput!=null?noteInput.getText().toString():noteDraft);
@@ -422,8 +447,8 @@ public class MainActivity extends Activity {
             state.putInt("ta_search_scroll",pendingSearchScroll);
         state.putLong("ta_highlight_id",highlightId);
         // Rotation during loading must retain the requested anchor, not an unmeasured row.
-        state.putLong("ta_visible_id",pendingRestoreId>0?pendingRestoreId:lastVisibleMessage);
-        state.putInt("ta_visible_top",pendingRestoreId>0?pendingRestoreTop:lastVisibleTop);
+        state.putLong("ta_visible_id",pendingRestoreId>0?pendingRestoreId:(highlightId>0?highlightId:lastVisibleMessage));
+        state.putInt("ta_visible_top",pendingRestoreId>0?pendingRestoreTop:(highlightId>0?0:lastVisibleTop));
         state.putLong("ta_pending_chat_id",pendingRestoreId);state.putInt("ta_pending_chat_top",pendingRestoreTop);
         state.putString("ta_analytics_section",analyticsSection);
         state.putBoolean("ta_analytics_year_expanded",analyticsYearExpanded);
@@ -509,7 +534,7 @@ public class MainActivity extends Activity {
             ArrayList<String> chatNames=new ArrayList<>(),chatKeys=new ArrayList<>();
             for(int n=0;n<archives.length();n++){
                 JSONObject chat=archives.optJSONObject(n);
-                if(chat!=null){chatNames.add(chat.optString("name","Чат"));chatKeys.add(chat.optString("key"));}
+                if(chat!=null&&isPublicEntry(chat)){chatNames.add(chat.optString("name","Чат"));chatKeys.add(chat.optString("key"));}
             }
             if(chatKeys.isEmpty()){toast("Сначала добавь переписку");return;}
             new FontDialog.Builder(this).setTitle("Для какого чата установить фон?")
@@ -571,7 +596,7 @@ public class MainActivity extends Activity {
             ArrayList<String> names=new ArrayList<>();ArrayList<String> keys=new ArrayList<>();
             for(int n=0;n<archives.length();n++){
                 JSONObject chat=archives.optJSONObject(n);
-                if(chat!=null){names.add(chat.optString("name","Чат"));keys.add(chat.optString("key"));}
+                if(chat!=null&&isPublicEntry(chat)){names.add(chat.optString("name","Чат"));keys.add(chat.optString("key"));}
             }
             if(keys.isEmpty()){toast("Сначала добавь переписку");return;}
             new FontDialog.Builder(this).setTitle("Аватар чата / группы")
@@ -582,7 +607,7 @@ public class MainActivity extends Activity {
         }
         final MessageDb source=db;final String archive=activeKey;final int token=loadToken;
         if(source==null)return;
-        worker.execute(()->{
+        onWorker(()->{
             List<String> authors=source.participants();
             runOnUiThread(()->{
                 if(!sameScreenRequest(source,archive,token))return;
@@ -612,7 +637,7 @@ public class MainActivity extends Activity {
         clearPersonalImageRequest();
         if(targetChat.isEmpty()||!canOpenQuoteArchive(targetChat)||importing||restoringBackup){toast("Назначение изображения недоступно. Выбери его заново.");return;}
         if(request==61&&chosen.isEmpty()){toast("Участники не выбраны");return;}
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 String filename=PersonalImages.save(this,uri,UUID.randomUUID().toString().replace("-",""));
                 SharedPreferences.Editor editor=getPreferences(MODE_PRIVATE).edit();
@@ -752,7 +777,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;final String chatKey=activeKey;
         if(source==null||password==null){if(password!=null)java.util.Arrays.fill(password,(char)0);return;}
         status.setText("Создаю зашифрованную текстовую капсулу…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 int count=FavoritesCapsule.save(this,file,source.getReadableDatabase(),password);
                 runOnUiThread(()->{
@@ -769,7 +794,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;final int token=loadToken;
         if(source==null){toast("Переписка не открыта");return;}
         status.setText("Ищу воспоминания…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 List<OnThisDay.Entry> found=source.onThisDay(month,day,60);
                 runOnUiThread(()->{
@@ -806,7 +831,7 @@ public class MainActivity extends Activity {
         final DocumentFolder rootFolder=folder;
         if(source==null){toast("Переписка не открыта");return;}
         status.setText("Проверяю пути медиатеки (до 2000 файлов)…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 ChatMediaHealth.Report r=source.mediaHealth(rootFolder,ChatMediaHealth.DEFAULT_SCAN_LIMIT);
                 runOnUiThread(()->{
@@ -838,7 +863,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;final int token=loadToken;
         if(source==null){toast("Сначала открой переписку");return;}
         status.setText("Ищу паузы в истории переписки…");
-        worker.execute(()->{
+        onWorker(()->{
             final ConversationGapNavigator scan=new ConversationGapNavigator();
             String error=null;
             try(android.database.Cursor c=source.getReadableDatabase().rawQuery(
@@ -899,7 +924,7 @@ public class MainActivity extends Activity {
         if(home){toast("Открой переписку");return;}
         discoveryYearPicker("Избранное за год",year->{
             final String key=activeKey,name=activeName;final MessageDb source=db;final int token=loadToken;
-            worker.execute(()->{
+            onWorker(()->{
                 ArrayList<DiscoveryRules.Hit> hits=new ArrayList<>();
                 String yyyy=String.format(Locale.ROOT,"%04d",year);
                 try(android.database.Cursor c=source.getReadableDatabase().rawQuery(
@@ -949,7 +974,7 @@ public class MainActivity extends Activity {
             "По отдельной галочке «Опечатки» попробует плахо → плохо через локальный словарь слов чата. " +
             "Не исправляет все ошибки в любом слове. Все результаты — настоящие сообщения с переходом к оригиналу.",12,SUB);
         controls.addView(explanation);
-        new FontDialog.Builder(this).setTitle("Умный поиск по всем чатам")
+        new FontDialog.Builder(this).setTitle("Поиск по перепискам")
             .setMessage("Текст, автор, год и медиа. Работает офлайн и не объединяет переписки.")
             .setView(controls).setNegativeButton("Отмена",null)
             .setPositiveButton("Найти",(d,w)->{
@@ -972,6 +997,7 @@ public class MainActivity extends Activity {
             catch(IllegalArgumentException bad){toast(bad.getMessage());return;}
         }else plan=null;
         final ArrayList<String> keys=new ArrayList<>(),names=new ArrayList<>();
+        final int requestEpoch = loadToken;
         for(int i=0;i<archives.length()&&keys.size()<25;i++){
             JSONObject item=archives.optJSONObject(i);
             if(item!=null&&canOpenQuoteArchive(item.optString("key"))){
@@ -979,7 +1005,7 @@ public class MainActivity extends Activity {
             }
         }
         status.setText("Ищу в "+keys.size()+" локальных чатах…");
-        worker.execute(()->{
+        onWorker(()->{
             ArrayList<DiscoveryRules.Hit> result=new ArrayList<>();
             ArrayList<DiscoveryRules.Hit> earliestCandidates=new ArrayList<>();
             int unavailable=0;
@@ -1054,7 +1080,8 @@ public class MainActivity extends Activity {
             });
             if(result.size()>80)result.subList(80,result.size()).clear();
             runOnUiThread(()->{
-                if(isFinishing())return;
+                if(isFinishing() || isDestroyed() || requestEpoch != loadToken)return;
+                for (String id : keys) if (!canOpenQuoteArchive(id)) return;
                 status.setText("Поиск завершён · показано "+result.size()+" результатов (список ограничен)");
                 if(result.isEmpty()){toast("Совпадений не найдено"+(misses>0?" · недоступно чатов: "+misses:"")+
                     (fuzzyUnavailable?" · поиск опечаток не поддержан":""));return;}
@@ -1114,6 +1141,7 @@ public class MainActivity extends Activity {
         sideMenuItem(items,dialog,pane,"Личные заметки","Заметки, цитаты и избранное",()->{
             savedFavoritesOnly=false;home=false;screen="saved";renderSaved();});
         sideMenuItem(items,dialog,pane,"Корзина","Вернуть убранные переписки",this::showChatTrash);
+        sideMenuItem(items,dialog,pane,getString(R.string.vis_menu),getString(R.string.vis_list),this::confirmVisibility);
         View divider=new View(this);divider.setBackgroundColor(ViewerUi.mix(PANEL,SUB,24));
         LinearLayout.LayoutParams dividerMargin=p(-1,1);
         dividerMargin.setMargins(px(8),px(10),px(8),px(7));items.addView(divider,dividerMargin);
@@ -1126,7 +1154,7 @@ public class MainActivity extends Activity {
             sideMenuItem(group,dialog,pane,"⇩  Восстановить архив","Импорт резервной копии",this::restorePicker);
         });
         sideMenuSection(items,"Поиск и файлы",false,group->{
-            sideMenuItem(group,dialog,pane,"Умный поиск по всем чатам","Слова, авторы, год и вложения; офлайн",this::discoverySmartSearch);
+            sideMenuItem(group,dialog,pane,"Поиск по перепискам","Слова, авторы, год и вложения; офлайн",this::discoverySmartSearch);
             sideMenuItem(group,dialog,pane,"Просмотреть отдельный файл","Текст Office, документы и архивы",this::chooseReadOnlyPreview);
         });
         sideMenuSection(items,"Оформление и персонализация",false,group->{
@@ -1348,7 +1376,7 @@ public class MainActivity extends Activity {
     }
     private void handleFontImport(Uri uri){
         toast("Проверяю шрифт…");
-        worker.execute(()->{
+        onWorker(()->{
             String error=null;
             try{FontManager.importFile(this,uri);}catch(Exception e){error=e.getMessage();}
             final String failure=error;
@@ -1557,8 +1585,7 @@ public class MainActivity extends Activity {
         if(mediaFastLabel!=null)mediaFastLabel.setVisibility(View.GONE);
     }
     private void renderHome(){
-        if(home&&playingAttachment!=null&&isChatHidden(roundPlaybackArchive)&&
-            !getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false)){
+        if (home && playingAttachment != null && isChatHidden(roundPlaybackArchive)) {
             closeFloatingRound();stopPlayback();
         }
         if(home&&floatingPanel==null)floatInlineRoundIfReady();
@@ -1591,25 +1618,15 @@ public class MainActivity extends Activity {
         // Flat, compact list heading: the app bar already says "Мои переписки".
         LinearLayout homeHeading=row();homeHeading.setPadding(px(10),px(9),px(10),px(7));
         list.addView(homeHeading,p(-1,-2));
-        int hiddenChats=0;
-        for(int i=0;i<archives.length();i++){
-            JSONObject entry=archives.optJSONObject(i);
-            if(entry!=null&&isChatHidden(entry.optString("key")))hiddenChats++;
-        }
+        final int visibleCount = publicKeys().size();
         TextView heading=text("Чаты",17,FG);
         heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
         homeHeading.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        TextView countLabel=text(String.valueOf(archives.length())+(hiddenChats>0?" · скрыто "+hiddenChats:""),12,SUB);
-        countLabel.setContentDescription("Всего чатов: "+archives.length());homeHeading.addView(countLabel);
+        TextView countLabel=text(String.valueOf(visibleCount),12,SUB);
+        countLabel.setContentDescription("Чатов в списке: "+visibleCount);homeHeading.addView(countLabel);
         // One primary import action stays on the home screen. The protected
         // library is a navigation destination, not a second import button.
-        int protectedCount=0;
-        try{
-            protectedCount=new JSONArray(getSharedPreferences("protected_archive_pins",MODE_PRIVATE)
-                .getString("items","[]")).length();
-        }catch(org.json.JSONException ignored){}
-        TextView protectedArchives=text("Защищённые переписки"+
-            (protectedCount>0?" · "+protectedCount:"")+"   ›",14,ACCENT);
+        TextView protectedArchives=text("Защищённые переписки   ›",14,ACCENT);
         protectedArchives.setGravity(Gravity.CENTER_VERTICAL);
         protectedArchives.setPadding(px(12),0,px(12),0);
         protectedArchives.setMinHeight(px(48));
@@ -1626,16 +1643,6 @@ public class MainActivity extends Activity {
             recycle.setOnClickListener(v->showChatTrash());
         }
         // No duplicate chapter heading between the app header and chat list.
-        // Hidden chats stay indexed and backed up, but disappear from ordinary navigation.
-        final boolean showHidden=getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false);
-        if(hiddenChats>0){
-            Button toggleHidden=btn(showHidden?"Свернуть скрытые чаты":"Показать скрытые чаты ("+hiddenChats+")");
-            list.addView(toggleHidden,p(-1,45));
-            toggleHidden.setOnClickListener(v->{
-                getPreferences(MODE_PRIVATE).edit().putBoolean("show_hidden_chats",!showHidden).apply();
-                renderHome();
-            });
-        }
         // User-declared contact groups are a navigation layer only. Message databases,
         // quote anchors, notes and source media remain in their original chats.
         JSONArray multiGroups;
@@ -1645,6 +1652,7 @@ public class MainActivity extends Activity {
             TextView error=text("Мультипереписки недоступны: настройки повреждены. Данные не изменены.",12,0xffffbe8f);
             error.setPadding(px(9),px(9),px(9),px(9));list.addView(error,p(-1,-2));
         }
+        multiGroups=publicGroups(multiGroups);
         // The title bar already says "Мои переписки". Do not repeat a second
         // "Чаты" heading above grouped people when all chats belong to a group.
         if(multiGroups.length()>0)homeHeading.setVisibility(View.GONE);
@@ -1663,8 +1671,7 @@ public class MainActivity extends Activity {
                 int connected=0;
                 if(members!=null)for(int j=0;j<members.length();j++){
                     JSONObject member=members.optJSONObject(j);
-                    if(member!=null&&canOpenQuoteArchive(member.optString("key"))&&
-                        (!isChatHidden(member.optString("key"))||showHidden))connected++;
+                    if(member!=null&&canOpenQuoteArchive(member.optString("key"))) connected++;
                 }
                 // Do not reveal an entirely hidden person's name on the home screen.
                 if(connected==0&&members!=null&&members.length()>0)continue;
@@ -1695,13 +1702,13 @@ public class MainActivity extends Activity {
             // One secondary action row instead of two giant stacked buttons.
             LinearLayout groupControls=row();
             groupControls.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams controlsLp=p(-1,46);
+            LinearLayout.LayoutParams controlsLp=p(-1,50);
             controlsLp.setMargins(px(2),px(5),px(2),px(9));
             list.addView(groupControls,controlsLp);
-            Button toggleIndividual=btn(showGroupedChats?"Скрыть чаты":"Показать чаты");
-            toggleIndividual.setContentDescription(showGroupedChats?
-                "Скрыть отдельные чаты мультипереписок":"Показать отдельные чаты из групп");
-            LinearLayout.LayoutParams toggleLp=new LinearLayout.LayoutParams(0,px(44),1);
+            Button toggleIndividual=btn(showGroupedChats?"Только группы":"Группы и чаты");
+            toggleIndividual.setContentDescription(showGroupedChats ?
+                "Оставить группы без отдельных строк" : "Развернуть переписки в группах");
+            LinearLayout.LayoutParams toggleLp=new LinearLayout.LayoutParams(0,px(48),1);
             toggleLp.rightMargin=px(4);groupControls.addView(toggleIndividual,toggleLp);
             toggleIndividual.setOnClickListener(v->{
                 getPreferences(MODE_PRIVATE).edit()
@@ -1710,9 +1717,9 @@ public class MainActivity extends Activity {
             });
             Button createGroup=btn("＋ Группа");
             createGroup.setContentDescription("Создать мультипереписку");
-            groupControls.addView(createGroup,new LinearLayout.LayoutParams(0,px(44),1));
+            groupControls.addView(createGroup,new LinearLayout.LayoutParams(0,px(48),1));
             createGroup.setOnClickListener(v->createMultiConversationDialog());
-        }else if(archives.length()>0){
+        }else if(visibleCount>0){
             Button createGroup=btn("＋ Создать мультипереписку");
             LinearLayout.LayoutParams createSize=p(-1,44);
             createSize.setMargins(px(2),px(7),px(2),px(9));
@@ -1722,7 +1729,7 @@ public class MainActivity extends Activity {
         ArrayList<JSONObject> orderedChats=new ArrayList<>();
         for(int i=0;i<archives.length();i++){
             JSONObject c=archives.optJSONObject(i);
-            if(c!=null&&(!isChatHidden(c.optString("key"))||showHidden)
+            if(isPublicEntry(c)
                 &&(showGroupedChats||!MultiConversationRegistry.memberOfAny(visibleGroups,c.optString("key"))))
                 orderedChats.add(c);
         }
@@ -1752,20 +1759,20 @@ public class MainActivity extends Activity {
             nameLabel.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
             nameLabel.setSingleLine(true);nameLabel.setEllipsize(TextUtils.TruncateAt.END);
             info.addView(nameLabel);
-            TextView preview=text(isChatHidden(key)?"Скрытый чат":"Последнее сообщение загружается…",12,SUB);
+            TextView preview=text("Последнее сообщение загружается…",12,SUB);
             preview.setSingleLine(true);preview.setEllipsize(TextUtils.TruncateAt.END);preview.setPadding(0,px(4),0,0);
             info.addView(preview);
             if(!isChatHidden(key))loadHomePreview(key,preview,homeToken);
             Button actions=btn("⋯");actions.setContentDescription("Управление чатом "+name);
-            item.addView(actions,p(39,42));
+            item.addView(actions,p(48,48));
             actions.setOnClickListener(v->showChatActions(key,name));
             item.setOnClickListener(v->{item.animate().cancel();item.setAlpha(1f);activateArchive(key);});
             item.setOnLongClickListener(v->{showChatActions(key,name);return true;});
         }
-        if(archives.length()==0){
-            emptyWorkspace(list,"Переписок пока нет","Добавь экспорт Telegram, чтобы читать сообщения и медиа без интернета.","Переписки");
+        if(visibleCount==0){
+            emptyWorkspace(list,getString(R.string.vis_empty_heading),getString(R.string.vis_empty_tip),getString(R.string.vis_empty_label));
         }
-        if(archives.length()>=2&&multiGroups.length()==0){
+        if(visibleCount>=2&&multiGroups.length()==0){
             Button compare=btn("Сравнить две переписки");
             compare.setContentDescription("Сравнить статистику и общую историю двух переписок");
             LinearLayout.LayoutParams outer=p(-1,48);outer.topMargin=px(10);list.addView(compare,outer);
@@ -1784,7 +1791,7 @@ public class MainActivity extends Activity {
             Bitmap portrait=PersonalImages.circularCached(this,filename,size);
             if(portrait==null||token!=loadToken||Thread.currentThread().isInterrupted())return;
             runOnUiThread(()->{
-                if(isDestroyed()||isFinishing()||!home||token!=loadToken||target.getParent()==null||
+                if(!canOpenQuoteArchive(key)||isDestroyed()||isFinishing()||!home||token!=loadToken||target.getParent()==null||
                     !filename.equals(getPreferences(MODE_PRIVATE).getString(prefKey,"")))return;
                 target.setText("");
                 target.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(),portrait));
@@ -1818,13 +1825,139 @@ public class MainActivity extends Activity {
             final String preview=textValue;
             if(loadToken!=requestToken||Thread.currentThread().isInterrupted())return;
             runOnUiThread(()->{
-                if(isFinishing()||isDestroyed()||!home||loadToken!=requestToken||target.getParent()==null)return;
+                if(!canOpenQuoteArchive(key)||isFinishing()||isDestroyed()||!home||loadToken!=requestToken||target.getParent()==null)return;
                 target.setText(preview);
             });
         });
     }
     private boolean isChatHidden(String key){
         return getPreferences(MODE_PRIVATE).getBoolean("hidden_chat_"+key,false);
+    }
+    private boolean isPublicEntry(JSONObject entry) {
+        if(entry == null) return false;
+        String key = entry.optString("key","");
+        return key.matches("[a-zA-Z0-9_-]{1,80}") && !isChatHidden(key);
+    }
+    private java.util.Set<String> publicKeys() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for(int i=0;i<archives.length();i++) {
+            JSONObject chat=archives.optJSONObject(i);
+            if(isPublicEntry(chat))out.add(chat.optString("key"));
+        }
+        return out;
+    }
+    // Notes quoted from a chat moved to the recoverable trash stay visible; only hidden chats are filtered.
+    private java.util.Set<String> noteAllowedKeys() {
+        java.util.Set<String> out = publicKeys();
+        JSONArray trash = chatTrash();
+        for(int i=0; trash!=null && i<trash.length(); i++) {
+            JSONObject entry = trash.optJSONObject(i);
+            if(entry == null) continue;
+            String key = entry.optString("key","");
+            if(key.matches("[a-zA-Z0-9_-]{1,80}") && !isChatHidden(key)) out.add(key);
+        }
+        return out;
+    }
+    private JSONArray publicMembers(JSONArray members) {
+        JSONArray out = new JSONArray();
+        for(int i=0;members!=null && i<members.length();i++){
+            JSONObject row=members.optJSONObject(i);
+            if(row!=null && canOpenQuoteArchive(row.optString("key")))out.put(row);
+        }
+        return out;
+    }
+    // Never mutate persisted group membership while projecting the UI.
+    private JSONArray publicGroups(JSONArray groups) {
+        JSONArray out = new JSONArray();
+        for(int i=0;i<groups.length();i++){
+            JSONObject group=groups.optJSONObject(i);
+            if(group==null) continue;
+            JSONArray members=group.optJSONArray("members");
+            if(members==null || members.length()==0 || publicMembers(members).length()>0)
+                out.put(group);
+        }
+        return out;
+    }
+    private static final int CONFIRM_VISIBILITY = 28919;
+    private boolean pendingVisibility;
+    private AlertDialog visibilityDialog;
+    private boolean visibilityReady(){
+        return !isFinishing() && !isDestroyed() && !importing && !restoringBackup
+            && !pendingVisibility && visibilityDialog==null;
+    }
+    private void showVisibilityDialog(AlertDialog d){
+        if(!visibilityReady() || d.getWindow()==null)return;
+        d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        d.setOnDismissListener(ignored->{if(visibilityDialog==d)visibilityDialog=null;});
+        visibilityDialog=d;
+        d.show();
+    }
+    private void visibilityNotice(int message){
+        AlertDialog d=new FontDialog.Builder(this).setTitle(R.string.vis_title)
+            .setMessage(message).setPositiveButton(android.R.string.ok,null).create();
+        showVisibilityDialog(d);
+    }
+    // Probe on an explicit action only. A non-null Intent is NOT authentication.
+    @SuppressWarnings("deprecation")
+    private Intent visibilityChallenge(){
+        try{
+            android.app.KeyguardManager km=getSystemService(android.app.KeyguardManager.class);
+            if(km!=null){
+                if(!km.isDeviceSecure()){
+                    visibilityNotice(R.string.vis_lock_required);
+                    return null;
+                }
+                Intent challenge=km.createConfirmDeviceCredentialIntent(
+                    getString(R.string.vis_title),getString(R.string.vis_verify));
+                if(challenge!=null)return challenge;
+            }
+        }catch(RuntimeException unavailable){
+            // Do not change any flags or expose private labels on platform failures.
+        }
+        visibilityNotice(R.string.vis_unavailable);
+        return null;
+    }
+    private void requestHideChat(String key){
+        if(!visibilityReady() || !canOpenQuoteArchive(key) || visibilityChallenge()==null)return;
+        AlertDialog d=new FontDialog.Builder(this).setTitle(R.string.vis_hide_title)
+            .setMessage(R.string.vis_hide_note)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.vis_hide,(dialog,which)->{
+                if(dialog!=visibilityDialog)return;
+                visibilityDialog=null;
+                if(!visibilityReady() || !canOpenQuoteArchive(key) || visibilityChallenge()==null)return;
+                getPreferences(MODE_PRIVATE).edit().putBoolean("hidden_chat_"+key,true).apply();
+                if(key.equals(activeKey)){closeFloatingRound();stopPlayback();}
+                home=true;screen="chat";renderHome();
+                toast(getString(R.string.vis_updated));
+            }).create();
+        showVisibilityDialog(d);
+    }
+    private void confirmVisibility(){
+        if(!visibilityReady())return;
+        Intent intent=visibilityChallenge();
+        if(intent==null)return;
+        pendingVisibility=true;
+        try{ startActivityForResult(intent,CONFIRM_VISIBILITY); }
+        catch(RuntimeException denied){ pendingVisibility=false; visibilityNotice(R.string.vis_unavailable); }
+    }
+    private void showVisibilityPicker(){
+        ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();
+        for(int i=0;i<archives.length();i++){
+            JSONObject row=archives.optJSONObject(i);
+            if(row!=null && isChatHidden(row.optString("key"))){
+                ids.add(row.optString("key")); labels.add(row.optString("name","Переписка"));
+            }
+        }
+        if(ids.isEmpty()){toast(getString(R.string.vis_empty));return;}
+        AlertDialog d=new FontDialog.Builder(this).setTitle(R.string.vis_restore)
+            .setItems(labels.toArray(new String[0]),(dialog,index)->{
+                String id=ids.get(index);
+                if(dialog!=visibilityDialog || importing || restoringBackup || !isChatHidden(id) || !registeredChatKeys().contains(id))return;
+                getPreferences(MODE_PRIVATE).edit().remove("hidden_chat_"+id).apply();
+                home=true; screen="chat"; renderHome();
+            }).setNegativeButton(android.R.string.cancel,null).create();
+        showVisibilityDialog(d);
     }
     private java.util.Set<String> registeredChatKeys(){
         java.util.Set<String> keys=new java.util.HashSet<>();
@@ -1843,7 +1976,7 @@ public class MainActivity extends Activity {
         return "Переписка недоступна · проверь корзину";
     }
     private JSONArray multiConversationGroups(){
-        try{return MultiConversationRegistry.read(getPreferences(MODE_PRIVATE));}
+        try{return publicGroups(MultiConversationRegistry.read(getPreferences(MODE_PRIVATE)));}
         catch(IllegalStateException damaged){
             new FontDialog.Builder(this).setTitle("Нельзя прочитать группы")
                 .setMessage("Список повреждён. Исходные переписки не изменены. "+
@@ -1877,11 +2010,10 @@ public class MainActivity extends Activity {
         JSONArray members=group.optJSONArray("members");
         ArrayList<String> labels=new ArrayList<>();
         ArrayList<String> keys=new ArrayList<>();
-        boolean reveal=getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false);
         if(members!=null)for(int i=0;i<members.length();i++){
             JSONObject entry=members.optJSONObject(i);if(entry==null)continue;
             String key=entry.optString("key");
-            if(!canOpenQuoteArchive(key)||isChatHidden(key)&&!reveal)continue;
+            if(!canOpenQuoteArchive(key))continue;
             keys.add(key);
             labels.add(entry.optString("label","Источник")+" · "+archiveLabelForGroup(key));
         }
@@ -1902,6 +2034,7 @@ public class MainActivity extends Activity {
         JSONArray groups=multiConversationGroups();if(groups==null)return;
         if(MultiConversationRegistry.find(groups,id)==null){toast("Группа не найдена");return;}
         closeFloatingRound();stopPlayback();
+        timelineSeen=null;
         multiTimelineGroupId=id;multiTimelinePerSource=GroupTimeline.PAGE_SIZE;
         multiTimelinePage=0;home=false;screen="multi_timeline";returnScreen="";
         showPage();
@@ -1916,9 +2049,7 @@ public class MainActivity extends Activity {
             JSONObject m=members.optJSONObject(i);
             if(m!=null&&item.archiveKey.equals(m.optString("key")))allowed=true;
         }
-        boolean reveal=getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false);
-        if(!allowed||!canOpenQuoteArchive(item.archiveKey)||
-            (isChatHidden(item.archiveKey)&&!reveal)){
+        if(!allowed||!canOpenQuoteArchive(item.archiveKey)){
             toast("Источник недоступен или скрыт");return;
         }
         activateArchive(item.archiveKey,item.messageId);
@@ -1956,24 +2087,22 @@ public class MainActivity extends Activity {
         TextView loading=text("Собираю сообщения из исходных чатов…",14,SUB);
         loading.setPadding(px(12),px(16),px(12),px(12));list.addView(loading);
         final ArrayList<GroupTimeline.Source> sources=new ArrayList<>();
-        final boolean reveal=getPreferences(MODE_PRIVATE)
-            .getBoolean("show_hidden_chats",false);
         JSONArray members=group.optJSONArray("members");
         if(members!=null)for(int i=0;i<members.length();i++){
             JSONObject m=members.optJSONObject(i);if(m==null)continue;
             String key=m.optString("key");
-            if(!canOpenQuoteArchive(key)||(isChatHidden(key)&&!reveal))continue;
+            if(!canOpenQuoteArchive(key))continue;
             try{sources.add(new GroupTimeline.Source(key,m.optString("label","Источник")));}
             catch(IllegalArgumentException ignored){}
         }
         if(sources.isEmpty()){
             list.removeAllViews();list.addView(text(
-                "Нет доступных переписок. Добавь источник или покажи скрытые чаты.",14,SUB));
+                "Нет доступных переписок. Добавь источник.",14,SUB));
             return;
         }
         status.setVisibility(View.VISIBLE);
         status.setText("Читаю только локальные базы · без изменения источников");
-        worker.execute(()->{
+        onWorker(()->{
             GroupTimeline.Result report=null;String failure=null;
             try{report=GroupTimeline.read(this,sources,quota);}
             catch(Exception error){failure=error.getMessage();}
@@ -1985,6 +2114,7 @@ public class MainActivity extends Activity {
                     return;
                 list.removeAllViews();status.setVisibility(View.GONE);
                 if(problem!=null){
+                    timelineSeen=null;
                     TextView error=text("Не удалось прочитать ленту: "+problem,14,0xffffae9e);
                     error.setPadding(px(13),px(15),px(13),px(13));
                     list.addView(error,p(-1,-2));return;
@@ -1997,6 +2127,15 @@ public class MainActivity extends Activity {
                 int total=data.items.size();
                 int pages=Math.max(1,(total+GroupTimeline.PAGE_SIZE-1)/GroupTimeline.PAGE_SIZE);
                 int safePage=Math.min(Math.max(0,pageIndex),pages-1);
+                if(timelineSeen!=null){
+                    for(int i=0;i<total;i++){
+                        if(!timelineSeen.contains(timelineId(data.items.get(i)))){
+                            safePage=i/GroupTimeline.PAGE_SIZE;
+                            break;
+                        }
+                    }
+                    timelineSeen=null;
+                }
                 multiTimelinePage=safePage;
                 int start=safePage*GroupTimeline.PAGE_SIZE;
                 int stop=Math.min(total,start+GroupTimeline.PAGE_SIZE);
@@ -2059,11 +2198,10 @@ public class MainActivity extends Activity {
                     olderLp.setMargins(px(3),px(5),px(3),px(10));
                     list.addView(older,olderLp);
                     older.setOnClickListener(v->{
+                        timelineSeen=new java.util.HashSet<>();
+                        for(SharedMemories.Entry row:data.items)timelineSeen.add(timelineId(row));
                         multiTimelinePerSource=Math.min(GroupTimeline.MAX_PER_SOURCE,
                             multiTimelinePerSource+GroupTimeline.PAGE_SIZE);
-                        // If newly fetched rows extend the preview, land on the next older
-                        // page rather than silently redisplaying the current page.
-                        multiTimelinePage=pages;
                         showPage();
                     });
                 }else if(data.hasMore){
@@ -2086,12 +2224,11 @@ public class MainActivity extends Activity {
         JSONArray groups=multiConversationGroups();if(groups==null)return;
         if(MultiConversationRegistry.find(groups,groupId)==null){toast("Группа не найдена");return;}
         ArrayList<JSONObject> candidates=new ArrayList<>();
-        boolean reveal=getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false);
         for(int i=0;i<archives.length();i++){
             JSONObject chat=archives.optJSONObject(i);if(chat==null)continue;
             String key=chat.optString("key");
             if(!MultiConversationRegistry.memberOfAny(groups,key)
-                    &&(!isChatHidden(key)||reveal))candidates.add(chat);
+                    &&isPublicEntry(chat))candidates.add(chat);
         }
         if(candidates.isEmpty()){
             new FontDialog.Builder(this).setTitle("Нет свободных переписок")
@@ -2189,7 +2326,7 @@ public class MainActivity extends Activity {
     private void removeChatFromMultiConversation(String id){
         JSONArray groups=multiConversationGroups();if(groups==null)return;
         JSONObject group=MultiConversationRegistry.find(groups,id);if(group==null)return;
-        JSONArray members=group.optJSONArray("members");
+        JSONArray members=publicMembers(group.optJSONArray("members"));
         if(members==null||members.length()==0){toast("Группа пока пустая");return;}
         String[] labels=new String[members.length()];
         for(int i=0;i<members.length();i++){
@@ -2214,29 +2351,25 @@ public class MainActivity extends Activity {
      * The card itself opens the chat, so this menu never duplicates "Open chat". */
     private void showChatActions(String key,String name){
         if(importing||restoringBackup){toast("Дождись завершения операции");return;}
+        if(!canOpenQuoteArchive(key))return;
         String[] options={
-            "Переименовать",
-            "Изменить аватар",
-            isChatPinned(key)?"Открепить":"Закрепить",
-            isChatHidden(key)?"Показать чат":"Скрыть чат",
-            "Убрать в корзину",
-            "Мультипереписка · добавить или открыть"
+            getString(R.string.vis_rename),
+            getString(R.string.vis_avatar),
+            isChatPinned(key)?getString(R.string.vis_unpin):getString(R.string.vis_pin),
+            getString(R.string.vis_hide_action),
+            getString(R.string.vis_trash),
+            getString(R.string.vis_group)
         };
         new FontDialog.Builder(this).setTitle(name)
             .setItems(options,(dialog,choice)->{
                 if(choice==0)renameChat(key,name);
                 else if(choice==1){pickPersonalImage(62,key,java.util.Collections.emptyList());}
                 else if(choice==2)toggleChatPin(key);
-                else if(choice==3){
-                    boolean hidden=!isChatHidden(key);
-                    getPreferences(MODE_PRIVATE).edit().putBoolean("hidden_chat_"+key,hidden).apply();
-                    if(hidden)getPreferences(MODE_PRIVATE).edit().putBoolean("show_hidden_chats",false).apply();
-                    home=true;screen="chat";renderHome();
-                    toast(hidden?"Чат скрыт. Вернуть можно через «Показать скрытые»":"Чат снова виден");
-                }else if(choice==4)confirmRemoveChatFromList(key,name);
+                else if(choice==3)requestHideChat(key);
+                else if(choice==4)confirmRemoveChatFromList(key,name);
                 else if(choice==5)chooseMultiConversationForChat(key);
             })
-            .setNegativeButton("Закрыть",null).show();
+            .setNegativeButton(getString(R.string.vis_close),null).show();
     }
     private void renameChat(String key,String name){
         EditText input=new EditText(this);input.setSingleLine(true);input.setText(name);
@@ -2290,7 +2423,8 @@ public class MainActivity extends Activity {
             JSONObject chat=removed.optJSONObject(i);
             if(chat==null)continue;
             final String key=chat.optString("key","");
-            Button restore=btn(chat.optString("name","Переписка")+" · восстановить");
+            String caption=isChatHidden(key)?"Запись":chat.optString("name","Переписка");
+            Button restore=btn(caption+" · восстановить");
             restore.setSingleLine(false);restore.setMaxLines(4);restore.setMinHeight(px(48));
             LinearLayout.LayoutParams size=p(-1,-2);size.bottomMargin=px(6);
             panel.addView(restore,size);
@@ -2381,9 +2515,9 @@ public class MainActivity extends Activity {
         boolean written=getPreferences(MODE_PRIVATE).edit()
             .putString("archive_registry",restored.toString())
             .putString("archive_trash",remainingTrash.toString())
-            .putBoolean("hidden_chat_"+key,false).commit();
+            .commit();
         if(!written){toast("Не удалось восстановить запись");return;}
-        archives=restored;home=true;renderHome();toast("Чат возвращен в список");
+        archives=restored;home=true;renderHome();toast("Запись восстановлена");
     }
     private boolean isChatPinned(String key){return getPreferences(MODE_PRIVATE).getBoolean("pinned_chat_"+key,false);}
     private void toggleChatPin(String key){
@@ -2394,6 +2528,7 @@ public class MainActivity extends Activity {
     /** Find a quote in a registered archive only; never open an arbitrary database name from a restored note. */
     private boolean canOpenQuoteArchive(String key){
         if(key==null||!key.matches("[a-zA-Z0-9_-]{1,80}"))return false;
+        if(isChatHidden(key))return false;
         for(int i=0;i<archives.length();i++){
             JSONObject entry=archives.optJSONObject(i);
             if(entry!=null&&key.equals(entry.optString("key")))return true;
@@ -2418,7 +2553,7 @@ public class MainActivity extends Activity {
         }
         final int token=loadToken;
         status.setText("Проверяю источник цитаты…");
-        worker.execute(()->{
+        onWorker(()->{
             QuoteSourceMap.Context result=null;String failure=null;
             try{
                 String filename="default".equals(archiveKey)?"telegram_archive.db":"telegram_"+archiveKey+".db";
@@ -2519,7 +2654,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams sendSize=p(46,50);sendSize.leftMargin=px(4);
         compose.addView(send,sendSize);
         send.setOnClickListener(v->{String value=input.getText().toString().trim();if(value.isEmpty())return;
-            send.setEnabled(false);worker.execute(()->{try{savedStore.add(value,null,null,null);runOnUiThread(()->{
+            send.setEnabled(false);onWorker(()->{try{savedStore.add(value,null,null,null);runOnUiThread(()->{
                 if(input.getText().toString().trim().equals(value))input.setText("");
                 if(noteDraft.trim().equals(value))noteDraft="";send.setEnabled(true);
                 if("saved".equals(screen)&&!savedFavoritesOnly&&!isFinishing()){savedNotesOffset=0;renderSaved();}
@@ -2540,12 +2675,14 @@ public class MainActivity extends Activity {
         final int savedToken=loadToken;
         if(!savedFavoritesOnly){
         final int requestedOffset=savedNotesOffset;
-        worker.execute(()->{
-            final int count=savedStore.count();
-            final int offset=Math.min(requestedOffset,count==0?0:((count-1)/SAVED_NOTE_PAGE)*SAVED_NOTE_PAGE);
-            final List<SavedStore.Note> notes=savedStore.page(offset,SAVED_NOTE_PAGE);
+        final java.util.Set<String> allowedNotes = noteAllowedKeys();
+        onWorker(()->{
+            SavedStore.VisibleNotes result=savedStore.visibleNotes(allowedNotes,requestedOffset,SAVED_NOTE_PAGE);
+            final int count=result.count, offset=result.offset;
+            final List<SavedStore.Note> notes=result.rows;
             runOnUiThread(()->{
             if(savedToken!=loadToken||!screen.equals("saved")||savedFavoritesOnly||isDestroyed()||isFinishing())return;
+            if(!allowedNotes.equals(noteAllowedKeys())){renderSaved();return;}
             savedNotesOffset=offset;
             if(!notes.isEmpty())list.removeView(emptyState);
             if(count>0)addSavedNotesPager(offset,count);
@@ -2561,7 +2698,7 @@ public class MainActivity extends Activity {
                     context.setPadding(px(15),px(5),px(12),px(12));list.addView(context);
                     context.setOnClickListener(v->showQuoteSourceMap(n.originArchive,n.originMessageId));
                 }
-                text.setOnLongClickListener(v->{new FontDialog.Builder(this).setTitle("Заметка").setItems(new String[]{"Удалить заметку"},(d,w)->worker.execute(()->{savedStore.delete(n.id);runOnUiThread(()->{if("saved".equals(screen)&&!isFinishing())renderSaved();});})).show();return true;});
+                text.setOnLongClickListener(v->{new FontDialog.Builder(this).setTitle("Заметка").setItems(new String[]{"Удалить заметку"},(d,w)->onWorker(()->{savedStore.delete(n.id);runOnUiThread(()->{if("saved".equals(screen)&&!isFinishing())renderSaved();});})).show();return true;});
                 if(n.fileId!=null)text.setOnClickListener(v->{try{
                     Uri file=n.fileId.startsWith(PortableNoteFiles.PREFIX)
                         ?PortableNoteFiles.openUri(this,n.fileId):Uri.parse(n.fileId);
@@ -2580,12 +2717,12 @@ public class MainActivity extends Activity {
         for(int i=0;i<archives.length();i++){
             JSONObject item=archives.optJSONObject(i);if(item==null)continue;
             String key=item.optString("key"),label=item.optString("name","Чат");
-            if(isChatHidden(key)&&!getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false))continue;
-            worker.execute(()->{
+            if(!canOpenQuoteArchive(key))continue;
+            onWorker(()->{
                 MessageDb other=new MessageDb(this,key);
                 List<MessageDb.Item> favorites;
                 try{favorites=other.page(0,50,"",false,"",false,true);}finally{other.close();}
-                runOnUiThread(()->{if(!screen.equals("saved")||savedToken!=loadToken)return;
+                runOnUiThread(()->{if(!canOpenQuoteArchive(key)||!screen.equals("saved")||savedToken!=loadToken)return;
                     if(!favorites.isEmpty())list.removeView(emptyState);
                     for(MessageDb.Item m:favorites){
                         TextView t=text("★ "+label+" · "+day(m.date)+"\n"+clip(m.body,180),14,FG);
@@ -2607,7 +2744,7 @@ public class MainActivity extends Activity {
         final long afterId=lastLoadedMessageId;
         final MessageDb sourceDb=db;
         final String term=q,who=byAuthor;final boolean mode=deep,withMedia=onlyMedia;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 if(token!=loadToken)return;
                 List<MessageDb.Item> part=afterId>0?sourceDb.pageAfter(afterId,PAGE,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false):sourceDb.page(offset,PAGE,searching?term:"",searching&&mode,searching&&mode?who:"",searching&&mode&&withMedia,false);
@@ -2641,7 +2778,7 @@ public class MainActivity extends Activity {
         final int offset=chatOffset-n,token=loadToken;
         final MessageDb source=db;final String archive=activeKey;
         loadingMore=true;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 if(token!=loadToken)return;
                 List<MessageDb.Item> earlier=source.page(offset,n,"",false,"",false,false);
@@ -2930,6 +3067,7 @@ public class MainActivity extends Activity {
     }
     private void activateArchive(String key,long exactMessageId){activateArchive(key,exactMessageId,"multi_timeline");}
     private void activateArchive(String key,long exactMessageId,String returnDestination){
+        if(!canOpenQuoteArchive(key)){toast("Переписка недоступна");return;}
         saveReadingProgress();
         if(importing){toast("Импорт ещё идёт");return;}
         JSONObject choice=null;for(int i=0;i<archives.length();i++){JSONObject o=archives.optJSONObject(i);if(o!=null&&key.equals(o.optString("key")))choice=o;}
@@ -2942,7 +3080,7 @@ public class MainActivity extends Activity {
         lastVisibleMessage=-1;lastVisibleTop=0;
         saveRegistry();
         final MessageDb previous=db;db=new MessageDb(this,activeKey);
-        if(previous!=null)worker.execute(previous::close);
+        if(previous!=null)onWorker(previous::close);
         String path=choice.optString("tree","");folder=path.isEmpty()?null:path.startsWith("local:")?new DocumentFolder(getContentResolver(),new java.io.File(path.substring(6))):new DocumentFolder(getContentResolver(),Uri.parse(path));
         chatOffset=searchOffset=mediaOffset=favOffset=0;autoLoaded=PAGE;home=false;screen="chat";returnScreen="";searchReturnsToAnalytics=false;chatOffset=getPreferences(MODE_PRIVATE).getInt("read_offset_"+activeKey,0);
         pendingRestoreId=getPreferences(MODE_PRIVATE).getLong("read_id_"+activeKey,-1);
@@ -2958,10 +3096,9 @@ public class MainActivity extends Activity {
     }
     private void chatPicker(){
         ArrayList<JSONObject> choices=new ArrayList<>();
-        boolean reveal=getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false);
         for(int i=0;i<archives.length();i++){
             JSONObject chat=archives.optJSONObject(i);
-            if(chat!=null&&(!isChatHidden(chat.optString("key"))||reveal))choices.add(chat);
+            if(isPublicEntry(chat))choices.add(chat);
         }
         String[] labels=new String[choices.size()+1];
         for(int i=0;i<choices.size();i++)labels[i]=choices.get(i).optString("name","Чат");
@@ -3061,7 +3198,7 @@ public class MainActivity extends Activity {
         if(!screen.equals("chat")||home)return;
         final String key=activeKey;final MessageDb source=db;final int token=loadToken;
         if(source==null)return;
-        worker.execute(()->{
+        onWorker(()->{
             if(token!=loadToken)return;
             List<MessageDb.Item> pins=source.pinned();
             runOnUiThread(()->{
@@ -3108,7 +3245,7 @@ public class MainActivity extends Activity {
     private void unpinConfirmed(long id){
         final MessageDb source=db;final String key=activeKey;
         if(source==null||home)return;
-        worker.execute(()->{
+        onWorker(()->{
             if(source.isPinned(id))source.togglePinned(id);
             runOnUiThread(()->{if(isDestroyed()||home||source!=db||!key.equals(activeKey))return;if(pinnedFocus==id)pinnedFocus=-1;toast("Сообщение откреплено");renderPinnedBar();});
         });
@@ -3123,7 +3260,7 @@ public class MainActivity extends Activity {
     private void showPinList(){
         final MessageDb source=db;final String key=activeKey;final int token=loadToken;
         if(source==null||home)return;
-        worker.execute(()->{
+        onWorker(()->{
             List<MessageDb.Item> pins=source.pinned();
             runOnUiThread(()->{
                 if(!sameScreenRequest(source,key,token))return;
@@ -3619,7 +3756,7 @@ public class MainActivity extends Activity {
             if(!sameScreenRequest(source,key,token))return;
             final String requested=String.format(Locale.ROOT,"%04d-%02d-%02d",y,m+1,d);
             status.setText("Ищу переписку по дате "+requested+"…");
-            worker.execute(()->{
+            onWorker(()->{
                 MessageDb.DateMatch found;
                 try{found=source.nearestDate(y,m+1,d);}catch(Exception error){runOnUiThread(()->{if(sameScreenRequest(source,key,token))toast("Не удалось найти дату");});return;}
                 runOnUiThread(()->{
@@ -3735,6 +3872,12 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==CONFIRM_VISIBILITY){
+            boolean expected=pendingVisibility;pendingVisibility=false;
+            if(expected && result==RESULT_OK && !isDestroyed() && !isFinishing()
+               && !importing && !restoringBackup)showVisibilityPicker();
+            return;
+        }
         if(request==119||request==SPEECH_TRANSCRIPT_REQUEST){
             if(request==SPEECH_TRANSCRIPT_REQUEST){
                 speechActivityPending=false;
@@ -3755,7 +3898,7 @@ public class MainActivity extends Activity {
         }
         if(request==SAVE_CONVERSATION_PDF_REQUEST){
             final String key=pendingPdfKey,name=pendingPdfName;pendingPdfKey=null;pendingPdfName=null;
-            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&key!=null){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&canOpenQuoteArchive(key)){
                 final Uri destination=data.getData();final boolean includeMedia=pendingPdfMedia;final String tree=treeForArchive(key);
                 final PdfExportControl control=new PdfExportControl();
                 if(pdfExporting||!PdfExportLease.acquire(control)){toast("Экспорт уже выполняется");return;}
@@ -3841,7 +3984,7 @@ public class MainActivity extends Activity {
             }
             Uri destination=data.getData();
             status.setText("Сохраняю файл в выбранную папку…");
-            worker.execute(()->{
+            onWorker(()->{
                 try{
                     DocumentFolder sourceFolder=sourceTree.startsWith("local:")?
                         new DocumentFolder(getContentResolver(),new java.io.File(sourceTree.substring(6))):
@@ -3866,7 +4009,7 @@ public class MainActivity extends Activity {
                 toast("Исходная переписка недоступна. Повтори экспорт.");return;
             }
             Uri destination=data.getData();
-            worker.execute(()->{
+            onWorker(()->{
                 try{
                     // Verify the exact selected message before opening a potentially
                     // existing destination, including after process recreation.
@@ -3915,7 +4058,7 @@ public class MainActivity extends Activity {
             Uri uri=data.getData();
             try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
             String label=uri.getLastPathSegment();String mime=getContentResolver().getType(uri);
-            worker.execute(()->{savedStore.add("",label,uri.toString(),mime);runOnUiThread(()->{if("saved".equals(screen)&&!isFinishing()){savedNotesOffset=0;renderSaved();}});});return;
+            onWorker(()->{savedStore.add("",label,uri.toString(),mime);runOnUiThread(()->{if("saved".equals(screen)&&!isFinishing()){savedNotesOffset=0;renderSaved();}});});return;
         }
         if(request==64&&result==RESULT_OK&&data!=null&&data.getData()!=null){
             Uri selected=data.getData();
@@ -3939,7 +4082,7 @@ public class MainActivity extends Activity {
         catch(Exception e){status.setText("Нет доступа к папке: "+e.getMessage());return;}
         EditText chatName=new EditText(this);chatName.setSingleLine(true);chatName.setHint("Например, переписка с Ваней");
         new FontDialog.Builder(this).setTitle("Название чата").setView(chatName).setPositiveButton("Добавить",(dd,ww)->{
-        String name=chatName.getText().toString().trim();if(name.isEmpty())name="Чат "+(archives.length()+1);
+        String name=chatName.getText().toString().trim();if(name.isEmpty())name="Чат "+(publicKeys().size()+1);
         registerArchive(name,uri.toString());
         new FontDialog.Builder(this).setTitle("Импортировать экспорт Telegram?")
                 .setMessage("Будут проиндексированы все messages*.html. Фото, видео и голосовые останутся в этой папке. Текущие сообщения заменятся только после успешного импорта. Избранное по возможности сохранится.")
@@ -4213,7 +4356,7 @@ public class MainActivity extends Activity {
         if(folder==null||importing||restoringBackup||db==null)return;closeFloatingRound();stopPlayback();importing=true;folderButton.setEnabled(false);
         beginImportProgress("Индексирую локальную переписку…");
         list.removeAllViews();DocumentFolder current=folder;final MessageDb source=db;
-        worker.execute(()->{
+        onWorker(()->{
             String failure=null;
             try{TelegramImporter.importFiles(getContentResolver(),current,source,this::postImportProgress);info="Импорт завершён";}
             catch(Exception|OutOfMemoryError e){failure=e instanceof OutOfMemoryError?"Не хватает памяти для индексации":e.getMessage();if(failure==null||failure.trim().isEmpty())failure="Не удалось импортировать архив. Проверь файлы и повтори попытку.";info="Ошибка импорта: "+failure;}
@@ -4248,8 +4391,7 @@ public class MainActivity extends Activity {
             list.setPadding(px(3),px(6),px(3),px(14)); // do not inherit long-chat scrubber gutter
         // Floating video is chat-only; never leave a detached grey surface over other pages.
         if((!"chat".equals(screen)||!roundSourceAllowed())&&floatingPanel!=null)closeFloatingRound();
-        if(home&&"chat".equals(screen)&&isChatHidden(roundPlaybackArchive)&&
-            !getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false)){
+        if(home&&"chat".equals(screen)&&isChatHidden(roundPlaybackArchive)){
             closeFloatingRound();stopPlayback();
         }
         if(home&&"chat".equals(screen)&&floatingPanel==null)floatInlineRoundIfReady();
@@ -4310,7 +4452,7 @@ public class MainActivity extends Activity {
         status.setText("Загружаю…");
         final android.os.CancellationSignal analyticsRead="analytics".equals(tab)?new android.os.CancellationSignal():null;
         if(analyticsRead!=null)activeAnalyticsRead=analyticsRead;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 if(token!=loadToken)return;
                 if("analytics".equals(tab)){
@@ -4638,7 +4780,7 @@ public class MainActivity extends Activity {
             android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
             if(ime!=null)ime.hideSoftInputFromWindow(question.getWindowToken(),0);
             ask.setEnabled(false);result.removeAllViews();analyticsText(result,"Читаю локальную переписку…",SUB,13);
-            worker.execute(()->{
+            onWorker(()->{
                 try{
                     ChatQuestionAnalyst.Answer answer=source.askChat(query,cancelled);
                     runOnUiThread(()->{
@@ -4888,7 +5030,7 @@ public class MainActivity extends Activity {
     private void exportWrappedTo(Uri destination){
         final WrappedSummary snapshot=wrappedForExport;
         if(snapshot==null)return;
-        worker.execute(()->{
+        onWorker(()->{
             try(java.io.OutputStream stream=getContentResolver().openOutputStream(destination,"w")){
                 if(stream==null)throw new IOException("Не удалось открыть файл");
                 WrappedPoster.write(snapshot,stream);
@@ -5215,7 +5357,7 @@ public class MainActivity extends Activity {
         if(!"analytics".equals(screen)||db==null)return;
         final MessageDb source=db;final String key=activeKey;final int token=loadToken;
         status.setText("Ищу первое сообщение за "+day+"…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 MessageDb.DateMatch match=source.nearestDate(day.getYear(),day.getMonthValue(),day.getDayOfMonth());
                 List<MessageDb.Item> items=match.position<0||!day.toString().equals(match.day)
@@ -5713,7 +5855,7 @@ public class MainActivity extends Activity {
         actions.add(source.isFavorite(m.id)?"Убрать из избранного":"★ Добавить в избранное");handlers.add(()->toggleStar(m.id));
         boolean pinned=source.isPinned(m.id);
         actions.add(pinned?"Открепить":"📌 Закрепить сообщение");
-        handlers.add(()->worker.execute(()->{
+        handlers.add(()->onWorker(()->{
             boolean pin=source.togglePinned(m.id);
             runOnUiThread(()->{if(sameScreenRequest(source,key,token)){toast(pin?"Закреплено":"Откреплено");renderPinnedBar();}});
         }));
@@ -5752,7 +5894,7 @@ public class MainActivity extends Activity {
     }
     private void setReaderMessageCollapsed(MessageDb source,String archive,int token,long id,boolean collapsed){
         if(!sameScreenRequest(source,archive,token)||!"chat".equals(screen)||importing)return;
-        worker.execute(()->{
+        onWorker(()->{
             boolean saved=false;
             try{saved=source.setMessageCollapsed(id,collapsed);}catch(RuntimeException ignored){}
             final boolean success=saved;
@@ -5789,7 +5931,7 @@ public class MainActivity extends Activity {
             .setSingleChoiceItems(choices,selected,(dialog,mark)->{
                 dialog.dismiss();
                 if(source!=db||!archive.equals(activeKey)||home||importing)return;
-                worker.execute(()->{
+                onWorker(()->{
                     boolean saved=false;
                     try{saved=source.setMessageMark(message.id,mark);}catch(RuntimeException ignored){}
                     final boolean success=saved;
@@ -5854,7 +5996,7 @@ public class MainActivity extends Activity {
             try{ConversationPeriods.validate(label,comment,start,end);}catch(IllegalArgumentException e){name.setError(e.getMessage());return;}
             if(!sameScreenRequest(source,archive,token)){dialog.dismiss();toast("Переписка изменилась");return;}
             Button save=dialog.getButton(AlertDialog.BUTTON_POSITIVE);save.setEnabled(false);
-            worker.execute(()->{try{source.addPeriod(label,comment,start,end);
+            onWorker(()->{try{source.addPeriod(label,comment,start,end);
                 runOnUiThread(()->{if(isDestroyed()||isFinishing())return;dialog.dismiss();if(!sameScreenRequest(source,archive,token))return;
                     pendingPeriodStart=null;pendingPeriodArchive="";chronologySection="stages";screen="chronology";showPage();});
             }catch(Exception e){runOnUiThread(()->{if(dialog.isShowing()){save.setEnabled(true);name.setError("Не удалось сохранить этап");}});}});
@@ -5904,7 +6046,7 @@ public class MainActivity extends Activity {
             if(label.isEmpty()){name.setError("Введи название события");return;}
             if(!sameScreenRequest(source,key,token)){eventDialog.dismiss();toast("Переписка изменилась");return;}
             Button save=eventDialog.getButton(AlertDialog.BUTTON_POSITIVE);save.setEnabled(false);
-            worker.execute(()->{
+            onWorker(()->{
                 try{
                     if(!source.hasMessage(m.id))throw new IOException("Исходное сообщение не найдено");
                     source.addRelationshipEvent(label,note,m.id,0);
@@ -5938,7 +6080,7 @@ public class MainActivity extends Activity {
             if(label.isEmpty()){name.setError("Введи название");return;}
             if(!sameScreenRequest(source,key,token)){dialog.dismiss();return;}
             Button save=dialog.getButton(-1);save.setEnabled(false);
-            worker.execute(()->{try{
+            onWorker(()->{try{
                 source.updateRelationshipEvent(event.id,label,body);
                 runOnUiThread(()->{if(isFinishing()||isDestroyed())return;dialog.dismiss();
                     if(sameScreenRequest(source,key,token)){if("relationships".equals(screen))renderRelationshipsPage();else if("chronology".equals(screen))renderChronologyPage();}});
@@ -5951,7 +6093,7 @@ public class MainActivity extends Activity {
             .setMessage("Удалится только ссылка из отметки. Исходный файл останется.")
             .setNegativeButton("Отмена",null).setPositiveButton("Открепить",(d,w)->{
                 if(!sameScreenRequest(source,key,token))return;
-                worker.execute(()->{try{source.unlinkRelationshipMedia(eventId,attachment.id);
+                onWorker(()->{try{source.unlinkRelationshipMedia(eventId,attachment.id);
                     runOnUiThread(()->{if(sameScreenRequest(source,key,token)&&"relationships".equals(screen))renderRelationshipsPage();});
                 }catch(Exception error){runOnUiThread(()->{if(sameScreenRequest(source,key,token))toast("Не удалось открепить");});}});
             }).show();
@@ -5973,7 +6115,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;final String archive=activeKey,term=needle;
         final int token=loadToken;
         status.setVisibility(View.VISIBLE);status.setText("Ищу личные события…");
-        worker.execute(()->{
+        onWorker(()->{
             HistoryEventSearch.Result result=null;String failure=null;
             try{result=HistoryEventSearch.find(source,term);}
             catch(Exception ex){failure=ex.getMessage();}
@@ -6032,7 +6174,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams overviewBounds=p(-1,44);
         overviewBounds.setMargins(px(6),px(1),px(6),px(5));list.addView(overviewStats,overviewBounds);
         overviewStats.setContentDescription("Сводка личной хронологии: количество событий, этапов и календарных периодов");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 int events=overviewDb.relationshipEventCount();
                 int stages=overviewDb.periods().size();
@@ -6106,7 +6248,7 @@ public class MainActivity extends Activity {
             return;
         }
         final MessageDb source=db;final String key=activeKey;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 final int totalEvents=source.relationshipEventCount();
                 final int lastPage=Math.max(0,(totalEvents-1)/20);
@@ -6197,7 +6339,7 @@ public class MainActivity extends Activity {
                             if(action==0){editRelationshipEvent(event);return;}
                             new FontDialog.Builder(this).setTitle("Удалить событие?")
                             .setMessage("Удалится только описание и список ссылок. Все исходные файлы и сообщения останутся.")
-                            .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,which)->worker.execute(()->{
+                            .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,which)->onWorker(()->{
                                 source.removeRelationshipEvent(event.id);
                                 runOnUiThread(()->{if(key.equals(activeKey)&&screen.equals("relationships"))renderRelationshipsPage();});
                             })).show();}).setNegativeButton("Закрыть",null).show());
@@ -6219,7 +6361,7 @@ public class MainActivity extends Activity {
     }
     private void loadHistoryAttachmentPage(LinearLayout target,long eventId,int linkedCount,MessageDb source,String key,int token,int offset){
         TextView loading=text("Загружаю вложения…",12,SUB);target.addView(loading);
-        worker.execute(()->{try{
+        onWorker(()->{try{
             List<MessageDb.Attachment> items=source.relationshipMediaPage(eventId,offset,26);
             runOnUiThread(()->{
                 if(!sameScreenRequest(source,key,token)||!target.isAttachedToWindow())return;
@@ -6247,7 +6389,7 @@ public class MainActivity extends Activity {
     private void chooseRelationshipAttachment(long eventId,int offset){
         final MessageDb source=db;final String key=activeKey;final int token=loadToken;
         if(source==null||home)return;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 List<MessageDb.Attachment> files=source.mediaPage("all",offset,25);
                 runOnUiThread(()->{
@@ -6263,7 +6405,7 @@ public class MainActivity extends Activity {
                         .setItems(titles,(dialog,index)->{
                             if(!sameScreenRequest(source,key,token))return;
                             MessageDb.Attachment selected=files.get(index);
-                            worker.execute(()->{
+                            onWorker(()->{
                                 try{source.linkRelationshipMedia(eventId,selected.id);
                                     runOnUiThread(()->{if(!sameScreenRequest(source,key,token))return;
                                         if(screen.equals("relationships"))renderRelationshipsPage();
@@ -6280,7 +6422,7 @@ public class MainActivity extends Activity {
     }
     /** Two separate per-chat SQLite databases; opt-in counts only, no participant mixing. */
     private void chooseFirstDualChat(String mode){
-        if(archives.length()<2){toast("Для сравнения нужны две переписки");return;}
+        if(publicKeys().size()<2){toast("Для сравнения нужны две переписки");return;}
         ArrayList<String> keys=new ArrayList<>(),names=new ArrayList<>();
         for(int i=0;i<archives.length();i++){
             JSONObject c=archives.optJSONObject(i);
@@ -6394,7 +6536,7 @@ public class MainActivity extends Activity {
         }
         TextView progress=text("Сверяю локальные базы в режиме чтения…",13,SUB);list.addView(progress,p(-1,-2));
         final String firstName=activeName,secondName=dualSecondName;
-        worker.execute(()->{
+        onWorker(()->{
             DualChatRepository.Snapshot a=null,b=null;
             List<SharedMemories.Entry> memoriesA=null,memoriesB=null;
             String failure=null;
@@ -6541,7 +6683,7 @@ public class MainActivity extends Activity {
             try{PhraseEcho.requirePhrase(query);}catch(IllegalArgumentException e){phrase.setError(e.getMessage());return;}
             final int token=advanceLoadToken();final MessageDb source=db;final String key=activeKey;
             search.setEnabled(false);output.removeAllViews();analyticsText(output,"Поиск выполняется локально…",SUB,13);
-            worker.execute(()->{
+            onWorker(()->{
                 try{PhraseEcho.Report report=source.echoPhrase(query);
                     runOnUiThread(()->{
                         if(isFinishing()||token!=loadToken||!key.equals(activeKey)||db!=source)return;
@@ -6565,7 +6707,7 @@ public class MainActivity extends Activity {
     private void openHelpChapter(int chapter){showHelp();int[] path=HelpCatalog.findChapter(chapter);if(path!=null){helpCategory=path[0];helpShelf=-1;helpChapter=chapter;renderHelpPage();}}
     private void editLocalProfile(){
         final MessageDb source=db;final String key=activeKey;
-        worker.execute(()->{String[] profile=source.localProfile();runOnUiThread(()->{
+        onWorker(()->{String[] profile=source.localProfile();runOnUiThread(()->{
             if(!key.equals(activeKey)||isFinishing())return;
             LinearLayout form=column();form.setPadding(px(18),px(8),px(18),px(8));
             String[] labels={"Отображаемое имя","@username (локальная подпись)","Личная заметка"};EditText[] fields=new EditText[3];
@@ -6573,7 +6715,7 @@ public class MainActivity extends Activity {
             new FontDialog.Builder(this).setTitle("Локальный профиль").setMessage("Только для этого архива. Не меняет Telegram или сообщения. Входит в полную резервную копию.")
                 .setView(form).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(dialog,which)->{
                     String name=fields[0].getText().toString(),username=fields[1].getText().toString(),note=fields[2].getText().toString();
-                    worker.execute(()->{try{source.saveLocalProfile(name,username,note);runOnUiThread(()->toast("Профиль сохранён локально"));}catch(Exception error){runOnUiThread(()->toast("Не сохранено: "+error.getMessage()));}});
+                    onWorker(()->{try{source.saveLocalProfile(name,username,note);runOnUiThread(()->toast("Профиль сохранён локально"));}catch(Exception error){runOnUiThread(()->toast("Не сохранено: "+error.getMessage()));}});
                 }).show();
         });});
     }
@@ -6592,13 +6734,13 @@ public class MainActivity extends Activity {
         dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v->{
             try{CalendarPeriod period=new CalendarPeriod(old==null?0:old.id,name.getText().toString(),note.getText().toString(),dates[0],dates[1]);
                 dialog.getButton(-1).setEnabled(false);
-                worker.execute(()->{try{source.saveCalendarPeriod(period);runOnUiThread(()->{dialog.dismiss();if(key.equals(activeKey)&&"chronology".equals(screen))renderChronologyPage();});}
+                onWorker(()->{try{source.saveCalendarPeriod(period);runOnUiThread(()->{dialog.dismiss();if(key.equals(activeKey)&&"chronology".equals(screen))renderChronologyPage();});}
                     catch(Exception error){runOnUiThread(()->{dialog.getButton(-1).setEnabled(true);toast("Не сохранено: "+error.getMessage());});}});
             }catch(Exception invalid){toast(invalid.getMessage());}
         }));dialog.show();
     }
     private void renderCalendarPeriods(LinearLayout container,MessageDb source,String key,int token){
-        worker.execute(()->{try{List<CalendarPeriod> periods=source.calendarPeriods();runOnUiThread(()->{
+        onWorker(()->{try{List<CalendarPeriod> periods=source.calendarPeriods();runOnUiThread(()->{
             if(token!=loadToken||!key.equals(activeKey)||isFinishing())return;
             if(periods.isEmpty())emptyWorkspace(container,"Календарных периодов нет","Отметь важные даты, даже если они находятся за пределами переписки.","Календарь");
             for(CalendarPeriod period:periods){
@@ -6618,7 +6760,7 @@ public class MainActivity extends Activity {
                 Button remove=btn("Удалить");remove.setContentDescription("Удалить период "+period.name);
                 actions.addView(remove,new LinearLayout.LayoutParams(0,px(44),1));
                 remove.setOnClickListener(v->new FontDialog.Builder(this).setTitle("Удалить период?")
-                    .setMessage("Удалится только личная отметка. Переписка останется.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->worker.execute(()->{source.deleteCalendarPeriod(period.id);runOnUiThread(()->{if(key.equals(activeKey)&&"chronology".equals(screen)&&"calendar".equals(chronologySection))renderChronologyPage();});})).show());
+                    .setMessage("Удалится только личная отметка. Переписка останется.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->onWorker(()->{source.deleteCalendarPeriod(period.id);runOnUiThread(()->{if(key.equals(activeKey)&&"chronology".equals(screen)&&"calendar".equals(chronologySection))renderChronologyPage();});})).show());
             }
         });}catch(Exception error){runOnUiThread(()->{if(token==loadToken)analyticsText(container,"Не удалось прочитать периоды",SUB,14);});}});
     }
@@ -6683,7 +6825,7 @@ public class MainActivity extends Activity {
             });
         }
         final MessageDb source=db;final String archive=activeKey;
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 List<ConversationPeriods.Chapter> chapters=source.periods();
                 LinkedHashMap<Long,ConversationPeriods.Stats> stats=new LinkedHashMap<>();
@@ -6764,7 +6906,7 @@ public class MainActivity extends Activity {
                                         .setTitle("Удалить «"+chapter.name+"»?")
                                         .setMessage("Удалится только твоя отметка. Переписка и медиа останутся.")
                                         .setNegativeButton("Отмена",null)
-                                        .setPositiveButton("Удалить",(d,which)->worker.execute(()->{
+                                        .setPositiveButton("Удалить",(d,which)->onWorker(()->{
                                             source.removePeriod(chapter.id);
                                             runOnUiThread(()->{if(archive.equals(activeKey)&&"chronology".equals(screen))renderChronologyPage();});
                                         })).show());
@@ -6803,7 +6945,7 @@ public class MainActivity extends Activity {
             shape(Color.TRANSPARENT,11),null));
         list.addView(back,p(-1,39));back.setOnClickListener(v->backWithinHistory());
         final MessageDb source=db;final String archive=activeKey;
-        worker.execute(()->{try{List<MessageDb.MediaMonth> months=source.mediaMonths();
+        onWorker(()->{try{List<MessageDb.MediaMonth> months=source.mediaMonths();
             runOnUiThread(()->{
                 if(isFinishing()||token!=loadToken||!archive.equals(activeKey))return;
                 if(months.isEmpty())analyticsText(list,"Медиа с распознаваемыми датами пока нет.",SUB,14);
@@ -6827,7 +6969,7 @@ public class MainActivity extends Activity {
                         if(previews.getChildCount()>0){previews.setVisibility(View.VISIBLE);title.setText(monthLabel+"  ▴");return;}
                         if(!title.isEnabled())return;
                         title.setEnabled(false);title.setText(monthLabel+"  ·  Загружаю…");
-                        worker.execute(()->{try{List<MessageDb.Attachment> attachments=source.mediaForMonth(month.month,18);
+                        onWorker(()->{try{List<MessageDb.Attachment> attachments=source.mediaForMonth(month.month,18);
                             runOnUiThread(()->{
                                 if(token!=loadToken||!archive.equals(activeKey))return;
                                 title.setEnabled(true);title.setText(monthLabel+"  ▴");
@@ -6979,7 +7121,7 @@ public class MainActivity extends Activity {
                 if(!canOpenQuoteArchive(archive)){toast("Исходная переписка больше недоступна");return;}
                 final String formatted=QuoteFormatter.format(selected,m.author,m.date,quoteArchiveName);
                 saveQuote.setEnabled(false);copyQuote.setEnabled(false);
-                worker.execute(()->{
+                onWorker(()->{
                     try{
                         savedStore.addQuote(formatted,archive,m.id);
                         runOnUiThread(()->{
@@ -7006,7 +7148,7 @@ public class MainActivity extends Activity {
     private void chooseMessageAttachment(long messageId){
         final MessageDb source=db;final String key=activeKey;final int token=loadToken;
         if(source==null||home)return;
-        worker.execute(()->{
+        onWorker(()->{
             MessageDb.Item selected=new MessageDb.Item();selected.id=messageId;
             Map<Long,List<MessageDb.Attachment>> result=source.attachmentsForMessages(java.util.Collections.singletonList(selected));
             List<MessageDb.Attachment> media=result.get(messageId);
@@ -7036,7 +7178,7 @@ public class MainActivity extends Activity {
         final String archive=activeKey;
         final MessageDb source=db;
         if(source==null||home)return;
-        worker.execute(()->{
+        onWorker(()->{
             boolean on=source.toggleFavorite(id);
             runOnUiThread(()->{
                 if(!archive.equals(activeKey)||source!=db||isFinishing()||isDestroyed()||home)return;
@@ -7139,7 +7281,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;final int expectedTotal=mediaTotal;
         status.setVisibility(View.VISIBLE);
         status.setText("Открываю файл "+(target+1)+" из "+expectedTotal+"…");
-        worker.execute(()->{
+        onWorker(()->{
             if(token!=loadToken)return;
             List<MessageDb.Attachment> page;
             String failure=null;
@@ -7185,7 +7327,7 @@ public class MainActivity extends Activity {
         final int amount=mediaWindowStart-start;
         final String archive=activeKey,kind=mediaKind;
         final MessageDb source=db;final int token=loadToken;
-        worker.execute(()->{
+        onWorker(()->{
             if(token!=loadToken)return;
             List<MessageDb.Attachment> earlier;
             try{earlier=source.mediaPage(kind,start,amount);}
@@ -7230,7 +7372,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;
         final String archive=activeKey,filter=mediaKind;
         final int token=loadToken,from=mediaLoaded;
-        worker.execute(()->{
+        onWorker(()->{
             if(token!=loadToken)return;
             List<MessageDb.Attachment> next;
             try{next=source.mediaPage(filter,from,MediaGalleryState.PAGE_SIZE);}
@@ -7803,7 +7945,7 @@ public class MainActivity extends Activity {
         AlertDialog dialog=new FontDialog.Builder(this).setTitle("Пакетное сохранение")
            .setView(progress).setNegativeButton("Отменить после текущего файла",(d,w)->batchCancelled.set(true)).create();
         dialog.setOnCancelListener(d->batchCancelled.set(true));dialog.show();
-        worker.execute(()->{
+        onWorker(()->{
             MediaBatchExporter.Report report=MediaBatchExporter.export(this,rootFolder,inputs,downloads,tree,batchCancelled,
                 (done,total,failed)->runOnUiThread(()->{if(!isFinishing())progress.setText("Обработано "+done+" из "+total+" · ошибок "+failed);}));
             runOnUiThread(()->{
@@ -7826,7 +7968,7 @@ public class MainActivity extends Activity {
     private void addMediaToCollection(List<MessageDb.Attachment> items){
         final String archive=activeKey;
         final MessageDb sourceDb=db;
-        worker.execute(()->{
+        onWorker(()->{
             List<MessageDb.MediaCollection> names=sourceDb.collections();
             runOnUiThread(()->{
                 if(!archive.equals(activeKey)||isFinishing())return;
@@ -7839,7 +7981,7 @@ public class MainActivity extends Activity {
                         new FontDialog.Builder(this).setTitle("Название коллекции").setView(input)
                         .setPositiveButton("Создать",(d,w)->{
                             final String chosenName=input.getText().toString();
-                            worker.execute(()->{
+                            onWorker(()->{
                             try{
                                 if(!archive.equals(activeKey))return;
                                 long id=sourceDb.createCollection(chosenName);
@@ -7850,7 +7992,7 @@ public class MainActivity extends Activity {
                         }).setNegativeButton("Отмена",null).show();
                     }else{
                         long id=names.get(which-1).id;
-                        worker.execute(()->{
+                        onWorker(()->{
                             int ok=0;
                             if(!archive.equals(activeKey))return;
                             for(MessageDb.Attachment a:items)try{sourceDb.addToCollection(id,a);ok++;}catch(Exception ignored){}
@@ -7864,7 +8006,7 @@ public class MainActivity extends Activity {
     }
     private void showCollectionPicker(){
         final String archive=activeKey;
-        worker.execute(()->{
+        onWorker(()->{
             List<MessageDb.MediaCollection> names=db.collections();
             runOnUiThread(()->{
                 if(!archive.equals(activeKey)||isFinishing())return;
@@ -7893,7 +8035,7 @@ public class MainActivity extends Activity {
         final MessageDb currentDb=db;
         new FontDialog.Builder(this).setTitle("Удалить «"+collection.name+"»?")
             .setMessage("Это удалит только коллекцию и её список. Исходные файлы и сообщения не удаляются.")
-            .setPositiveButton("Удалить коллекцию",(dialog,button)->worker.execute(()->{
+            .setPositiveButton("Удалить коллекцию",(dialog,button)->onWorker(()->{
                 try{if(!currentKey.equals(activeKey))return;
                     int removed=currentDb.deleteCollection(collection.id);
                     runOnUiThread(()->{if(currentKey.equals(activeKey))toast(removed>0?"Коллекция удалена":"Коллекция уже отсутствует");});
@@ -7903,7 +8045,7 @@ public class MainActivity extends Activity {
     }
     private void showCollectionMedia(MessageDb.MediaCollection collection){
         final String archive=activeKey;
-        worker.execute(()->{
+        onWorker(()->{
             List<MessageDb.Attachment> media=db.collectionMedia(collection.id,200);
             runOnUiThread(()->{
                 if(!archive.equals(activeKey)||isFinishing())return;
@@ -7933,7 +8075,7 @@ public class MainActivity extends Activity {
               AlertDialog running=new FontDialog.Builder(this).setTitle("Поиск совпадений")
                   .setView(progress).setNegativeButton("Остановить",(x,y)->cancelled.set(true)).create();
               running.setOnCancelListener(x->cancelled.set(true));running.show();
-              worker.execute(()->{
+              onWorker(()->{
               List<MessageDb.Attachment> files=db.distinctMediaForInspection(200);
               ContentDuplicateIndex.Index hashes=new ContentDuplicateIndex.Index();
               int missing=0,oversized=0,scanned=0;
@@ -8099,7 +8241,7 @@ public class MainActivity extends Activity {
             }
             resolveMedia(a.path,uri->{
                 status.setText("Сохраняю медиа на устройство…");
-                worker.execute(()->{
+                onWorker(()->{
                     try{
                         MediaSaver.Result result=MediaSaver.saveToLibrary(this,uri,spec);
                         runOnUiThread(()->toast("Сохранено · "+(result.bytes/1024)+" КБ · "+saveLocation(spec)));
@@ -8201,7 +8343,7 @@ public class MainActivity extends Activity {
         final int resultScroll="search".equals(source)&&"search".equals(screen)?scroll.getScrollY():-1;
         final int analysisScroll="analytics".equals(source)&&"analytics".equals(screen)?scroll.getScrollY():-1;
         if(requestedDb==null)return;
-        worker.execute(()->{
+        onWorker(()->{
             if(!requestedArchive.equals(activeKey)||db!=requestedDb)return;
             int at=requestedDb.hasMessage(id)?requestedDb.positionFor(id):-1;
             // A search/reply/media jump must not rotate the pinned-message
@@ -8567,8 +8709,7 @@ public class MainActivity extends Activity {
         playingPath="";roundPlaybackArchive="";
     }
     private boolean roundArchiveAllowed(String archive){
-        return archive!=null&&!archive.isEmpty()&&canOpenQuoteArchive(archive)
-            &&(!isChatHidden(archive)||getPreferences(MODE_PRIVATE).getBoolean("show_hidden_chats",false));
+        return canOpenQuoteArchive(archive);
     }
     private boolean roundSourceAllowed(){
         return playingAttachment!=null&&"round".equals(playingAttachment.kind)&&roundArchiveAllowed(roundPlaybackArchive);
@@ -9002,7 +9143,7 @@ public class MainActivity extends Activity {
         final String previewSource=mediaFolder.uriFor(mediaFolder.rootId()).toString();
         scheduledPrefetch=()->{
             if(token!=loadToken||!"media".equals(screen))return;
-            worker.execute(()->{
+            onWorker(()->{
                 try{
                     if(token!=loadToken)return;
                     List<MessageDb.Attachment> next=source.mediaPage(kind,nextOffset,Math.max(8,MediaPrefetchPolicy.MAX_NEXT_PAGE_PREVIEWS));
@@ -9255,7 +9396,7 @@ public class MainActivity extends Activity {
                     if(entranceDuration>0)picture.animate().alpha(1f).translationX(0).setDuration(entranceDuration).setInterpolator(new DecelerateInterpolator()).start();
                 });
             });
-            worker.execute(()->{
+            onWorker(()->{
                 ArrayList<MessageDb.Attachment> older=new ArrayList<>(),newer=new ArrayList<>();
                 MessageDb.Attachment cursor=item;
                 for(int i=0;i<5;i++){cursor=db.adjacentMedia("image",cursor.messageId,cursor.id,false);if(cursor==null)break;older.add(0,cursor);}
@@ -9324,7 +9465,7 @@ public class MainActivity extends Activity {
                         final int request=++swipeGeneration[0];
                         final int sourceGeneration=generation[0];
                         final MessageDb.Attachment old=current[0];
-                        worker.execute(()->{
+                        onWorker(()->{
                             MessageDb.Attachment next=db.adjacentMedia("image",old.messageId,old.id,dx<0);
                             runOnUiThread(()->{
                                 if(request!=swipeGeneration[0]||sourceGeneration!=generation[0]||!dialog.isShowing()||isFinishing()||isDestroyed()||next==null)return;
@@ -9345,7 +9486,7 @@ public class MainActivity extends Activity {
         dialog.setContentView(frame);dialog.show();show[0].accept(initial);
     }
     private void groupedParticipantColors(){
-        worker.execute(()->{
+        onWorker(()->{
             List<String> authors=db.participants();
             runOnUiThread(()->{
                 if(authors.isEmpty()){toast("Сначала импортируй сообщения");return;}
@@ -9370,7 +9511,7 @@ public class MainActivity extends Activity {
         });
     }
     private void participantSettings(){
-       worker.execute(()->{List<String> authors=db.participants();runOnUiThread(()->{
+       onWorker(()->{List<String> authors=db.participants();runOnUiThread(()->{
           if(authors.isEmpty()){toast("Сначала импортируй сообщения");return;}
           new FontDialog.Builder(this).setTitle("Цвета участников").setItems(authors.toArray(new String[0]),(dlg,which)->pickAuthorColor(authors.get(which))).show();
        });});
@@ -9485,7 +9626,7 @@ public class MainActivity extends Activity {
         final MessageDb source=db;
         final String requestedArchive=activeKey;
         final int requestedPlayback=playbackGeneration;
-        worker.execute(()->{
+        onWorker(()->{
             // Skip queued work once closing or switching invalidated this request.
             if(requestedPlayback!=playbackGeneration)return;
             MessageDb.Attachment found=source.adjacentMedia(current.kind,current.messageId,current.id,forward);
@@ -9597,7 +9738,7 @@ public class MainActivity extends Activity {
     private void runDryRestore(Uri uri,char[] pass){
         if(importing||restoringBackup||freshImport!=null){if(pass!=null)java.util.Arrays.fill(pass,(char)0);toast("Сначала заверши импорт архивов");return;}
         restoringBackup=true;status.setText("Проверяю временные базы, чаты не изменяются…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 BackupVerifier.DryRun report=BackupVerifier.simulate(this,uri,pass,msg->runOnUiThread(()->status.setText(msg)));
                 runOnUiThread(()->{
@@ -9628,7 +9769,7 @@ public class MainActivity extends Activity {
     private void runBackupVerify(Uri uri,char[] password){
         if(importing||restoringBackup||freshImport!=null){if(password!=null)java.util.Arrays.fill(password,(char)0);toast("Сначала заверши импорт архивов");return;}restoringBackup=true;
         status.setText("Проверяю резервную копию, чаты не изменяются…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 BackupVerifier.Result result=BackupVerifier.verify(this,uri,password,msg->runOnUiThread(()->status.setText(msg)));
                 runOnUiThread(()->{restoringBackup=false;
@@ -9684,7 +9825,7 @@ public class MainActivity extends Activity {
         final String exportName=selectedBackupName;
         backupPassword=null;restoringBackup=true;
         status.setText(restore?"Проверяю архив перед восстановлением…":"Создаю и проверяю резервную копию…");
-        worker.execute(()->{
+        onWorker(()->{
             try{
                 SharedPreferences prefs=getPreferences(MODE_PRIVATE);
                 if(restore){
@@ -9917,6 +10058,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause(){
+        if(visibilityDialog!=null){visibilityDialog.dismiss();visibilityDialog=null;}
         handler.removeCallbacks(deferredReadingSave);
         handler.removeCallbacks(deferredFloatingCheck);
         saveReadingProgress();
@@ -9943,6 +10085,12 @@ public class MainActivity extends Activity {
         }
         suspendedRoundArchive="";
     }
+    // After onDestroy the executor is shut down; late UI callbacks must never crash with
+    // RejectedExecutionException (rotation recreates the Activity while old callbacks run).
+    private void onWorker(Runnable task){
+        if(task==null||worker==null||worker.isShutdown())return;
+        try{worker.execute(task);}catch(java.util.concurrent.RejectedExecutionException ignored){}
+    }
     @Override protected void onDestroy(){
         resetFloatingChatDate();cancelChatJumpMotion();clearNearbyFocus();
         freshImportDestroyed=true;freshImportQueue.clear();
@@ -9958,5 +10106,6 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(deferredFloatingCheck);
         pendingThumbnails.clear();
         if(pdfProgressDialog!=null){pdfProgressDialog.dismiss();pdfProgressDialog=null;}pdfWorker.shutdown();
-        stopPlayback();final MessageDb closing=db;if(closing!=null)worker.execute(closing::close);worker.shutdown();mediaWorker.shutdown();super.onDestroy();}
+        stopPlayback();final MessageDb closing=db;if(closing!=null)onWorker(closing::close);final SavedStore closingSaved=savedStore;
+        if(closingSaved!=null)onWorker(closingSaved::close);worker.shutdown();mediaWorker.shutdown();super.onDestroy();}
 }

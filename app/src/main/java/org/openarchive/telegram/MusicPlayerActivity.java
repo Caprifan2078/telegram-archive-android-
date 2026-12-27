@@ -42,6 +42,7 @@ public final class MusicPlayerActivity extends Activity {
     private MusicQueue queue;
     private int position=-1,serial=0;
     private float speed=1f;
+    private long savedTrackId=-1,savedPositionMs=0;private boolean savedPlaying=false,restorePending=false;
     private boolean prepared=false,scrubbing=false,foreground=false,retryAvailable=false;
     private Runnable prepareTimeout;
     private MediaPlayer player;
@@ -111,9 +112,17 @@ public final class MusicPlayerActivity extends Activity {
         }catch(Exception e){Toast.makeText(this,"Нет доступа к папке с музыкой",Toast.LENGTH_LONG).show();finish();return;}
         audio=(AudioManager)getSystemService(Context.AUDIO_SERVICE);
         buildUi();
-        if(state!=null)speed=state.getFloat("speed",1f);
+        long startAnchor=attachmentId;
+        if(state!=null){
+            speed=state.getFloat("speed",1f);
+            if(state.getLong("track",-1)>0){
+                savedTrackId=state.getLong("track",-1);savedPositionMs=state.getLong("pos",0);
+                savedPlaying=state.getBoolean("playing",false);restorePending=true;startAnchor=savedTrackId;
+            }
+        }
         speedText.setText("Скорость · "+String.format(Locale.ROOT,"%s×",speed));
-        io.execute(()->loadQueue(attachmentId));
+        final long anchor=startAnchor;
+        io.execute(()->loadQueue(anchor));
         ui.post(ticker);
     }
     private void buildUi(){
@@ -200,14 +209,18 @@ public final class MusicPlayerActivity extends Activity {
                 if(isFinishing())return;
                 queue=result;
                 if(queue.selected<0){feedback("Не удалось сформировать очередь музыки");return;}
-                openTrack(queue.selected);
+                if(restorePending){restorePending=false;openTrack(queue.selected,savedPositionMs,savedPlaying);}
+                else openTrack(queue.selected);
             });
         }catch(Exception e){ui.post(()->feedback("Ошибка чтения очереди музыки. Проверь целостность архива."));}
     }
-    private void openTrack(int index){
+    private void openTrack(int index){openTrack(index,-1,true);}
+    private void openTrack(int index,long startMs,boolean autoplay){
         if(queue==null||index<0||index>=queue.tracks.size())return;
         releasePlayer();
         position=index;
+        final long startAt=startMs>0?startMs:0;
+        final boolean autoPlay=autoplay;
         final int request=++serial;
         prepareTimeout=()->{if(request==serial&&!prepared&&!isDestroyed())failTrack("Подготовка аудио заняла слишком много времени.");};
         ui.postDelayed(prepareTimeout,15000);
@@ -241,12 +254,12 @@ public final class MusicPlayerActivity extends Activity {
                 if(metadataArtist!=null&&!metadataArtist.trim().isEmpty())artist.setText(metadataArtist.trim());
                 if(bitmap!=null){art.setImageBitmap(bitmap);setCoverVisible(true);}
                 if(resolved==null){failTrack("Файл отсутствует в папке экспорта.");return;}
-                startMedia(resolved,request);
+                startMedia(resolved,request,startAt,autoPlay);
             });
         });
     }
     private void setCoverVisible(boolean on){View placeholder=(View)art.getTag();if(placeholder!=null)placeholder.setVisibility(on?View.GONE:View.VISIBLE);}
-    private void startMedia(Uri uri,int request){
+    private void startMedia(Uri uri,int request,long startAt,boolean autoPlay){
         try{
             MediaPlayer mp=new MediaPlayer();player=mp;
             mp.setAudioStreamType(AudioManager.STREAM_MUSIC);
@@ -258,7 +271,9 @@ public final class MusicPlayerActivity extends Activity {
                 seek.setMax(Math.max(1,p.getDuration()));
                 clock.setText("0:00 / "+time(p.getDuration()));
                 try{
-                    if(foreground&&(audio==null||audio.requestAudioFocus(audioFocusChange,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)){
+                    if(startAt>0){int target=(int)Math.max(0,Math.min(startAt,(long)p.getDuration()-300));if(target>0)p.seekTo(target);}
+                    if(!autoPlay)feedback("Нажми ▶, чтобы продолжить");
+                    else if(foreground&&(audio==null||audio.requestAudioFocus(audioFocusChange,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED)){
                         p.start();applySpeed();feedback("Воспроизведение · без интернета");
                     }else feedback("Другое приложение использует звук. Нажми ▶ позже.");
                 }catch(Exception e){failTrack("Ошибка запуска аудио. Проверь формат файла.");}
@@ -339,7 +354,16 @@ public final class MusicPlayerActivity extends Activity {
     private void refreshPlayback(){if(toggle!=null&&player!=null&&prepared){
         try{toggle.setText(player.isPlaying()?"Ⅱ":"▶");}catch(Exception ignored){toggle.setText("▶");}
     }}
-    @Override protected void onSaveInstanceState(Bundle b){b.putFloat("speed",speed);super.onSaveInstanceState(b);}
+    @Override protected void onSaveInstanceState(Bundle b){
+        b.putFloat("speed",speed);
+        if(queue!=null&&position>=0&&position<queue.tracks.size()){
+            b.putLong("track",queue.tracks.get(position).attachmentId);
+            long pos=0;boolean playing=false;
+            if(player!=null&&prepared){try{pos=player.getCurrentPosition();playing=player.isPlaying();}catch(Exception ignored){}}
+            b.putLong("pos",Math.max(0,pos));b.putBoolean("playing",playing);
+        }
+        super.onSaveInstanceState(b);
+    }
     @Override protected void onResume(){super.onResume();foreground=true;ui.removeCallbacks(ticker);ui.post(ticker);}
     @Override protected void onPause(){
         foreground=false;ui.removeCallbacks(ticker);

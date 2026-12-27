@@ -71,7 +71,7 @@ public final class MultiConversationHomeRegressionTest {
                     assertNotNull(find(root,"2 переписки · нажми, чтобы выбрать источник"));
                     assertNull("Avoid a second duplicate standalone TG card",find(root,"TG Вася"));
                     assertNull("Avoid duplicate standalone second chat",find(root,"Другая учётка"));
-                    assertNotNull("Compact reveal action",find(root,"Показать чаты"));
+                    assertNotNull("Compact reveal action",find(root,"Группы и чаты"));
                     assertNotNull("Create action shares the same row",find(root,"＋ Группа"));
                     assertNull("No duplicate legacy comparison tools when a group is visible",
                         find(root,"Сравнить две переписки"));

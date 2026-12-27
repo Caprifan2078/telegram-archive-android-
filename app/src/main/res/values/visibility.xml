@@ -1,0 +1,25 @@
+<resources>
+    <string name="vis_title">Видимость в списке</string>
+    <string name="vis_menu">Управление архивами</string>
+    <string name="vis_list">Видимость в списке</string>
+    <string name="vis_hide_action">Скрыть чат</string>
+    <string name="vis_hide_title">Скрыть чат из списка?</string>
+    <string name="vis_hide_note">Чат исчезнет из списка и поиска. Чтобы вернуть его, откройте «Управление архивами» и подтвердите доступ на устройстве. Скрытие не шифрует данные. Чат останется в полной резервной копии.</string>
+    <string name="vis_hide">Скрыть</string>
+    <string name="vis_verify">Подтвердите доступ</string>
+    <string name="vis_lock_required">Сначала задайте PIN-код, графический ключ или пароль в настройках блокировки экрана Android. Затем вернитесь и повторите действие. Список не изменён.</string>
+    <string name="vis_unavailable">Системная проверка недоступна. Список не изменён. Повторите попытку позже.</string>
+    <string name="vis_updated">Список обновлён</string>
+    <string name="vis_restore">Вернуть в обычный список</string>
+    <string name="vis_empty">Нет записей для возврата</string>
+    <string name="vis_rename">Переименовать</string>
+    <string name="vis_avatar">Изменить аватар</string>
+    <string name="vis_pin">Закрепить</string>
+    <string name="vis_unpin">Открепить</string>
+    <string name="vis_trash">Убрать в корзину</string>
+    <string name="vis_group">Мультипереписка · добавить или открыть</string>
+    <string name="vis_close">Закрыть</string>
+    <string name="vis_empty_heading">Список пуст</string>
+    <string name="vis_empty_tip">Переписки из экспорта Telegram можно читать без интернета.</string>
+    <string name="vis_empty_label">Переписки</string>
+</resources>

@@ -89,5 +89,45 @@ final class SavedStore extends SQLiteOpenHelper {
             }
         }return out;
     }
+    static final class VisibleNotes {
+        int count, offset;
+        final List<Note> rows=new ArrayList<>();
+    }
+    // Worker only. First pass reads IDs/origins, never hidden bodies or files.
+    VisibleNotes visibleNotes(java.util.Set<String> allowed,int requestedOffset,int limit) {
+        int size=Math.min(200,Math.max(1,limit));
+        int wanted=Math.max(0,requestedOffset)/size;
+        VisibleNotes out=new VisibleNotes();
+        ArrayList<Long> wantedIds=new ArrayList<>(size),lastIds=new ArrayList<>(size);
+        SQLiteDatabase readable=getReadableDatabase();
+        try(Cursor c=readable.rawQuery(
+            "SELECT id,origin_archive FROM saved_notes ORDER BY created DESC,id DESC",null)){
+            while(c.moveToNext()){
+                if(!c.isNull(1)&&!allowed.contains(c.getString(1)))continue;
+                int page=out.count/size;
+                if(out.count%size==0)lastIds.clear();
+                lastIds.add(c.getLong(0));
+                if(page==wanted)wantedIds.add(c.getLong(0));
+                out.count++;
+            }
+        }
+        if(out.count==0)return out;
+        out.offset=Math.min(wanted,(out.count-1)/size)*size;
+        List<Long> ids=wantedIds.isEmpty()?lastIds:wantedIds;
+        String[] params=new String[ids.size()];
+        for(int i=0;i<ids.size();i++)params[i]=Long.toString(ids.get(i));
+        String placeholders=android.text.TextUtils.join(",",java.util.Collections.nCopies(ids.size(),"?"));
+        try(Cursor c=readable.rawQuery("SELECT id,created,body,file_name,file_id,mime,origin_archive,origin_message "
+                +"FROM saved_notes WHERE id IN ("+placeholders+") ORDER BY created DESC,id DESC",params)){
+            while(c.moveToNext()){
+                if(!c.isNull(6)&&!allowed.contains(c.getString(6)))continue;
+                Note n=new Note();n.id=c.getLong(0);n.created=c.getLong(1);
+                n.body=c.getString(2);n.fileName=c.getString(3);n.fileId=c.getString(4);n.mime=c.getString(5);
+                n.originArchive=c.getString(6);n.originMessageId=c.isNull(7)?-1:c.getLong(7);
+                out.rows.add(n);
+            }
+        }
+        return out;
+    }
     void delete(long id){getWritableDatabase().delete("saved_notes","id=?",new String[]{String.valueOf(id)});}
 }

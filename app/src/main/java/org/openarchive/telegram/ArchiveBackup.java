@@ -82,7 +82,7 @@ final class ArchiveBackup {
                     JSONObject chat=chats.getJSONObject(i);
                     String key=chat.optString("key","default"),name=chat.optString("name","Переписка");
                     if(!key.matches("[a-zA-Z0-9_-]{1,80}"))throw new IOException("Некорректный ID переписки");
-                    progress.update("Сохраняю "+(i+1)+"/"+chats.length()+": "+name);
+                    progress.update("Сохраняю переписку "+(i+1));
                     MessageDb helper=new MessageDb(ctx,key);
                     File dbFile=ctx.getDatabasePath("default".equals(key)?"telegram_archive.db":"telegram_"+key+".db");
                     try{checkpoint(helper.getWritableDatabase());}finally{helper.close();}
@@ -250,7 +250,7 @@ final class ArchiveBackup {
                 String name=rec.optString("name","Архив")+" (восстановлен)";
                 keyMap.put(oldKey,newKey);
                 File destination=ctx.getDatabasePath("telegram_"+newKey+".db");
-                progress.update("Восстанавливаю "+(i+1)+"/"+chats.length()+": "+name);
+                progress.update("Восстанавливаю переписку "+(i+1));
                 replaceWithCopy(files.get(rec.getString("file")),destination);
                 created.add(destination);
                 // Compare the actual SQLite bytes on storage BEFORE exposing this chat.
@@ -326,6 +326,13 @@ final class ArchiveBackup {
                         if(value instanceof Boolean)edit.putBoolean(key,(Boolean)value);
                         else if(value instanceof Number)edit.putInt(key,((Number)value).intValue());
                         else if(value instanceof String)edit.putString(key,(String)value);
+                    }else if(key.startsWith("hidden_chat_")){
+                        String mapped=keyMap.get(key.substring("hidden_chat_".length()));
+                        if(mapped!=null){
+                            Object flag=prefsSaved.opt(key);
+                            if(!(flag instanceof Boolean))throw new IOException("Некорректная настройка видимости");
+                            edit.putBoolean("hidden_chat_"+mapped,(Boolean)flag);
+                        }
                     }else if(key.startsWith("pinned_chat_")){
                         String original=key.substring("pinned_chat_".length());
                         if(keyMap.containsKey(original))

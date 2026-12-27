@@ -60,7 +60,7 @@ public class Qa01ChatListSizeTest {
                 .putString("active_archive",prefix+0).commit());
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 assertNotNull("Wrong chat count",device.wait(
-                    Until.findObject(By.desc("Всего чатов: "+count)),8000));
+                    Until.findObject(By.desc("Чатов в списке: "+count)),8000));
                 assertNotNull("Import must be visible above a long chat list",device.wait(Until.findObject(By.desc("Добавить переписку из экспорта Telegram")),5000));
                 String last=String.format(Locale.ROOT,"QA01 Size %03d",count-1);
                 UiObject2 card=findOrScroll(last);

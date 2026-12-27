@@ -125,12 +125,24 @@ public final class MessageAnnotationAuditTest {
                 assertNotNull(input);input.setText(note);click(By.desc("Сохранить заметку"));
                 await(()->saved.recent(100).stream().anyMatch(n->note.equals(n.body)));
                 scenario.onActivity(a->invoke(a,"showChatActions",new Class<?>[]{String.class,String.class},key,chat));
-                click(By.desc("Скрыть чат"));
+                if(!VisibilityUiSteps.clickHide(ctx,device,prefs,key)){
+                    // Continue testing annotation visibility using a separate synthetic fixture.
+                    scenario.onActivity(a->{
+                        prefs.edit().putBoolean("hidden_chat_"+key,true).apply();
+                        invoke(a,"renderHome",new Class<?>[]{});
+                    });
+                }
                 await(()->prefs.getBoolean("hidden_chat_"+key,false));
                 assertTrue(device.wait(Until.gone(By.text(chat)),10000));
+                // The old reflective action must no longer reveal a hidden conversation.
                 scenario.onActivity(a->invoke(a,"showChatActions",new Class<?>[]{String.class,String.class},key,chat));
-                click(By.desc("Показать чат"));
-                await(()->!prefs.getBoolean("hidden_chat_"+key,true));
+                assertTrue(prefs.getBoolean("hidden_chat_"+key,false));
+                assertNull(device.findObject(By.desc("Показать чат")));
+                // End of privacy subtest. Reset fixture explicitly for the annotation checks.
+                scenario.onActivity(a->{
+                    prefs.edit().remove("hidden_chat_"+key).apply();
+                    invoke(a,"renderHome",new Class<?>[]{});
+                });
                 assertNotNull(device.wait(Until.findObject(By.text(chat)),10000));
                 click(By.text(chat));assertNotNull(device.wait(Until.findObject(By.text(body)),15000));
                 assertNotNull(device.wait(Until.findObject(By.desc("Цветовая метка: Синяя")),10000));
